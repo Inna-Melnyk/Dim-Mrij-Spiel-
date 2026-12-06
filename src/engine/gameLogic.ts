@@ -9,8 +9,14 @@ import {
   PROGRAMMING_PROJECTS,
   TRAIT_META,
 } from '../data/catalog';
-import { ACHIEVEMENTS, BUILTIN_SCENARIOS, createInitialGameState } from '../data/content';
-import { LOT, clampLotX, clampLotZ, isCellInLot } from './lot';
+import {
+  ACHIEVEMENTS,
+  BUILTIN_SCENARIOS,
+  LOT_LAYOUT_VERSION,
+  buildLotYard,
+  createInitialGameState,
+} from '../data/content';
+import { LOT, MAIL_ARRIVAL_HOUR, clampLotX, clampLotZ, hasMailWaiting, isCellInLot } from './lot';
 import {
   AchievementDef,
   CareerDef,
@@ -390,6 +396,28 @@ function hydrateSim(sim: SimCharacter, fallback: SimCharacter): SimCharacter {
   };
 }
 
+/**
+ * Saves from before the whole-lot update had a fixed decorative fence. Give them the
+ * default yard (fence, gate, mailbox, trash container, trees, lamps) without
+ * overwriting anything the player already placed.
+ */
+export function migrateLotYard(house: HouseLayout): HouseLayout {
+  if ((house.lotVersion ?? 0) >= LOT_LAYOUT_VERSION) return house;
+  const occupied = new Set<string>();
+  for (const pf of house.furniture) {
+    for (const c of getFurnitureFootprint(pf.catalogId, pf.gridX, pf.gridZ, pf.rotation).cells) {
+      occupied.add(`${c.x},${c.z}`);
+    }
+  }
+  const existingIds = new Set(house.furniture.map((f) => f.instanceId));
+  const additions = buildLotYard('lot').filter((pf) => {
+    if (existingIds.has(pf.instanceId)) return false;
+    const cells = getFurnitureFootprint(pf.catalogId, pf.gridX, pf.gridZ, pf.rotation).cells;
+    return cells.every((c) => !occupied.has(`${c.x},${c.z}`));
+  });
+  return { ...house, furniture: [...house.furniture, ...additions], lotVersion: LOT_LAYOUT_VERSION };
+}
+
 export function hydrateGameState(parsed: GameState): GameState {
   const fresh = createInitialGameState();
   if (!parsed || !parsed.house || !Array.isArray(parsed.sims) || parsed.sims.length === 0) {
@@ -443,6 +471,14 @@ export function hydrateGameState(parsed: GameState): GameState {
         })
       : rawWalls;
 
+  const migratedHouse = migrateLotYard({
+    ...fresh.house,
+    ...parsed.house,
+    floorTiles: parsed.house.floorTiles ?? fresh.house.floorTiles,
+    walls: migratedWalls,
+    furniture: rawFurn,
+  });
+
   return {
     ...fresh,
     ...parsed,
@@ -450,16 +486,10 @@ export function hydrateGameState(parsed: GameState): GameState {
     weather: parsed.weather ?? 'sunny',
     selectedSimId: validSelectedSimId,
     visitingFriendId: validVisitingFriendId,
-    friends: friendsList,
     sims: migratedSims,
     relationships: migratedRels,
-    house: {
-      ...fresh.house,
-      ...parsed.house,
-      floorTiles: parsed.house.floorTiles ?? fresh.house.floorTiles,
-      walls: migratedWalls,
-      furniture: rawFurn,
-    },
+    house: migratedHouse,
+    friends: friendsList.map((f) => ({ ...f, house: migrateLotYard(f.house) })),
     stats: {
       ...fresh.stats,
       ...(parsed.stats ?? {}),
@@ -1026,12 +1056,17 @@ export function getActiveScenario(state: GameState): GameScenario | null {
   return getAllScenarios(state).find((s) => s.id === state.activeScenarioId) ?? null;
 }
 
+/** Furniture the player bought for the home, without fences, gates, bins and other yard structures. */
+export function countInteriorFurniture(house: HouseLayout): number {
+  return house.furniture.filter((f) => !CATALOG_MAP[f.catalogId]?.isYardStructure).length;
+}
+
 export function getScenarioGoalProgress(state: GameState, goal: ScenarioGoal): number {
   switch (goal.type) {
     case 'money':
       return state.money;
     case 'furnitureCount':
-      return state.house.furniture.length;
+      return countInteriorFurniture(state.house);
     case 'mealsCooked':
       return state.stats.mealsCooked;
     case 'paintingsCreated':
@@ -1051,7 +1086,7 @@ export function getAchievementMetricValue(state: GameState, metric: AchievementD
   const household = state.sims.filter((s) => !s.isVisitor);
   switch (metric) {
     case 'furnitureCount':
-      return state.house.furniture.length;
+      return countInteriorFurniture(state.house);
     case 'furnitureBought':
       return state.stats.furnitureBought;
     case 'mealsCooked':
@@ -2089,6 +2124,50 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
 
             if (currentAction.statKey) {
               stats[currentAction.statKey] += 1;
+            }
+
+            // Mailbox: collect today's mail
+            if (currentAction.id.startsWith('collect_mail_') && currentAction.furnitureId) {
+              const box = isVisiting
+                ? undefined
+                : houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
+              if (!box) {
+                events.push({ title: 'Це чужа скринька', subtitle: 'Пошту можна забирати лише вдома', kind: 'info' });
+              } else if (!hasMailWaiting(box.lastMailDay, day, timeOfDay)) {
+                events.push({
+                  title: 'Пошти ще немає',
+                  subtitle: `Нова пошта щодня о ${MAIL_ARRIVAL_HOUR}:00`,
+                  kind: 'info',
+                });
+              } else {
+                box.lastMailDay = day;
+                const roll = Math.random();
+                if (roll < 0.3) {
+                  const bill = 40 + Math.round(Math.random() * 100);
+                  money = Math.max(0, money - bill);
+                  events.push({ title: `Рахунок: −§${bill}`, subtitle: 'Комунальні послуги оплачено', kind: 'warning' });
+                } else if (roll < 0.55) {
+                  const gift = Math.round((60 + Math.random() * 160) * incomeMult);
+                  money += gift;
+                  stats.moneyEarned += gift;
+                  events.push({ title: `Чек у листі: +§${gift}`, subtitle: 'Приємний сюрприз у пошті', kind: 'success' });
+                  feedbacks.push({
+                    id: `fb_mail_${Date.now()}`,
+                    worldX: x,
+                    worldY: 2.1,
+                    worldZ: z,
+                    text: `+§${gift}`,
+                    color: '#34d399',
+                    createdAt: performance.now(),
+                  });
+                } else if (roll < 0.8) {
+                  needs.social = Math.min(100, needs.social + 12);
+                  moodlets = appendMoodlet(moodlets, 'happy', 'Лист від друга', currentDayTime, 4);
+                  events.push({ title: 'Лист від друга', subtitle: `${sim.name.split(' ')[0]} усміхається`, kind: 'info' });
+                } else {
+                  events.push({ title: 'Рекламні листівки', subtitle: 'Нічого цікавого сьогодні', kind: 'info' });
+                }
+              }
             }
           }
         }

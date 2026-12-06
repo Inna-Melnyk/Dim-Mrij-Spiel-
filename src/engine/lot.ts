@@ -27,3 +27,12 @@ export function clampLotX(x: number, margin = 0.6): number {
 export function clampLotZ(z: number, margin = 0.6): number {
   return Math.max(LOT.minZ + margin, Math.min(LOT.maxZ - margin, z));
 }
+
+/** Mail arrives every morning at this hour. */
+export const MAIL_ARRIVAL_HOUR = 8;
+
+export function hasMailWaiting(lastMailDay: number | undefined, day: number, timeOfDay: number): boolean {
+  const last = lastMailDay ?? 0;
+  if (day > last + 1) return true; // a whole day (or more) of mail is waiting
+  return day > last && timeOfDay >= MAIL_ARRIVAL_HOUR;
+}

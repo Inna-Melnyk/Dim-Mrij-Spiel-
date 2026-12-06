@@ -36,6 +36,7 @@ import { CommunityDrawer } from './components/CommunityDrawer';
 import { OfflineBanner, PWAInstallButton } from './components/PWAControls';
 import { ProgressionDrawer } from './components/ProgressionDrawer';
 import { BuildToolState, SceneViewport } from './components/SceneViewport';
+import { clampLotX, clampLotZ } from './engine/lot';
 import { ScenariosDrawer } from './components/ScenariosDrawer';
 import { CloudSyncStatus, SettingsDrawer } from './components/SettingsDrawer';
 import { buildCloudFingerprint, loadCloudSave, saveCloudGame } from './engine/cloudSave';
@@ -1211,8 +1212,8 @@ export default function App() {
 
       if (mode === 'live') {
         soundEngine.playTap();
-        const clampedX = Math.max(0.6, Math.min(11.4, worldX));
-        const clampedZ = Math.max(0.6, Math.min(11.4, worldZ));
+        const clampedX = clampLotX(worldX);
+        const clampedZ = clampLotZ(worldZ);
         const curState = stateRef.current;
         enqueueForSim(
           curState.selectedSimId,
@@ -1823,8 +1824,8 @@ export default function App() {
     const dx = curSim.x - target.x;
     const dz = curSim.z - target.z;
     const dist = Math.hypot(dx, dz) || 1;
-    const standX = Math.max(0.7, Math.min(11.3, target.x + (dx / dist) * 0.85));
-    const standZ = Math.max(0.7, Math.min(11.3, target.z + (dz / dist) * 0.85));
+    const standX = clampLotX(target.x + (dx / dist) * 0.85, 0.7);
+    const standZ = clampLotZ(target.z + (dz / dist) * 0.85, 0.7);
 
     soundEngine.playTap();
     enqueueForSim(

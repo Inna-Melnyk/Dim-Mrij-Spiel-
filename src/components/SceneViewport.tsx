@@ -12,9 +12,9 @@ import {
   parseFloorTileValue,
 } from '../engine/gameLogic';
 import { getRoomCells } from '../engine/pathfinding';
+import { LOT, LOT_GATE_CELL, hasMailWaiting, isCellInLot } from '../engine/lot';
 import {
   buildFurnitureModel,
-  buildGardenLamp,
   buildSimCharacterModel,
   buildStylizedTree,
   getGardenStage,
@@ -73,6 +73,18 @@ interface SceneViewportProps {
   onSimClick: (simId: string, screenX: number, screenY: number) => void;
   onWallEdgeClick: (x: number, z: number, orientation: 'h' | 'v') => void;
   onPickWallOpening: (wallId: string) => void;
+}
+
+/** Build-mode grid lines covering every cell of the lot. */
+function buildLotGrid(): THREE.LineSegments {
+  const pts: number[] = [];
+  for (let x = LOT.minX; x <= LOT.maxX; x++) pts.push(x, 0, LOT.minZ, x, 0, LOT.maxZ);
+  for (let z = LOT.minZ; z <= LOT.maxZ; z++) pts.push(LOT.minX, 0, z, LOT.maxX, 0, z);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: '#cbd5e1' }));
+  lines.position.y = 0.048;
+  return lines;
 }
 
 const _vec3A = new THREE.Vector3();
@@ -149,7 +161,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     wallGroup?: THREE.Group;
     furnitureGroup?: THREE.Group;
     simGroup?: THREE.Group;
-    gridHelper?: THREE.GridHelper;
+    gridHelper?: THREE.LineSegments;
     ghostGroup?: THREE.Group;
     wallGhost?: THREE.Mesh;
     floorBrushCursor?: THREE.Mesh;
@@ -402,9 +414,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
     // Pale cream stepping-stone walkway leading cleanly from the front door across the lawn
     const stoneMat = new THREE.MeshStandardMaterial({ color: '#ebe7de', roughness: 0.84, metalness: 0.02 });
-    for (let s = 0; s < 8; s++) {
+    for (let s = 0; s < 9; s++) {
       const slab = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.034, 0.56), stoneMat);
-      slab.position.set(4.5, 0.005, 9.95 + s * 0.98);
+      slab.position.set(LOT_GATE_CELL.x + 0.5, 0.005, 9.95 + s * 0.98);
       slab.receiveShadow = true;
       scene.add(slab);
     }
@@ -453,52 +465,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       new THREE.BoxGeometry(110, 0.09, 0.28),
       new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.84, metalness: 0.02 })
     );
-    curbMesh.position.set(6, 0.03, 19.2);
+    curbMesh.position.set(6, 0.03, LOT.maxZ + 0.14);
     curbMesh.receiveShadow = true;
     scene.add(curbMesh);
 
-    // Garden entrance lanterns
-    const lanternL = buildGardenLamp();
-    lanternL.position.set(3.35, 0, 12.6);
-    const lanternR = buildGardenLamp();
-    lanternR.position.set(5.65, 0, 12.6);
-    scene.add(lanternL, lanternR);
-
-    // Warm wooden plank perimeter privacy fence with top trim (inspired by reference yard)
+    // The lot fence, gate, mailbox, trash container, trees and lamps are placeable furniture now
+    // (see buildLotYard in data/content.ts), so the player can rebuild the yard freely.
     const fenceGroup = new THREE.Group();
-    const fenceWoodMat = new THREE.MeshStandardMaterial({ color: '#b79772', roughness: 0.82, metalness: 0.02 });
-    const fencePostMat = new THREE.MeshStandardMaterial({ color: '#8e6c4b', roughness: 0.78, metalness: 0.02 });
-    const addTimberSection = (x1: number, z1: number, x2: number, z2: number) => {
-      const len = Math.hypot(x2 - x1, z2 - z1);
-      const ang = -Math.atan2(z2 - z1, x2 - x1);
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(len, 0.92, 0.09), fenceWoodMat);
-      panel.position.set((x1 + x2) / 2, 0.46, (z1 + z2) / 2);
-      panel.rotation.y = ang;
-      panel.castShadow = true;
-      panel.receiveShadow = true;
-      fenceGroup.add(panel);
-
-      const topRail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.14, 0.12), fencePostMat);
-      topRail.position.set((x1 + x2) / 2, 1.0, (z1 + z2) / 2);
-      topRail.rotation.y = ang;
-      fenceGroup.add(topRail);
-
-      const steps = Math.max(1, Math.round(len / 2));
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        const px = x1 + (x2 - x1) * t;
-        const pz = z1 + (z2 - z1) * t;
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.15, 1.14, 0.15), fencePostMat);
-        post.position.set(px, 0.57, pz);
-        post.castShadow = true;
-        fenceGroup.add(post);
-      }
-    };
-    addTimberSection(-2.4, -1.6, 14.4, -1.6);
-    addTimberSection(-2.4, -1.6, -2.4, 15.2);
-    addTimberSection(14.4, -1.6, 14.4, 15.2);
-    addTimberSection(-2.4, 15.2, 3.4, 15.2);
-    addTimberSection(5.6, 15.2, 14.4, 15.2);
 
     // Vibrant sunlit front flowerbed beside the porch (pink, sky-blue, yellow blossoms + potted shrub)
     const leafFlowerMat = new THREE.MeshStandardMaterial({ color: '#4d8f34', roughness: 0.8 });
@@ -528,19 +501,6 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
     });
     scene.add(fenceGroup);
-
-    // Golden-amber ornamental yard trees in square wooden planter boxes (inspired by reference!)
-    const yardOrnamentalTrees: Array<[number, number, number, string]> = [
-      [-1.1, 4.2, 1.08, '#d98f22'],
-      [-0.9, 8.2, 1.12, '#e2a32b'],
-      [12.4, 4.6, 1.04, '#d1841d'],
-    ];
-    yardOrnamentalTrees.forEach(([tx, tz, sc, tint]) => {
-      const tree = buildStylizedTree(sc, tint, maxAniso, true);
-      tree.position.set(tx, 0, tz);
-      tree.rotation.y = tx * 0.6 + tz * 0.4;
-      scene.add(tree);
-    });
 
     // Outer neighborhood grove (mix of sunlit greens & warm golden foliage)
     const treeCoords: Array<[number, number, number, string]> = [
@@ -601,12 +561,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     scene.add(rainLines);
 
     // Build mode grid overlay
-    const gridHelper = new THREE.GridHelper(12, 12, '#34d399', '#cbd5e1');
-    gridHelper.position.set(6, 0.048, 6);
+    const gridHelper = buildLotGrid();
     const gridMats = Array.isArray(gridHelper.material) ? gridHelper.material : [gridHelper.material];
     gridMats.forEach((m) => {
       m.transparent = true;
-      m.opacity = 0.42;
+      m.opacity = 0.55;
       m.polygonOffset = true;
       m.polygonOffsetFactor = -1;
       m.polygonOffsetUnits = -1;
@@ -772,16 +731,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       wx: number,
       wz: number
     ): { x: number; z: number; orientation: 'h' | 'v' } | null => {
-      if (wx < -0.3 || wx > 12.3 || wz < -0.3 || wz > 12.3) return null;
+      if (wx < LOT.minX - 0.3 || wx > LOT.maxX + 0.3 || wz < LOT.minZ - 0.3 || wz > LOT.maxZ + 0.3) return null;
       const dxEdge = Math.abs(wx - Math.round(wx));
       const dzEdge = Math.abs(wz - Math.round(wz));
       if (dxEdge < dzEdge) {
-        const ex = Math.max(1, Math.min(11, Math.round(wx)));
-        const ez = Math.max(0, Math.min(11, Math.floor(wz)));
+        const ex = Math.max(LOT.minX + 1, Math.min(LOT.maxX - 1, Math.round(wx)));
+        const ez = Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, Math.floor(wz)));
         return { x: ex, z: ez, orientation: 'v' };
       }
-      const ex = Math.max(0, Math.min(11, Math.floor(wx)));
-      const ez = Math.max(0, Math.min(11, Math.round(wz)));
+      const ex = Math.max(LOT.minX, Math.min(LOT.maxX - 1, Math.floor(wx)));
+      const ez = Math.max(LOT.minZ + 1, Math.min(LOT.maxZ - 1, Math.round(wz)));
       return { x: ex, z: ez, orientation: 'h' };
     };
 
@@ -836,7 +795,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
-          if (gx >= 0 && gx < 12 && gz >= 0 && gz < 12) {
+          if (isCellInLot(gx, gz)) {
             sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
 
             // Single-finger / left-mouse swipe floor painting strictly within one room!
@@ -875,7 +834,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
-          if (gx >= 0 && gx < 12 && gz >= 0 && gz < 12) {
+          if (isCellInLot(gx, gz)) {
             sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
             if (gx !== floorStroke.lastX || gz !== floorStroke.lastZ) {
               const line = traceGridLine(floorStroke.lastX, floorStroke.lastZ, gx, gz);
@@ -1007,7 +966,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
         const gx = Math.floor(_vec3A.x);
         const gz = Math.floor(_vec3A.z);
-        if (gx >= 0 && gx < 12 && gz >= 0 && gz < 12) {
+        if (isCellInLot(gx, gz)) {
           sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
         } else {
           sceneObjectsRef.current.hoveredCell = null;
@@ -1125,7 +1084,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
-          if (gx >= 0 && gx < 12 && gz >= 0 && gz < 12) {
+          if (isCellInLot(gx, gz)) {
             p.onFloorPaintCells([{ x: gx, z: gz }], true);
           }
         }
@@ -1137,7 +1096,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
-          if (gx >= 0 && gx < 12 && gz >= 0 && gz < 12) {
+          if (isCellInLot(gx, gz)) {
             p.onFloorClick(gx, gz, _vec3A.x, _vec3A.z);
           }
         }
@@ -1150,7 +1109,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
-          if (gx >= 0 && gx < 12 && gz >= 0 && gz < 12) {
+          if (isCellInLot(gx, gz)) {
             const validHere =
               p.buildTool.catalogId &&
               canPlaceFurniture(p.house, p.buildTool.catalogId, gx, gz, p.buildTool.rotation);
@@ -1198,7 +1157,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
         const gx = Math.floor(_vec3A.x);
         const gz = Math.floor(_vec3A.z);
-        if (gx >= 0 && gx < 12 && gz >= 0 && gz < 12) {
+        if (isCellInLot(gx, gz)) {
           if (p.mode === 'live') {
             walkRipple.position.set(_vec3A.x, 0.055, _vec3A.z);
             walkRipple.scale.set(0.3, 0.3, 0.3);
@@ -1899,7 +1858,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const mealSig = pf.servedMeal
           ? `${pf.servedMeal.recipeId}:${pf.servedMeal.servingsLeft}:${pf.servedMeal.color}`
           : 'none';
-        const sig = `${pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}`;
+        const hasMail =
+          pf.catalogId === 'mailbox' && hasMailWaiting(pf.lastMailDay, p.day ?? 1, p.timeOfDay);
+        const sig = `${pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}`;
         let existing = so.furnitureMap.get(pf.instanceId);
         if (!existing || existing.sig !== sig) {
           if (existing) {
@@ -1917,6 +1878,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               servedMeal: pf.servedMeal,
               isOpen: pf.isOpen,
               activeCookingColor: pf.activeCookingColor,
+              hasMail,
             },
             pf.materialFinish
           );

@@ -24,6 +24,7 @@ export interface FurnitureDynamicState {
   servedMeal?: ServedMealState;
   isOpen?: boolean;
   activeCookingColor?: string;
+  hasMail?: boolean;
 }
 
 function makeFabricMat(color: string | number, maxAniso: number): THREE.MeshPhysicalMaterial {
@@ -1648,6 +1649,110 @@ export function buildFurnitureModel(
         });
         g.add(chairGrp);
       });
+      break;
+    }
+
+    case 'fence_wood':
+    case 'fence_corner': {
+      // Fence runs along the back edge (local -z); the corner adds the left edge (local -x).
+      hitW = 1.0;
+      hitH = 1.1;
+      hitD = 0.3;
+      const plank = makeWoodMat(primaryColor, maxAniso, 0.12);
+      const postMat = makeWoodMat(new THREE.Color(primaryColor).offsetHSL(0, -0.05, -0.14).getHex(), maxAniso, 0.12);
+      const addRun = (alongX: boolean) => {
+        const run = new THREE.Group();
+        if (!alongX) run.rotation.y = Math.PI / 2;
+        addPart(run, new THREE.BoxGeometry(1.0, 0.86, 0.07), plank, 0, 0.47, -0.45);
+        addPart(run, new THREE.BoxGeometry(1.02, 0.1, 0.11), postMat, 0, 0.95, -0.45);
+        [-0.5, 0.5].forEach((px) => addPart(run, new THREE.BoxGeometry(0.13, 1.08, 0.13), postMat, px, 0.54, -0.45));
+        for (let i = 0; i < 4; i++) {
+          addPart(run, new THREE.BoxGeometry(0.012, 0.8, 0.075), postMat, -0.375 + i * 0.25, 0.47, -0.445, false);
+        }
+        g.add(run);
+      };
+      addRun(true);
+      if (catalogId === 'fence_corner') addRun(false);
+      break;
+    }
+
+    case 'fence_gate': {
+      hitW = 1.0;
+      hitH = 1.2;
+      hitD = 0.3;
+      const postMat = makeWoodMat(new THREE.Color(primaryColor).offsetHSL(0, -0.05, -0.1).getHex(), maxAniso, 0.12);
+      const leafMat = makeWoodMat(primaryColor, maxAniso, 0.12);
+      [-0.5, 0.5].forEach((px) => addPart(g, new THREE.BoxGeometry(0.15, 1.2, 0.15), postMat, px, 0.6, -0.45));
+      addPart(g, new THREE.BoxGeometry(1.15, 0.1, 0.12), postMat, 0, 1.22, -0.45);
+      // Gate leaf swung open towards the yard, hinged on the left post
+      const leaf = new THREE.Group();
+      leaf.position.set(-0.44, 0, -0.45);
+      leaf.rotation.y = -1.25;
+      addPart(leaf, new THREE.BoxGeometry(0.84, 0.08, 0.05), leafMat, 0.44, 0.25, 0);
+      addPart(leaf, new THREE.BoxGeometry(0.84, 0.08, 0.05), leafMat, 0.44, 0.78, 0);
+      for (let i = 0; i < 5; i++) {
+        addPart(leaf, new THREE.BoxGeometry(0.1, 0.78, 0.04), leafMat, 0.08 + i * 0.18, 0.5, 0.01);
+      }
+      g.add(leaf);
+      break;
+    }
+
+    case 'mailbox': {
+      hitW = 0.55;
+      hitH = 1.3;
+      hitD = 0.55;
+      addContactShadow(g, 0.55, 0.55);
+      const boxMat = makeMetalMat(primaryColor, 0.4);
+      addPart(g, new THREE.BoxGeometry(0.1, 0.95, 0.1), woodDark, 0, 0.475, 0);
+      addPart(g, new RoundedBoxGeometry(0.34, 0.3, 0.5, 3, 0.06), boxMat, 0, 1.05, 0);
+      addPart(g, new THREE.CylinderGeometry(0.17, 0.17, 0.5, 16, 1, false, 0, Math.PI), boxMat, 0, 1.2, 0).rotation.x = Math.PI / 2;
+      // Door facing the front (+z) with a small handle
+      addPart(g, new THREE.BoxGeometry(0.3, 0.26, 0.02), makeMetalMat('#e2e8f0', 0.3), 0, 1.04, 0.255);
+      // Red flag: raised when mail is waiting
+      const flag = new THREE.Group();
+      flag.position.set(0.19, 1.05, -0.08);
+      flag.rotation.x = dynamicState?.hasMail ? 0 : Math.PI / 2;
+      addPart(flag, new THREE.BoxGeometry(0.02, 0.28, 0.03), makeMetalMat('#dc2626', 0.4), 0, 0.14, 0);
+      addPart(flag, new THREE.BoxGeometry(0.02, 0.1, 0.14), makeMetalMat('#dc2626', 0.4), 0, 0.24, 0.07);
+      g.add(flag);
+      if (dynamicState?.hasMail) {
+        addPart(g, new THREE.BoxGeometry(0.22, 0.015, 0.14), makeStandard('#f8fafc', 0.8, 0), 0, 1.22, 0.24, false).rotation.x = -0.5;
+      }
+      break;
+    }
+
+    case 'trash_container': {
+      hitW = 1.8;
+      hitH = 1.3;
+      hitD = 0.9;
+      addContactShadow(g, 1.9, 1.0);
+      const binMat = makeStandard(primaryColor, 0.6, 0.15);
+      const lidMat = makeStandard(new THREE.Color(primaryColor).offsetHSL(0, 0, -0.12).getHex(), 0.55, 0.15);
+      addPart(g, new RoundedBoxGeometry(1.6, 1.0, 0.78, 3, 0.05), binMat, 0, 0.62, 0);
+      addPart(g, new RoundedBoxGeometry(1.68, 0.09, 0.86, 3, 0.03), lidMat, 0, 1.16, -0.02);
+      addPart(g, new THREE.BoxGeometry(1.2, 0.05, 0.05), makeMetalMat('#94a3b8', 0.3), 0, 0.98, 0.41);
+      [[-0.66, -0.3], [0.66, -0.3], [-0.66, 0.3], [0.66, 0.3]].forEach(([wx, wz]) => {
+        const wheel = addPart(g, new THREE.CylinderGeometry(0.1, 0.1, 0.07, 12), makeStandard('#111827', 0.7, 0), wx, 0.1, wz);
+        wheel.rotation.z = Math.PI / 2;
+      });
+      break;
+    }
+
+    case 'garden_tree': {
+      hitW = 0.9;
+      hitH = 2.6;
+      hitD = 0.9;
+      const tree = buildStylizedTree(0.95, primaryColor, maxAniso, true);
+      g.add(tree);
+      break;
+    }
+
+    case 'garden_lamp': {
+      hitW = 0.4;
+      hitH = 1.6;
+      hitD = 0.4;
+      addContactShadow(g, 0.4, 0.4);
+      g.add(buildGardenLamp());
       break;
     }
 
