@@ -1,0 +1,624 @@
+export type NeedKey = 'energy' | 'hunger' | 'bladder' | 'fun' | 'social' | 'hygiene' | 'comfort';
+
+export type SkillKey =
+  | 'cooking'
+  | 'creativity'
+  | 'fitness'
+  | 'logic'
+  | 'charisma'
+  | 'gardening'
+  | 'programming'
+  | 'music';
+
+export type SimEmotionId =
+  | 'happy'
+  | 'excited'
+  | 'confident'
+  | 'romantic'
+  | 'bored'
+  | 'lonely'
+  | 'sad'
+  | 'stressed'
+  | 'angry';
+
+export type WeatherType = 'sunny' | 'cloudy' | 'rain';
+
+export type TraitId =
+  | 'creative'
+  | 'foodie'
+  | 'active'
+  | 'genius'
+  | 'friendly'
+  | 'neat'
+  | 'gardener';
+
+export type GenderId = 'female' | 'male' | 'neutral';
+export type AgeGroupId = 'child' | 'teen' | 'adult' | 'elder';
+export type BodyBuildId = 'slim' | 'average' | 'athletic' | 'curvy';
+export type FaceShapeId = 'oval' | 'round' | 'angular' | 'heart';
+export type EyebrowStyleId = 'natural' | 'arched' | 'thick';
+export type FacialHairId = 'none' | 'stubble' | 'beard';
+
+export type HairStyleId =
+  | 'short'
+  | 'bob'
+  | 'ponytail'
+  | 'curly'
+  | 'long'
+  | 'mohawk'
+  | 'wavy'
+  | 'bun';
+
+export type OutfitStyleId = 'casual' | 'cozy' | 'sporty' | 'formal' | 'dress' | 'streetwear';
+
+export type AccessoryId = 'none' | 'glasses' | 'hat';
+
+export type WallDisplayMode = 'cutaway' | 'low' | 'full' | 'roof';
+
+export type CameraPreset = 'isometric' | 'closeup' | 'topdown' | 'garden';
+
+export type GameMode = 'live' | 'build';
+
+export type ActiveDrawer =
+  | null
+  | 'cas'
+  | 'skills'
+  | 'events'
+  | 'social'
+  | 'scenarios'
+  | 'packs'
+  | 'settings';
+
+export type BuildCategory =
+  | 'living'
+  | 'bedroom'
+  | 'kitchen'
+  | 'bath'
+  | 'skills'
+  | 'garden'
+  | 'floors'
+  | 'walls';
+
+export type MaterialFinishId = 'default' | 'matte' | 'wood' | 'velvet' | 'leather' | 'glossy' | 'metal';
+
+export interface SimNeeds {
+  energy: number;
+  hunger: number;
+  bladder: number;
+  fun: number;
+  social: number;
+  hygiene: number;
+  comfort: number;
+}
+
+export interface SkillProgress {
+  level: number; // 1..10
+  xp: number; // 0..100
+}
+
+export type SimSkills = Record<SkillKey, SkillProgress>;
+
+export interface SimAppearance {
+  gender?: GenderId;
+  ageGroup?: AgeGroupId;
+  bodyBuild?: BodyBuildId;
+  faceShape?: FaceShapeId;
+  eyeColor?: string;
+  eyebrowStyle?: EyebrowStyleId;
+  lipColor?: string;
+  facialHair?: FacialHairId;
+  skinTone: string;
+  hairStyle: HairStyleId;
+  hairColor: string;
+  topColor: string;
+  bottomColor: string;
+  shoeColor: string;
+  outfitStyle: OutfitStyleId;
+  accessory: AccessoryId;
+}
+
+export interface SimMemory {
+  id: string;
+  day: number;
+  text: string;
+  emotion: SimEmotionId;
+}
+
+export interface SimMoodlet {
+  id: string;
+  emotion: SimEmotionId;
+  label: string;
+  expiresAtDayTime: number; // day * 24 + timeOfDay
+}
+
+export type CareerId =
+  | 'doctor'
+  | 'teacher'
+  | 'chef'
+  | 'artist'
+  | 'programmer'
+  | 'business'
+  | 'scientist'
+  | 'musician'
+  | 'designer';
+
+export interface CareerLevelDef {
+  level: number;
+  title: string;
+  salary: number;
+  reqSkillLevel: number;
+}
+
+export interface CareerDef {
+  id: CareerId;
+  name: string;
+  description: string;
+  primarySkill: SkillKey;
+  shiftStart: number; // hour 0..23
+  shiftEnd: number;
+  levels: CareerLevelDef[];
+}
+
+export type PaintingStyleId = 'landscape' | 'floral' | 'abstract' | 'sunset' | 'masterpiece';
+
+export interface EaselPaintingState {
+  style: PaintingStyleId;
+  title: string;
+  progress: number; // 0..100
+  skillLevel: number; // 1..10
+  quality: 'sketch' | 'nice' | 'great' | 'masterpiece';
+  value: number;
+  painterName: string;
+  seed: number;
+}
+
+export type CropTypeId = 'strawberries' | 'sunflowers' | 'tomatoes' | 'lavender' | 'golden_roses';
+
+export interface GardenPlantState {
+  crop: CropTypeId;
+  cropName: string;
+  progress: number; // 0..100
+  watered: boolean;
+  skillLevel: number; // 1..10
+  quality: 'common' | 'fresh' | 'organic' | 'premium';
+  value: number;
+}
+
+export type ProgrammingProjectTypeId =
+  | 'landing_page'
+  | 'mobile_app'
+  | 'indie_game'
+  | 'ai_assistant'
+  | 'tech_startup';
+
+export interface ComputerProjectState {
+  projectType: ProgrammingProjectTypeId;
+  title: string;
+  progress: number; // 0..100
+  skillLevel: number; // 1..10
+  quality: 'prototype' | 'beta' | 'release' | 'hit';
+  value: number;
+  developerName: string;
+}
+
+export type MealRecipeId =
+  | 'fresh_salad'
+  | 'veggie_omelette'
+  | 'pasta_bolognese'
+  | 'borscht'
+  | 'grilled_salmon'
+  | 'berry_cake';
+
+export interface ServedMealState {
+  recipeId: MealRecipeId;
+  dishName: string;
+  color: string;
+  servingsLeft: number;
+  quality: 'home' | 'tasty' | 'chef';
+  hungerRestore: number;
+}
+
+export type SocialTone = 'friendly' | 'funny' | 'romantic' | 'conflict';
+
+export type FamilyRoleId = 'none' | 'partner' | 'spouse' | 'parent' | 'child' | 'sibling';
+
+export interface SocialInteractionDef {
+  id: string;
+  label: string;
+  tone: SocialTone;
+  durationSec: number;
+  friendshipDelta: number;
+  romanceDelta: number;
+  trustDelta?: number;
+  needEffects: Partial<SimNeeds>;
+  charismaXp: number;
+  animation: SimAction['animation'];
+  minFriendship?: number;
+  minRomance?: number;
+  maxFriendship?: number;
+  setsFamilyRole?: FamilyRoleId;
+  isBreakup?: boolean;
+  triggersEmotion?: SimEmotionId;
+}
+
+export interface SimRelationship {
+  pairKey: string; // sorted `${idA}::${idB}`
+  simAId: string;
+  simBId: string;
+  friendship: number; // -100..100
+  romance: number; // 0..100
+  trust?: number; // 0..100
+  familyRole?: FamilyRoleId;
+  lastInteractionLabel?: string;
+  lastDeltaText?: string;
+  updatedAt: number;
+}
+
+export interface FloatingFeedback {
+  id: string;
+  worldX: number;
+  worldY: number;
+  worldZ: number;
+  text: string;
+  color: string;
+  createdAt: number;
+}
+
+export interface SimAction {
+  id: string;
+  label: string;
+  furnitureId?: string;
+  lookAtFurnitureId?: string;
+  targetSimId?: string;
+  targetX: number;
+  targetZ: number;
+  durationSec: number;
+  elapsedSec: number;
+  needEffects: Partial<SimNeeds>;
+  skillGain?: { skill: SkillKey; xp: number };
+  moneyDelta?: number;
+  statKey?: 'mealsCooked' | 'paintingsCreated' | 'workoutsDone' | 'socialChats' | 'plantsTended' | 'booksRead';
+  animation:
+    | 'idle'
+    | 'walk'
+    | 'sit'
+    | 'sleep'
+    | 'cook'
+    | 'eat'
+    | 'type'
+    | 'paint'
+    | 'workout'
+    | 'talk'
+    | 'wash'
+    | 'garden'
+    | 'play'
+    | 'hug'
+    | 'flirt'
+    | 'argue'
+    | 'dance'
+    | 'swim'
+    | 'meditate'
+    | 'stargaze';
+  selfMoodlet?: {
+    emotion: SimEmotionId;
+    label: string;
+    durationHours: number;
+  };
+  hobbyKind?:
+    | 'paint_easel'
+    | 'plant_garden'
+    | 'tend_garden'
+    | 'harvest_garden'
+    | 'code_project'
+    | 'cook_fridge'
+    | 'cook_prep'
+    | 'cook_stove'
+    | 'serve_meal'
+    | 'eat_meal'
+    | 'work_shift';
+  paintingStyle?: PaintingStyleId;
+  cropType?: CropTypeId;
+  projectType?: ProgrammingProjectTypeId;
+  recipeId?: MealRecipeId;
+  chainId?: string;
+  carryProp?: 'ingredients' | 'plate';
+  carryColor?: string;
+  isWalkOnly?: boolean;
+  socialPayload?: {
+    targetSimId: string;
+    friendshipDelta: number;
+    romanceDelta: number;
+    trustDelta?: number;
+    tone: SocialTone;
+    setsFamilyRole?: FamilyRoleId;
+    isBreakup?: boolean;
+    triggersEmotion?: SimEmotionId;
+  };
+}
+
+export interface SimCharacter {
+  id: string;
+  name: string;
+  aspiration: string;
+  traits: TraitId[];
+  appearance: SimAppearance;
+  needs: SimNeeds;
+  skills: SimSkills;
+  x: number;
+  z: number;
+  rotationY: number;
+  targetX: number;
+  targetZ: number;
+  path?: Array<{ x: number; z: number }>;
+  currentAction: SimAction | null;
+  actionQueue?: SimAction[];
+  carryingProp?: 'ingredients' | 'plate' | null;
+  carryingColor?: string;
+  careerId?: CareerId;
+  careerLevel: number;
+  careerTitle: string;
+  careerPerformance?: number; // 0..100
+  lastWorkedDay?: number;
+  moodlets?: SimMoodlet[];
+  memories?: SimMemory[];
+  isVisitor?: boolean;
+  visitorFriendId?: string;
+}
+
+export interface FurnitureInteraction {
+  id: string;
+  label: string;
+  durationSec: number;
+  needEffects: Partial<SimNeeds>;
+  skillGain?: { skill: SkillKey; xp: number };
+  moneyDelta?: number;
+  statKey?: SimAction['statKey'];
+  animation: SimAction['animation'];
+}
+
+export interface FurnitureCatalogItem {
+  id: string;
+  name: string;
+  category: Exclude<BuildCategory, 'floors' | 'walls'>;
+  price: number;
+  width: number; // grid cells (X)
+  depth: number; // grid cells (Z)
+  defaultColor: string;
+  swatches: string[];
+  description: string;
+  interactions: FurnitureInteraction[];
+  packId?: string;
+  eventRewardId?: string;
+  isEasel?: boolean;
+  isGardenBed?: boolean;
+  isComputer?: boolean;
+  isFridge?: boolean;
+  isStove?: boolean;
+  isDiningSurface?: boolean;
+  isWalkable?: boolean;
+}
+
+export interface PlacedFurniture {
+  instanceId: string;
+  catalogId: string;
+  gridX: number; // integer cell 0..11
+  gridZ: number; // integer cell 0..11
+  rotation: 0 | 1 | 2 | 3; // multiples of 90 deg
+  color: string;
+  materialFinish?: MaterialFinishId;
+  easelState?: EaselPaintingState;
+  gardenState?: GardenPlantState;
+  computerState?: ComputerProjectState;
+  servedMeal?: ServedMealState;
+  isOpen?: boolean;
+  activeCookingColor?: string;
+}
+
+export type FloorPattern =
+  | 'wood'
+  | 'herringbone'
+  | 'tile'
+  | 'checker'
+  | 'carpet'
+  | 'stone'
+  | 'terracotta'
+  | 'deck';
+
+export interface FloorStyle {
+  id: string;
+  name: string;
+  color: string;
+  accentColor: string;
+  pattern: FloorPattern;
+  price: number;
+  packId?: string;
+}
+
+export type WallPattern =
+  | 'plaster'
+  | 'brick'
+  | 'panel'
+  | 'wood'
+  | 'stripes'
+  | 'botanical'
+  | 'subway'
+  | 'stonewall';
+
+export interface WallStyle {
+  id: string;
+  name: string;
+  color: string;
+  trimColor: string;
+  pattern: WallPattern;
+  price: number;
+  packId?: string;
+}
+
+export interface WallSegment {
+  id: string;
+  x: number;
+  z: number;
+  orientation: 'h' | 'v';
+  opening?: 'none' | 'window' | 'door';
+  openingColor?: string;
+}
+
+export interface HouseLayout {
+  name: string;
+  gridSize: number; // 12
+  floorTiles: Record<string, string>; // "x,z" -> "styleId" or "styleId|#rrggbb"
+  wallStyleId: string;
+  wallColor?: string; // optional custom color override for walls
+  doorColor?: string; // default color for doors
+  windowColor?: string; // default color for windows
+  walls: WallSegment[];
+  furniture: PlacedFurniture[];
+}
+
+export interface ContentPack {
+  id: string;
+  title: string;
+  version: string;
+  releaseDate: string;
+  sizeLabel: string;
+  summary: string;
+  highlights: string[];
+  accentColor: string;
+}
+
+export interface EventTask {
+  id: string;
+  label: string;
+  target: number;
+  statType:
+    | 'furnitureBought'
+    | 'mealsCooked'
+    | 'paintingsCreated'
+    | 'socialChats'
+    | 'plantsTended'
+    | 'workoutsDone'
+    | 'skillsLeveled';
+}
+
+export interface GameEvent {
+  id: string;
+  title: string;
+  seasonLabel: string;
+  daysLeft: number;
+  description: string;
+  rewardMoney: number;
+  rewardItemId?: string;
+  rewardItemLabel?: string;
+  tasks: EventTask[];
+}
+
+export interface AchievementDef {
+  id: string;
+  title: string;
+  category: 'Будівництво' | 'Навички' | 'Життя' | 'Соціум' | 'Сценарії';
+  description: string;
+  rewardMoney: number;
+  target: number;
+  metric:
+    | 'furnitureCount'
+    | 'furnitureBought'
+    | 'mealsCooked'
+    | 'paintingsCreated'
+    | 'workoutsDone'
+    | 'socialChats'
+    | 'plantsTended'
+    | 'maxSkillLevel'
+    | 'friendsMaxed'
+    | 'moneyEarned'
+    | 'householdSize'
+    | 'packsInstalled'
+    | 'scenariosCompleted'
+    | 'partiesHosted'
+    | 'visitsMade'
+    | 'daysPlayed';
+}
+
+export interface FriendProfile {
+  id: string;
+  name: string;
+  tagline: string;
+  friendship: number; // 0..100
+  appearance: SimAppearance;
+  house: HouseLayout;
+  giftsSent: number;
+  lastVisitDay?: number;
+}
+
+export interface ScenarioGoal {
+  id: string;
+  label: string;
+  type: 'money' | 'skillLevel' | 'furnitureCount' | 'mealsCooked' | 'paintingsCreated' | 'friendshipCount';
+  target: number;
+  skillKey?: SkillKey;
+}
+
+export interface ScenarioRule {
+  fastDecay?: boolean;
+  doubleXp?: boolean;
+  bonusIncome?: boolean;
+}
+
+export interface GameScenario {
+  id: string;
+  title: string;
+  description: string;
+  author: string;
+  isCustom?: boolean;
+  startingMoney: number;
+  dayLimit: number; // 0 = unlimited
+  goals: ScenarioGoal[];
+  rules: ScenarioRule;
+}
+
+export interface GameStats {
+  furnitureBought: number;
+  mealsCooked: number;
+  paintingsCreated: number;
+  workoutsDone: number;
+  socialChats: number;
+  plantsTended: number;
+  booksRead: number;
+  skillsLeveled: number;
+  moneyEarned: number;
+  partiesHosted: number;
+  visitsMade: number;
+  scenariosCompleted: number;
+}
+
+export interface NotificationToast {
+  id: string;
+  title: string;
+  subtitle?: string;
+  kind: 'info' | 'success' | 'reward' | 'warning';
+}
+
+export interface GameState {
+  version: number;
+  money: number;
+  day: number;
+  timeOfDay: number; // 0..24 hours
+  weather?: WeatherType;
+  speed: 0 | 1 | 2 | 3;
+  sims: SimCharacter[];
+  selectedSimId: string;
+  relationships: SimRelationship[];
+  house: HouseLayout;
+  installedPackIds: string[];
+  claimedEventIds: string[];
+  unlockedRewardItemIds: string[];
+  unlockedAchievementIds: string[];
+  friends: FriendProfile[];
+  visitingFriendId: string | null;
+  invitedFriendId: string | null;
+  customScenarios: GameScenario[];
+  activeScenarioId: string | null;
+  activeScenarioStartDay: number;
+  completedScenarioIds: string[];
+  stats: GameStats;
+  lastSavedAt: number;
+}

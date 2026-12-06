@@ -1,0 +1,2389 @@
+import {
+  CAREERS,
+  CATALOG_MAP,
+  EMOTION_META,
+  GARDEN_CROPS,
+  MEAL_RECIPES,
+  MealRecipeDef,
+  PAINTING_STYLES,
+  PROGRAMMING_PROJECTS,
+  TRAIT_META,
+} from '../data/catalog';
+import { ACHIEVEMENTS, BUILTIN_SCENARIOS, createInitialGameState } from '../data/content';
+import {
+  AchievementDef,
+  CareerDef,
+  CareerId,
+  CareerLevelDef,
+  ComputerProjectState,
+  CropTypeId,
+  EaselPaintingState,
+  FamilyRoleId,
+  FloatingFeedback,
+  GameScenario,
+  GameState,
+  GardenPlantState,
+  HouseLayout,
+  MaterialFinishId,
+  MealRecipeId,
+  PaintingStyleId,
+  PlacedFurniture,
+  ProgrammingProjectTypeId,
+  ScenarioGoal,
+  SimAction,
+  SimCharacter,
+  SimEmotionId,
+  SimMemory,
+  SimMoodlet,
+  SimRelationship,
+  SkillKey,
+  WeatherType,
+} from '../types/game';
+import {
+  findPathWorld,
+  findWalkableInteractionSpot,
+  pickRandomWalkablePoint,
+} from './pathfinding';
+
+import {
+  hasMeaningfulProgress,
+  isUntouchedFreshState,
+  isValidRawSave,
+  readRawLocalSave,
+  readSaveFromCacheStorage,
+  readSaveFromIndexedDB,
+  writeLocalSaveSync,
+} from './persistence';
+
+export function parseFloorTileValue(val: string | undefined): {
+  styleId: string;
+  colorOverride?: string;
+} {
+  if (!val) return { styleId: 'oak' };
+  const idx = val.indexOf('|');
+  if (idx === -1) return { styleId: val };
+  return {
+    styleId: val.slice(0, idx),
+    colorOverride: val.slice(idx + 1) || undefined,
+  };
+}
+
+export function encodeFloorTileValue(styleId: string, colorOverride?: string): string {
+  return colorOverride ? `${styleId}|${colorOverride}` : styleId;
+}
+
+export function makePairKey(idA: string, idB: string): string {
+  return idA < idB ? `${idA}::${idB}` : `${idB}::${idA}`;
+}
+
+export function getRelationship(
+  relationships: SimRelationship[],
+  simAId: string,
+  simBId: string
+): SimRelationship {
+  const key = makePairKey(simAId, simBId);
+  const found = relationships.find((r) => r.pairKey === key);
+  if (found) return found;
+  const [a, b] = simAId < simBId ? [simAId, simBId] : [simBId, simAId];
+  return {
+    pairKey: key,
+    simAId: a,
+    simBId: b,
+    friendship: 12,
+    romance: 0,
+    trust: 50,
+    familyRole: 'none',
+    updatedAt: 0,
+  };
+}
+
+export function getFamilyRoleLabel(role?: FamilyRoleId): string | null {
+  switch (role) {
+    case 'spouse':
+      return 'Подружжя';
+    case 'partner':
+      return 'Пара';
+    case 'parent':
+      return 'Батьки';
+    case 'child':
+      return 'Діти';
+    case 'sibling':
+      return 'Брат / Сестра';
+    default:
+      return null;
+  }
+}
+
+export function getCareerDef(careerId?: CareerId): CareerDef {
+  return CAREERS.find((c) => c.id === careerId) ?? CAREERS[CAREERS.length - 1];
+}
+
+export function getCareerLevelDef(careerId: CareerId | undefined, level: number): CareerLevelDef {
+  const career = getCareerDef(careerId);
+  const clamped = Math.max(1, Math.min(career.levels.length, level));
+  return career.levels[clamped - 1];
+}
+
+export function appendMemory(
+  memories: SimMemory[] | undefined,
+  day: number,
+  text: string,
+  emotion: SimEmotionId
+): SimMemory[] {
+  const next: SimMemory = {
+    id: `mem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    day,
+    text,
+    emotion,
+  };
+  return [next, ...(memories ?? [])].slice(0, 18);
+}
+
+export function appendMoodlet(
+  moodlets: SimMoodlet[] | undefined,
+  emotion: SimEmotionId,
+  label: string,
+  currentDayTime: number,
+  durationHours: number
+): SimMoodlet[] {
+  const active = (moodlets ?? []).filter(
+    (m) => m.expiresAtDayTime > currentDayTime && m.label !== label
+  );
+  return [
+    {
+      id: `mdl_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      emotion,
+      label,
+      expiresAtDayTime: currentDayTime + durationHours,
+    },
+    ...active,
+  ].slice(0, 5);
+}
+
+export function getRelationshipStatus(
+  friendship: number,
+  romance: number
+): { label: string; color: string; romanceLabel?: string } {
+  let label = 'Знайомі';
+  let color = '#38bdf8';
+
+  if (friendship <= -40) {
+    label = 'Вороги';
+    color = '#ef4444';
+  } else if (friendship <= -10) {
+    label = 'Суперники';
+    color = '#f97316';
+  } else if (friendship < 20) {
+    label = 'Незнайомці';
+    color = '#94a3b8';
+  } else if (friendship < 50) {
+    label = 'Знайомі';
+    color = '#38bdf8';
+  } else if (friendship < 80) {
+    label = 'Друзі';
+    color = '#34d399';
+  } else {
+    label = 'Найкращі друзі';
+    color = '#10b981';
+  }
+
+  let romanceLabel: string | undefined;
+  if (romance >= 75) romanceLabel = 'Справжнє кохання';
+  else if (romance >= 45) romanceLabel = 'Закохана пара';
+  else if (romance >= 20) romanceLabel = 'Симпатія';
+
+  return { label, color, romanceLabel };
+}
+
+export function calculatePaintingDetails(
+  style: PaintingStyleId,
+  skillLevel: number
+): {
+  quality: EaselPaintingState['quality'];
+  qualityLabel: string;
+  value: number;
+  title: string;
+} {
+  const def = PAINTING_STYLES.find((p) => p.id === style) ?? PAINTING_STYLES[0];
+  let quality: EaselPaintingState['quality'] = 'sketch';
+  let qualityLabel = 'Початкова';
+  let mult = 1.0;
+
+  if (skillLevel >= 8 || (style === 'masterpiece' && skillLevel >= 6)) {
+    quality = 'masterpiece';
+    qualityLabel = 'Шедевр';
+    mult = 2.1;
+  } else if (skillLevel >= 5) {
+    quality = 'great';
+    qualityLabel = 'Чудова';
+    mult = 1.55;
+  } else if (skillLevel >= 3) {
+    quality = 'nice';
+    qualityLabel = 'Гарна';
+    mult = 1.25;
+  }
+
+  const value = Math.round((def.baseValue + skillLevel * 32) * mult);
+  return { quality, qualityLabel, value, title: def.sampleTitle };
+}
+
+export function calculateCropDetails(
+  crop: CropTypeId,
+  skillLevel: number
+): {
+  quality: GardenPlantState['quality'];
+  qualityLabel: string;
+  value: number;
+  cropName: string;
+} {
+  const def = GARDEN_CROPS.find((c) => c.id === crop) ?? GARDEN_CROPS[0];
+  let quality: GardenPlantState['quality'] = 'common';
+  let qualityLabel = 'Звичайний';
+  let mult = 1.0;
+
+  if (skillLevel >= 8 || (crop === 'golden_roses' && skillLevel >= 6)) {
+    quality = 'premium';
+    qualityLabel = 'Преміум';
+    mult = 2.0;
+  } else if (skillLevel >= 5) {
+    quality = 'organic';
+    qualityLabel = 'Органічний';
+    mult = 1.5;
+  } else if (skillLevel >= 3) {
+    quality = 'fresh';
+    qualityLabel = 'Добірний';
+    mult = 1.25;
+  }
+
+  const value = Math.round((def.baseValue + skillLevel * 28) * mult);
+  return { quality, qualityLabel, value, cropName: def.label };
+}
+
+export function getPaintingQualityLabel(q: EaselPaintingState['quality']): string {
+  switch (q) {
+    case 'masterpiece':
+      return 'Шедевр';
+    case 'great':
+      return 'Чудова';
+    case 'nice':
+      return 'Гарна';
+    default:
+      return 'Початкова';
+  }
+}
+
+export function getCropQualityLabel(q: GardenPlantState['quality']): string {
+  switch (q) {
+    case 'premium':
+      return 'Преміум';
+    case 'organic':
+      return 'Органічний';
+    case 'fresh':
+      return 'Добірний';
+    default:
+      return 'Звичайний';
+  }
+}
+
+export function calculateComputerProjectDetails(
+  projectType: ProgrammingProjectTypeId,
+  skillLevel: number
+): {
+  quality: ComputerProjectState['quality'];
+  qualityLabel: string;
+  value: number;
+  title: string;
+  xpReward: number;
+} {
+  const def = PROGRAMMING_PROJECTS.find((p) => p.id === projectType) ?? PROGRAMMING_PROJECTS[0];
+  let quality: ComputerProjectState['quality'] = 'prototype';
+  let qualityLabel = 'Прототип';
+  let mult = 1.0;
+
+  if (skillLevel >= 8 || (projectType === 'tech_startup' && skillLevel >= 7)) {
+    quality = 'hit';
+    qualityLabel = 'Хіт продажів';
+    mult = 2.15;
+  } else if (skillLevel >= 5) {
+    quality = 'release';
+    qualityLabel = 'Реліз';
+    mult = 1.55;
+  } else if (skillLevel >= 3) {
+    quality = 'beta';
+    qualityLabel = 'Бета-версія';
+    mult = 1.25;
+  }
+
+  const value = Math.round((def.baseValue + skillLevel * 42) * mult);
+  return { quality, qualityLabel, value, title: def.sampleTitle, xpReward: def.xpReward };
+}
+
+export function getProjectQualityLabel(q: ComputerProjectState['quality']): string {
+  switch (q) {
+    case 'hit':
+      return 'Хіт продажів';
+    case 'release':
+      return 'Реліз';
+    case 'beta':
+      return 'Бета-версія';
+    default:
+      return 'Прототип';
+  }
+}
+
+export function getMealQualityLabel(q: 'home' | 'tasty' | 'chef'): string {
+  switch (q) {
+    case 'chef':
+      return 'Від шефа';
+    case 'tasty':
+      return 'Смачна';
+    default:
+      return 'Домашня';
+  }
+}
+
+function hydrateSim(sim: SimCharacter, fallback: SimCharacter): SimCharacter {
+  const careerId: CareerId =
+    sim.careerId ??
+    (sim.careerTitle?.includes('Науков') ? 'scientist' : 'designer');
+  return {
+    ...fallback,
+    ...sim,
+    path: Array.isArray(sim.path) ? sim.path : [],
+    actionQueue: Array.isArray(sim.actionQueue) ? sim.actionQueue : [],
+    carryingProp: sim.carryingProp ?? null,
+    careerId,
+    careerPerformance: sim.careerPerformance ?? 25,
+    moodlets: Array.isArray(sim.moodlets) ? sim.moodlets : [],
+    memories: Array.isArray(sim.memories) ? sim.memories : fallback.memories ?? [],
+    appearance: {
+      gender: 'female',
+      ageGroup: 'adult',
+      bodyBuild: 'average',
+      faceShape: 'oval',
+      eyeColor: '#3b82f6',
+      eyebrowStyle: 'natural',
+      lipColor: '#c0716b',
+      facialHair: 'none',
+      ...sim.appearance,
+    },
+    needs: {
+      energy: sim.needs?.energy ?? 80,
+      hunger: sim.needs?.hunger ?? 80,
+      bladder: sim.needs?.bladder ?? 85,
+      fun: sim.needs?.fun ?? 80,
+      social: sim.needs?.social ?? 80,
+      hygiene: sim.needs?.hygiene ?? 85,
+      comfort: sim.needs?.comfort ?? 80,
+    },
+    skills: {
+      cooking: sim.skills?.cooking ?? { level: 1, xp: 10 },
+      creativity: sim.skills?.creativity ?? { level: 1, xp: 10 },
+      fitness: sim.skills?.fitness ?? { level: 1, xp: 10 },
+      logic: sim.skills?.logic ?? { level: 1, xp: 10 },
+      charisma: sim.skills?.charisma ?? { level: 1, xp: 10 },
+      gardening: sim.skills?.gardening ?? { level: 1, xp: 10 },
+      programming: sim.skills?.programming ?? { level: 1, xp: 10 },
+      music: sim.skills?.music ?? { level: 1, xp: 10 },
+    },
+  };
+}
+
+export function hydrateGameState(parsed: GameState): GameState {
+  const fresh = createInitialGameState();
+  if (!parsed || !parsed.house || !Array.isArray(parsed.sims) || parsed.sims.length === 0) {
+    return fresh;
+  }
+
+  const migratedSims = parsed.sims.map((s, idx) =>
+    hydrateSim(s, fresh.sims[idx % fresh.sims.length])
+  );
+  const migratedRels = Array.isArray(parsed.relationships)
+    ? parsed.relationships.map((r) => ({
+        ...r,
+        trust: r.trust ?? 55,
+        familyRole: r.familyRole ?? 'none',
+      }))
+    : fresh.relationships;
+
+  const validSelectedSimId = migratedSims.some((s) => s.id === parsed.selectedSimId)
+    ? parsed.selectedSimId
+    : migratedSims[0].id;
+
+  const friendsList = Array.isArray(parsed.friends) && parsed.friends.length > 0
+    ? parsed.friends
+    : fresh.friends;
+
+  const validVisitingFriendId =
+    parsed.visitingFriendId && friendsList.some((f) => f.id === parsed.visitingFriendId)
+      ? parsed.visitingFriendId
+      : null;
+
+  const rawWalls = Array.isArray(parsed.house.walls) ? parsed.house.walls : fresh.house.walls;
+  const rawFurn = Array.isArray(parsed.house.furniture)
+    ? parsed.house.furniture
+    : fresh.house.furniture;
+
+  // Migrate legacy starter saves where starter TV at (2,4)-(3,4) blocked bedroom door h_3_4
+  const starterTvBlocksDoor = rawFurn.some(
+    (f) => f.catalogId === 'tv_console' && f.gridX === 2 && f.gridZ === 4 && f.rotation % 2 === 0
+  );
+  const oldDoorAt3 = rawWalls.find((w) => w.id === 'h_3_4' && w.opening === 'door');
+  const solidWallAt4 = rawWalls.find(
+    (w) => w.id === 'h_4_4' && (!w.opening || w.opening === 'none')
+  );
+  const migratedWalls =
+    starterTvBlocksDoor && oldDoorAt3 && solidWallAt4
+      ? rawWalls.map((w) => {
+          if (w.id === 'h_3_4') return { ...w, opening: undefined, openingColor: undefined };
+          if (w.id === 'h_4_4')
+            return { ...w, opening: 'door' as const, openingColor: oldDoorAt3.openingColor };
+          return w;
+        })
+      : rawWalls;
+
+  return {
+    ...fresh,
+    ...parsed,
+    version: 3,
+    weather: parsed.weather ?? 'sunny',
+    selectedSimId: validSelectedSimId,
+    visitingFriendId: validVisitingFriendId,
+    friends: friendsList,
+    sims: migratedSims,
+    relationships: migratedRels,
+    house: {
+      ...fresh.house,
+      ...parsed.house,
+      floorTiles: parsed.house.floorTiles ?? fresh.house.floorTiles,
+      walls: migratedWalls,
+      furniture: rawFurn,
+    },
+    stats: {
+      ...fresh.stats,
+      ...(parsed.stats ?? {}),
+    },
+  };
+}
+
+let loadedFromLocalSave = false;
+
+export function hasLocalSaveLoaded(): boolean {
+  return loadedFromLocalSave;
+}
+
+export function loadGameState(): GameState {
+  const raw = readRawLocalSave();
+  if (!raw) {
+    loadedFromLocalSave = false;
+    return createInitialGameState();
+  }
+  loadedFromLocalSave = true;
+  return hydrateGameState(raw.data);
+}
+
+export async function loadRecoveredGameState(
+  currentLocal?: GameState | null
+): Promise<GameState | null> {
+  const [idbData, cacheData] = await Promise.all([
+    readSaveFromIndexedDB(),
+    readSaveFromCacheStorage(),
+  ]);
+  const candidates = [idbData, cacheData].filter(isValidRawSave);
+  if (candidates.length === 0) return null;
+
+  candidates.sort((a, b) => (b.lastSavedAt ?? 0) - (a.lastSavedAt ?? 0));
+  const best = candidates[0];
+
+  if (currentLocal) {
+    const bestTs = best.lastSavedAt ?? 0;
+    const localTs = currentLocal.lastSavedAt ?? 0;
+    const bestAhead = bestTs > localTs + 1500;
+    const localLooksEmpty = isUntouchedFreshState(currentLocal) && hasMeaningfulProgress(best);
+    if (!bestAhead && !localLooksEmpty) {
+      return null;
+    }
+  }
+
+  return hydrateGameState(best);
+}
+
+export function saveGameState(state: GameState, options?: { force?: boolean }): number {
+  loadedFromLocalSave = true;
+  return writeLocalSaveSync(state, options?.force ?? false);
+}
+
+export function getActiveHouse(state: GameState): HouseLayout {
+  if (state.visitingFriendId) {
+    const friend = state.friends.find((f) => f.id === state.visitingFriendId);
+    if (friend) return friend.house;
+  }
+  return state.house;
+}
+
+export function getSimEmotion(
+  sim: SimCharacter,
+  currentDayTime?: number
+): {
+  id: SimEmotionId;
+  label: string;
+  color: string;
+  hint: string;
+  score: number;
+} {
+  const n = sim.needs;
+  const bladder = n.bladder ?? 85;
+  const avg = (n.energy + n.hunger + bladder + n.fun + n.social + n.hygiene + n.comfort) / 7;
+  const minNeed = Math.min(n.energy, n.hunger, bladder, n.fun, n.social, n.hygiene, n.comfort);
+  const score = Math.round(avg * 0.72 + minNeed * 0.28);
+
+  // Urgent physiological stress overrides everything
+  if (bladder < 20 || n.energy < 18 || n.hunger < 18) {
+    const m = EMOTION_META.stressed;
+    return { id: 'stressed', label: m.label, color: m.color, hint: m.hint, score };
+  }
+
+  // Active timed moodlets drive expressive life emotions (romance, anger, confidence, excitement, sadness)
+  const activeMoodlet = (sim.moodlets ?? []).find((m) =>
+    currentDayTime !== undefined ? m.expiresAtDayTime > currentDayTime : true
+  );
+  if (activeMoodlet) {
+    const m = EMOTION_META[activeMoodlet.emotion];
+    return {
+      id: activeMoodlet.emotion,
+      label: m.label,
+      color: m.color,
+      hint: activeMoodlet.label,
+      score,
+    };
+  }
+
+  // Derive natural emotion from daily needs
+  let emotionId: SimEmotionId = 'happy';
+  if (n.hygiene < 25 || n.comfort < 24) emotionId = 'stressed';
+  else if (n.social < 28) emotionId = 'lonely';
+  else if (n.fun < 28) emotionId = 'bored';
+  else if (score < 38) emotionId = 'sad';
+  else if (score >= 86) emotionId = 'excited';
+  else if (score >= 76) emotionId = 'confident';
+  else emotionId = 'happy';
+
+  const meta = EMOTION_META[emotionId];
+  return { id: emotionId, label: meta.label, color: meta.color, hint: meta.hint, score };
+}
+
+export function getSimMood(
+  sim: SimCharacter,
+  currentDayTime?: number
+): {
+  score: number;
+  label: string;
+  color: string;
+  emotionId: SimEmotionId;
+} {
+  const emo = getSimEmotion(sim, currentDayTime);
+  return {
+    score: emo.score,
+    label: emo.label,
+    color: emo.color,
+    emotionId: emo.id,
+  };
+}
+
+export function getFurnitureFootprint(
+  catalogId: string,
+  gridX: number,
+  gridZ: number,
+  rotation: 0 | 1 | 2 | 3
+): { cells: Array<{ x: number; z: number }>; w: number; d: number } {
+  const item = CATALOG_MAP[catalogId];
+  const baseW = item ? item.width : 1;
+  const baseD = item ? item.depth : 1;
+  const w = rotation % 2 === 0 ? baseW : baseD;
+  const d = rotation % 2 === 0 ? baseD : baseW;
+  const cells: Array<{ x: number; z: number }> = [];
+  for (let dx = 0; dx < w; dx++) {
+    for (let dz = 0; dz < d; dz++) {
+      cells.push({ x: gridX + dx, z: gridZ + dz });
+    }
+  }
+  return { cells, w, d };
+}
+
+export function canPlaceFurniture(
+  house: HouseLayout,
+  catalogId: string,
+  gridX: number,
+  gridZ: number,
+  rotation: 0 | 1 | 2 | 3,
+  ignoreInstanceId?: string
+): boolean {
+  const { cells, w, d } = getFurnitureFootprint(catalogId, gridX, gridZ, rotation);
+  for (const c of cells) {
+    if (c.x < 0 || c.z < 0 || c.x >= house.gridSize || c.z >= house.gridSize) return false;
+  }
+
+  // Prevent any furniture footprint from slicing across a wall segment!
+  if (w > 1 || d > 1) {
+    const wallIds = new Set(house.walls.map((seg) => `${seg.orientation}_${seg.x}_${seg.z}`));
+    for (let dx = 0; dx < w - 1; dx++) {
+      for (let dz = 0; dz < d; dz++) {
+        if (wallIds.has(`v_${gridX + dx + 1}_${gridZ + dz}`)) return false;
+      }
+    }
+    for (let dx = 0; dx < w; dx++) {
+      for (let dz = 0; dz < d - 1; dz++) {
+        if (wallIds.has(`h_${gridX + dx}_${gridZ + dz + 1}`)) return false;
+      }
+    }
+  }
+
+  const occupied = new Set<string>();
+  for (const placed of house.furniture) {
+    if (placed.instanceId === ignoreInstanceId) continue;
+    const fp = getFurnitureFootprint(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation);
+    for (const c of fp.cells) {
+      occupied.add(`${c.x},${c.z}`);
+    }
+  }
+  for (const c of cells) {
+    if (occupied.has(`${c.x},${c.z}`)) return false;
+  }
+  return true;
+}
+
+/**
+ * Finds a wall-safe, collision-free grid position when rotating furniture near a wall.
+ */
+export function findSmartRotatedPlacement(
+  house: HouseLayout,
+  placed: PlacedFurniture,
+  nextRot: 0 | 1 | 2 | 3
+): { gridX: number; gridZ: number } | null {
+  const offsets: Array<[number, number]> = [
+    [0, 0],
+    [-1, 0],
+    [0, -1],
+    [1, 0],
+    [0, 1],
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
+  ];
+  for (const [ox, oz] of offsets) {
+    const nx = placed.gridX + ox;
+    const nz = placed.gridZ + oz;
+    if (canPlaceFurniture(house, placed.catalogId, nx, nz, nextRot, placed.instanceId)) {
+      return { gridX: nx, gridZ: nz };
+    }
+  }
+  return null;
+}
+
+export function getFurnitureCenterWorld(placed: PlacedFurniture): { x: number; z: number } {
+  const { w, d } = getFurnitureFootprint(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation);
+  return {
+    x: placed.gridX + w / 2,
+    z: placed.gridZ + d / 2,
+  };
+}
+
+export function findBestSeatForTv(
+  house: HouseLayout,
+  tv: PlacedFurniture
+): PlacedFurniture | undefined {
+  const tvCenter = getFurnitureCenterWorld(tv);
+  const seats = house.furniture.filter(
+    (f) =>
+      f.catalogId === 'sofa_modern' ||
+      f.catalogId === 'sofa_lshape' ||
+      f.catalogId === 'armchair_fjord'
+  );
+  if (seats.length === 0) return undefined;
+  let best = seats[0];
+  let bestScore = Infinity;
+  for (const seat of seats) {
+    const sc = getFurnitureCenterWorld(seat);
+    const dist = Math.hypot(sc.x - tvCenter.x, sc.z - tvCenter.z);
+    // Slightly prefer sofas over single armchairs when equally close
+    const sofaBonus = seat.catalogId === 'armchair_fjord' ? 0.8 : 0;
+    const score = dist + sofaBonus;
+    if (score < bestScore) {
+      bestScore = score;
+      best = seat;
+    }
+  }
+  return best;
+}
+
+export function getInteractionSpot(
+  placed: PlacedFurniture,
+  gridSizeOrHouse: number | HouseLayout,
+  fromX?: number,
+  fromZ?: number
+): { x: number; z: number } {
+  if (typeof gridSizeOrHouse !== 'number') {
+    return findWalkableInteractionSpot(gridSizeOrHouse, placed, fromX, fromZ);
+  }
+  const center = getFurnitureCenterWorld(placed);
+  const { w, d } = getFurnitureFootprint(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation);
+  const angle = (placed.rotation * Math.PI) / 2;
+  const offsetDist = Math.max(w, d) * 0.5 + 0.42;
+  const tx = Math.max(0.6, Math.min(gridSizeOrHouse - 0.6, center.x + Math.sin(angle) * offsetDist));
+  const tz = Math.max(0.6, Math.min(gridSizeOrHouse - 0.6, center.z + Math.cos(angle) * offsetDist));
+  return { x: tx, z: tz };
+}
+
+/**
+ * Resolves a fresh target point and collision-free A* path when starting an action.
+ */
+function prepareActionStart(
+  sim: SimCharacter,
+  action: SimAction,
+  house: HouseLayout,
+  allSims?: SimCharacter[]
+): { action: SimAction; targetX: number; targetZ: number; path: Array<{ x: number; z: number }> } {
+  let tx = action.targetX;
+  let tz = action.targetZ;
+
+  if (action.furnitureId) {
+    const furn = house.furniture.find((f) => f.instanceId === action.furnitureId);
+    if (furn) {
+      const spot = findWalkableInteractionSpot(house, furn, sim.x, sim.z);
+      tx = spot.x;
+      tz = spot.z;
+    }
+  } else if (action.socialPayload && allSims) {
+    const partner = allSims.find((o) => o.id === action.socialPayload!.targetSimId);
+    if (partner) {
+      const pdx = sim.x - partner.x;
+      const pdz = sim.z - partner.z;
+      const pdist = Math.hypot(pdx, pdz) || 1;
+      tx = Math.max(0.7, Math.min(house.gridSize - 0.7, partner.x + (pdx / pdist) * 0.85));
+      tz = Math.max(0.7, Math.min(house.gridSize - 0.7, partner.z + (pdz / pdist) * 0.85));
+    }
+  }
+
+  const path = findPathWorld(house, sim.x, sim.z, tx, tz);
+  const finalPt = path.length > 0 ? path[path.length - 1] : { x: tx, z: tz };
+  return {
+    action: { ...action, targetX: finalPt.x, targetZ: finalPt.z },
+    targetX: finalPt.x,
+    targetZ: finalPt.z,
+    path,
+  };
+}
+
+/**
+ * Enqueues one or more actions onto a Sim without interrupting their current action!
+ * If the Sim is currently idle, starts the first action immediately with A* pathfinding.
+ */
+export function enqueueSimActions(
+  sim: SimCharacter,
+  newActions: SimAction[],
+  house: HouseLayout,
+  allSims?: SimCharacter[]
+): SimCharacter {
+  if (newActions.length === 0) return sim;
+  const existingQueue = sim.actionQueue ?? [];
+
+  if (!sim.currentAction) {
+    const [first, ...rest] = newActions;
+    const prepared = prepareActionStart(sim, first, house, allSims);
+    return {
+      ...sim,
+      currentAction: prepared.action,
+      targetX: prepared.targetX,
+      targetZ: prepared.targetZ,
+      path: prepared.path,
+      actionQueue: [...existingQueue, ...rest].slice(0, 8),
+    };
+  }
+
+  return {
+    ...sim,
+    actionQueue: [...existingQueue, ...newActions].slice(0, 8),
+  };
+}
+
+/**
+ * Cancels the Sim's currently active action and immediately advances to the next queued action (if any).
+ */
+export function cancelSimCurrentAction(
+  sim: SimCharacter,
+  house: HouseLayout,
+  allSims?: SimCharacter[]
+): SimCharacter {
+  const queue = sim.actionQueue ?? [];
+  // If canceling a step of a cooking chain, also drop remaining linked steps of that same chain
+  const canceledChainId = sim.currentAction?.chainId;
+  const filteredQueue = canceledChainId
+    ? queue.filter((a) => a.chainId !== canceledChainId)
+    : queue;
+
+  if (filteredQueue.length > 0) {
+    const [next, ...rest] = filteredQueue;
+    const prepared = prepareActionStart(sim, next, house, allSims);
+    return {
+      ...sim,
+      carryingProp: null,
+      currentAction: prepared.action,
+      targetX: prepared.targetX,
+      targetZ: prepared.targetZ,
+      path: prepared.path,
+      actionQueue: rest,
+    };
+  }
+
+  return {
+    ...sim,
+    carryingProp: null,
+    currentAction: null,
+    targetX: sim.x,
+    targetZ: sim.z,
+    path: [],
+    actionQueue: [],
+  };
+}
+
+/**
+ * Removes a specific upcoming action from the Sim's action queue.
+ */
+export function cancelSimQueuedAction(sim: SimCharacter, actionId: string): SimCharacter {
+  const queue = sim.actionQueue ?? [];
+  const target = queue.find((a) => a.id === actionId);
+  if (!target) return sim;
+  // If removing a multi-step chain entry, remove that step (or whole remaining chain if it's the start of a chain)
+  const nextQueue = target.chainId
+    ? queue.filter((a) => a.chainId !== target.chainId)
+    : queue.filter((a) => a.id !== actionId);
+  return {
+    ...sim,
+    actionQueue: nextQueue,
+  };
+}
+
+/**
+ * Builds the realistic multi-step cooking & dining sequence:
+ * 1. Fridge (open door & grab ingredients)
+ * 2. Counter (prep ingredients, if counter/island exists)
+ * 3. Stove (cook real sizzling dish, if hot dish & stove exists)
+ * 4. Dining Table (carry plate & set dish onto table)
+ * 5. Eat seated at the table with plate!
+ */
+export function buildCookAndEatActions(
+  house: HouseLayout,
+  recipe: MealRecipeDef,
+  options?: {
+    preferredFridgeId?: string;
+    preferredStoveId?: string;
+    preferredDiningId?: string;
+  }
+): SimAction[] {
+  const chainId = `meal_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+  const fridge =
+    (options?.preferredFridgeId
+      ? house.furniture.find((f) => f.instanceId === options.preferredFridgeId)
+      : undefined) ?? house.furniture.find((f) => CATALOG_MAP[f.catalogId]?.isFridge);
+  const counter = house.furniture.find(
+    (f) => f.catalogId === 'kitchen_counter' || f.catalogId === 'kitchen_island'
+  );
+  const stove =
+    (options?.preferredStoveId
+      ? house.furniture.find((f) => f.instanceId === options.preferredStoveId)
+      : undefined) ?? house.furniture.find((f) => CATALOG_MAP[f.catalogId]?.isStove);
+  const dining =
+    (options?.preferredDiningId
+      ? house.furniture.find((f) => f.instanceId === options.preferredDiningId)
+      : undefined) ??
+    house.furniture.find((f) => CATALOG_MAP[f.catalogId]?.isDiningSurface) ??
+    counter;
+  const fallbackSeat = house.furniture.find(
+    (f) => f.catalogId === 'sofa_modern' || f.catalogId === 'sofa_lshape' || f.catalogId === 'armchair_fjord'
+  );
+
+  const actions: SimAction[] = [];
+
+  if (fridge) {
+    const spot = findWalkableInteractionSpot(house, fridge);
+    actions.push({
+      id: `${chainId}_1_fridge`,
+      chainId,
+      label: `Холодильник: взяти продукти (${recipe.label})`,
+      furnitureId: fridge.instanceId,
+      targetX: spot.x,
+      targetZ: spot.z,
+      durationSec: 2.6,
+      elapsedSec: 0,
+      needEffects: {},
+      moneyDelta: recipe.cost > 0 ? -recipe.cost : undefined,
+      animation: 'cook',
+      hobbyKind: 'cook_fridge',
+      recipeId: recipe.id,
+      carryColor: recipe.dishColor,
+    });
+  }
+
+  if (counter) {
+    const spot = findWalkableInteractionSpot(house, counter);
+    actions.push({
+      id: `${chainId}_2_prep`,
+      chainId,
+      label: `Підготувати продукти: ${recipe.label}`,
+      furnitureId: counter.instanceId,
+      targetX: spot.x,
+      targetZ: spot.z,
+      durationSec: 3.0,
+      elapsedSec: 0,
+      needEffects: { fun: 4 },
+      animation: 'cook',
+      hobbyKind: 'cook_prep',
+      recipeId: recipe.id,
+      carryProp: 'ingredients',
+      carryColor: recipe.dishColor,
+    });
+  }
+
+  if (recipe.needsStove && stove) {
+    const spot = findWalkableInteractionSpot(house, stove);
+    actions.push({
+      id: `${chainId}_3_stove`,
+      chainId,
+      label: `Готувати на плиті: ${recipe.label}`,
+      furnitureId: stove.instanceId,
+      targetX: spot.x,
+      targetZ: spot.z,
+      durationSec: 4.5,
+      elapsedSec: 0,
+      needEffects: { fun: 8, energy: -3 },
+      skillGain: { skill: 'cooking', xp: recipe.xpReward },
+      statKey: 'mealsCooked',
+      animation: 'cook',
+      hobbyKind: 'cook_stove',
+      recipeId: recipe.id,
+      carryProp: 'ingredients',
+      carryColor: recipe.dishColor,
+    });
+  }
+
+  const serveTarget = dining;
+  if (serveTarget) {
+    const spot = findWalkableInteractionSpot(house, serveTarget);
+    actions.push({
+      id: `${chainId}_4_serve`,
+      chainId,
+      label: `Поставити на стіл: ${recipe.label}`,
+      furnitureId: serveTarget.instanceId,
+      targetX: spot.x,
+      targetZ: spot.z,
+      durationSec: 1.5,
+      elapsedSec: 0,
+      needEffects: {},
+      animation: 'cook',
+      hobbyKind: 'serve_meal',
+      recipeId: recipe.id,
+      carryProp: 'plate',
+      carryColor: recipe.dishColor,
+    });
+  }
+
+  const eatTarget = dining ?? fallbackSeat ?? fridge;
+  if (eatTarget) {
+    const spot = findWalkableInteractionSpot(house, eatTarget);
+    actions.push({
+      id: `${chainId}_5_eat`,
+      chainId,
+      label: `Їсти страву: ${recipe.label}`,
+      furnitureId: eatTarget.instanceId,
+      targetX: spot.x,
+      targetZ: spot.z,
+      durationSec: 5.0,
+      elapsedSec: 0,
+      needEffects: {
+        hunger: recipe.hungerRestore,
+        fun: recipe.funBonus,
+        comfort: 18,
+      },
+      animation: 'eat',
+      hobbyKind: 'eat_meal',
+      recipeId: recipe.id,
+      carryProp: 'plate',
+      carryColor: recipe.dishColor,
+    });
+  }
+
+  return actions;
+}
+
+export function getAllScenarios(state: GameState): GameScenario[] {
+  return [...BUILTIN_SCENARIOS, ...state.customScenarios];
+}
+
+export function getActiveScenario(state: GameState): GameScenario | null {
+  if (!state.activeScenarioId) return null;
+  return getAllScenarios(state).find((s) => s.id === state.activeScenarioId) ?? null;
+}
+
+export function getScenarioGoalProgress(state: GameState, goal: ScenarioGoal): number {
+  switch (goal.type) {
+    case 'money':
+      return state.money;
+    case 'furnitureCount':
+      return state.house.furniture.length;
+    case 'mealsCooked':
+      return state.stats.mealsCooked;
+    case 'paintingsCreated':
+      return state.stats.paintingsCreated;
+    case 'friendshipCount':
+      return state.friends.filter((f) => f.friendship >= 70).length;
+    case 'skillLevel': {
+      const key = goal.skillKey ?? 'cooking';
+      return Math.max(1, ...state.sims.filter((s) => !s.isVisitor).map((s) => s.skills[key].level));
+    }
+    default:
+      return 0;
+  }
+}
+
+export function getAchievementMetricValue(state: GameState, metric: AchievementDef['metric']): number {
+  const household = state.sims.filter((s) => !s.isVisitor);
+  switch (metric) {
+    case 'furnitureCount':
+      return state.house.furniture.length;
+    case 'furnitureBought':
+      return state.stats.furnitureBought;
+    case 'mealsCooked':
+      return state.stats.mealsCooked;
+    case 'paintingsCreated':
+      return state.stats.paintingsCreated;
+    case 'workoutsDone':
+      return state.stats.workoutsDone;
+    case 'socialChats':
+      return state.stats.socialChats;
+    case 'plantsTended':
+      return state.stats.plantsTended;
+    case 'maxSkillLevel': {
+      let max = 1;
+      for (const s of household) {
+        for (const k of Object.keys(s.skills) as SkillKey[]) {
+          if (s.skills[k].level > max) max = s.skills[k].level;
+        }
+      }
+      return max;
+    }
+    case 'friendsMaxed':
+      return (
+        state.friends.filter((f) => f.friendship >= 80).length +
+        state.relationships.filter((r) => r.friendship >= 80).length
+      );
+    case 'moneyEarned':
+      return state.stats.moneyEarned;
+    case 'householdSize':
+      return household.length;
+    case 'packsInstalled':
+      return state.installedPackIds.length;
+    case 'scenariosCompleted':
+      return state.completedScenarioIds.length;
+    case 'partiesHosted':
+      return state.stats.partiesHosted;
+    case 'visitsMade':
+      return state.stats.visitsMade;
+    case 'daysPlayed':
+      return state.day;
+    default:
+      return 0;
+  }
+}
+
+export interface SimulationStepResult {
+  state: GameState;
+  events: Array<{ title: string; subtitle?: string; kind: 'info' | 'success' | 'reward' | 'warning' }>;
+  feedbacks: FloatingFeedback[];
+  celebrated: boolean;
+}
+
+function awardSkillXp(
+  sim: SimCharacter,
+  skills: SimCharacter['skills'],
+  skill: SkillKey,
+  rawXp: number,
+  xpMult: number,
+  stats: GameState['stats'],
+  events: SimulationStepResult['events'],
+  feedbacks: FloatingFeedback[]
+): boolean {
+  const traitBoost = sim.traits.some((t) => TRAIT_META[t].boostedSkill === skill) ? 1.35 : 1.0;
+  const totalXp = Math.round(rawXp * traitBoost * xpMult);
+  const prog = skills[skill];
+  let leveled = false;
+  if (prog.level < 10) {
+    prog.xp += totalXp;
+    while (prog.xp >= 100 && prog.level < 10) {
+      prog.xp -= 100;
+      prog.level += 1;
+      stats.skillsLeveled += 1;
+      leveled = true;
+      events.push({
+        title: `${sim.name}: новий рівень навички!`,
+        subtitle: `Рівень ${prog.level}`,
+        kind: 'reward',
+      });
+      feedbacks.push({
+        id: `fb_lvl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        worldX: sim.x,
+        worldY: 2.25,
+        worldZ: sim.z,
+        text: `★ Рівень ${prog.level}!`,
+        color: '#fbbf24',
+        createdAt: performance.now(),
+      });
+    }
+  }
+  return leveled;
+}
+
+export function stepSimulation(prev: GameState, realDtSec: number): SimulationStepResult {
+  if (prev.speed === 0) return { state: prev, events: [], feedbacks: [], celebrated: false };
+  const dt = Math.min(realDtSec, 0.25) * prev.speed;
+  const activeScenario = getActiveScenario(prev);
+  const decayMult = activeScenario?.rules.fastDecay ? 1.55 : 1.0;
+  const xpMult = activeScenario?.rules.doubleXp ? 2.0 : 1.0;
+  const incomeMult = activeScenario?.rules.bonusIncome ? 1.35 : 1.0;
+
+  const events: SimulationStepResult['events'] = [];
+  const feedbacks: FloatingFeedback[] = [];
+  let celebrated = false;
+
+  // Advance clock & dynamic daily weather
+  let timeOfDay = prev.timeOfDay + dt * 0.22;
+  let day = prev.day;
+  let weather: WeatherType = prev.weather ?? 'sunny';
+  if (timeOfDay >= 24) {
+    timeOfDay -= 24;
+    day += 1;
+    const roll = Math.random();
+    weather = roll < 0.58 ? 'sunny' : roll < 0.84 ? 'cloudy' : 'rain';
+  }
+  const currentDayTime = day * 24 + timeOfDay;
+
+  let money = prev.money;
+  const stats = { ...prev.stats };
+  let relationships = [...prev.relationships];
+  let friends = [...prev.friends];
+
+  // Clone active furniture array so progressive paintings, coding projects, cooking states & growing garden plants update cleanly
+  const isVisiting = Boolean(prev.visitingFriendId);
+  const activeHouse = getActiveHouse(prev);
+  let houseFurniture = prev.house.furniture.map((f) => ({
+    ...f,
+    isOpen: false,
+    activeCookingColor: undefined as string | undefined,
+    easelState: f.easelState ? { ...f.easelState } : undefined,
+    gardenState: f.gardenState ? { ...f.gardenState } : undefined,
+    computerState: f.computerState ? { ...f.computerState } : undefined,
+    servedMeal: f.servedMeal ? { ...f.servedMeal } : undefined,
+  }));
+
+  // Passive natural growth of planted crops in player's house (rain waters crops automatically!)
+  if (!isVisiting) {
+    for (const pf of houseFurniture) {
+      if (pf.gardenState && pf.gardenState.progress < 100) {
+        if (weather === 'rain') pf.gardenState.watered = true;
+        const rate = pf.gardenState.watered ? 2.6 : 1.0;
+        const prevProg = pf.gardenState.progress;
+        pf.gardenState.progress = Math.min(100, pf.gardenState.progress + dt * rate);
+        if (prevProg < 100 && pf.gardenState.progress >= 100) {
+          events.push({
+            title: `Врожай дозрів: ${pf.gardenState.cropName}!`,
+            subtitle: `Можна зібрати та продати за §${pf.gardenState.value}`,
+            kind: 'success',
+          });
+          const fc = getFurnitureCenterWorld(pf);
+          feedbacks.push({
+            id: `fb_crop_${Date.now()}_${pf.instanceId}`,
+            worldX: fc.x,
+            worldY: 1.3,
+            worldZ: fc.z,
+            text: `Врожай готовий! §${pf.gardenState.value}`,
+            color: '#84cc16',
+            createdAt: performance.now(),
+          });
+        }
+      }
+    }
+  }
+
+  // Track Sims currently being targeted by another Sim's social action so they turn to face each other
+  const socialPartnerAngles = new Map<string, number>();
+
+  const sims = prev.sims.map((sim) => {
+    let {
+      x,
+      z,
+      rotationY,
+      targetX,
+      targetZ,
+      currentAction,
+      careerLevel,
+      careerTitle,
+      lastWorkedDay,
+    } = sim;
+    let path = Array.isArray(sim.path) ? [...sim.path] : [];
+    let actionQueue = Array.isArray(sim.actionQueue) ? [...sim.actionQueue] : [];
+    let carryingProp = sim.carryingProp ?? null;
+    let carryingColor = sim.carryingColor;
+    let careerPerformance = sim.careerPerformance ?? 25;
+    let moodlets = (sim.moodlets ?? []).filter((m) => m.expiresAtDayTime > currentDayTime);
+    let memories = sim.memories ?? [];
+    const needs = { ...sim.needs, bladder: sim.needs.bladder ?? 85 };
+    const skills = {
+      cooking: { ...sim.skills.cooking },
+      creativity: { ...sim.skills.creativity },
+      fitness: { ...sim.skills.fitness },
+      logic: { ...sim.skills.logic },
+      charisma: { ...sim.skills.charisma },
+      gardening: { ...sim.skills.gardening },
+      programming: { ...(sim.skills.programming ?? { level: 1, xp: 10 }) },
+      music: { ...(sim.skills.music ?? { level: 1, xp: 10 }) },
+    };
+
+    const currentEmotion = getSimEmotion({ ...sim, needs, moodlets }, currentDayTime);
+    const emotionXpMult =
+      currentEmotion.id === 'excited' || currentEmotion.id === 'confident'
+        ? 1.2
+        : currentEmotion.id === 'angry' || currentEmotion.id === 'stressed'
+        ? 0.85
+        : 1.0;
+
+    const hasNeat = sim.traits.includes('neat');
+    const hasActive = sim.traits.includes('active');
+
+    // Passive need decay (all 7 realistic daily needs)
+    needs.energy = Math.max(0, needs.energy - dt * (hasActive ? 0.35 : 0.48) * decayMult);
+    needs.hunger = Math.max(0, needs.hunger - dt * 0.56 * decayMult);
+    needs.bladder = Math.max(0, needs.bladder - dt * 0.52 * decayMult);
+    needs.fun = Math.max(0, needs.fun - dt * 0.42 * decayMult);
+    needs.social = Math.max(0, needs.social - dt * 0.34 * decayMult);
+    needs.hygiene = Math.max(0, needs.hygiene - dt * (hasNeat ? 0.24 : 0.38) * decayMult);
+    needs.comfort = Math.max(0, needs.comfort - dt * 0.3 * decayMult);
+
+    const navHouse: HouseLayout = isVisiting
+      ? activeHouse
+      : { ...prev.house, furniture: houseFurniture };
+    const currentFurnList = navHouse.furniture;
+
+    // Helper to promote next queued action smoothly with fresh A* pathfinding
+    const advanceToNextQueued = () => {
+      while (actionQueue.length > 0) {
+        const next = actionQueue.shift()!;
+        if (next.furnitureId && !currentFurnList.some((f) => f.instanceId === next.furnitureId)) {
+          continue;
+        }
+        const prepared = prepareActionStart({ ...sim, x, z }, next, navHouse, prev.sims);
+        currentAction = prepared.action;
+        targetX = prepared.targetX;
+        targetZ = prepared.targetZ;
+        path = prepared.path;
+        if (next.carryProp) {
+          carryingProp = next.carryProp;
+          carryingColor = next.carryColor;
+        }
+        return;
+      }
+      currentAction = null;
+      carryingProp = null;
+    };
+
+    // Cancel stale furniture action if furniture was deleted
+    if (currentAction?.furnitureId) {
+      const stillExists = currentFurnList.some((f) => f.instanceId === currentAction!.furnitureId);
+      if (!stillExists) {
+        advanceToNextQueued();
+      }
+    }
+
+    // Track moving target Sim if socializing
+    if (currentAction?.socialPayload) {
+      const partner = prev.sims.find((other) => other.id === currentAction!.socialPayload!.targetSimId);
+      if (!partner) {
+        advanceToNextQueued();
+      } else {
+        const pdx = x - partner.x;
+        const pdz = z - partner.z;
+        const pdist = Math.hypot(pdx, pdz);
+        if (pdist > 1.15) {
+          const nx = pdx / (pdist || 1);
+          const nz = pdz / (pdist || 1);
+          const nextTx = Math.max(0.7, Math.min(11.3, partner.x + nx * 0.85));
+          const nextTz = Math.max(0.7, Math.min(11.3, partner.z + nz * 0.85));
+          if (Math.hypot(nextTx - targetX, nextTz - targetZ) > 0.6) {
+            targetX = nextTx;
+            targetZ = nextTz;
+            path = findPathWorld(navHouse, x, z, targetX, targetZ);
+          }
+        }
+      }
+    }
+
+    // Ensure a valid A* path exists if Sim still needs to travel to target
+    const distToGoal = Math.hypot(targetX - x, targetZ - z);
+    if (distToGoal > 0.14 && path.length === 0) {
+      path = findPathWorld(navHouse, x, z, targetX, targetZ);
+    }
+
+    // Follow collision-free A* waypoints smoothly!
+    let isWalkingNow = false;
+    if (path.length > 0) {
+      let remainingStep = 2.75 * dt;
+      while (path.length > 0 && remainingStep > 0.0001) {
+        const wp = path[0];
+        const wdx = wp.x - x;
+        const wdz = wp.z - z;
+        const wdist = Math.hypot(wdx, wdz);
+        if (wdist <= remainingStep + 0.04) {
+          x = wp.x;
+          z = wp.z;
+          remainingStep = Math.max(0, remainingStep - wdist);
+          path.shift();
+          if (wdist > 0.02) {
+            const desiredRot = Math.atan2(wdx, wdz);
+            let diff = desiredRot - rotationY;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            rotationY += diff * Math.min(1, dt * 14);
+          }
+        } else {
+          x += (wdx / wdist) * remainingStep;
+          z += (wdz / wdist) * remainingStep;
+          const desiredRot = Math.atan2(wdx, wdz);
+          let diff = desiredRot - rotationY;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          rotationY += diff * Math.min(1, dt * 12);
+          remainingStep = 0;
+          isWalkingNow = true;
+        }
+      }
+      if (path.length === 0) {
+        targetX = x;
+        targetZ = z;
+      } else {
+        isWalkingNow = true;
+      }
+    }
+
+    if (!isWalkingNow && currentAction) {
+      // Walk-only queued command finishes immediately upon arrival!
+      if (currentAction.isWalkOnly) {
+        advanceToNextQueued();
+      } else {
+      // Face target furniture (or looked-at TV) or partner Sim
+      if (currentAction.lookAtFurnitureId || currentAction.furnitureId) {
+        const lookId = currentAction.lookAtFurnitureId ?? currentAction.furnitureId;
+        const lookFurn = currentFurnList.find((f) => f.instanceId === lookId);
+        const furn = currentAction.furnitureId
+          ? currentFurnList.find((f) => f.instanceId === currentAction!.furnitureId)
+          : undefined;
+        if (lookFurn) {
+          const fc = getFurnitureCenterWorld(lookFurn);
+          const fdx = fc.x - x;
+          const fdz = fc.z - z;
+          if (Math.hypot(fdx, fdz) > 0.05) {
+            rotationY = Math.atan2(fdx, fdz);
+          }
+        }
+        if (furn) {
+          // Drive live 3D appliance visuals (open fridge door, sizzling stove pan)
+          if (!isVisiting) {
+            if (currentAction.hobbyKind === 'cook_fridge') {
+              furn.isOpen = true;
+            } else if (currentAction.hobbyKind === 'cook_stove') {
+              furn.activeCookingColor = currentAction.carryColor ?? '#f97316';
+            }
+          }
+        }
+      } else if (currentAction.socialPayload) {
+        const partner = prev.sims.find((other) => other.id === currentAction!.socialPayload!.targetSimId);
+        if (partner) {
+          const fdx = partner.x - x;
+          const fdz = partner.z - z;
+          if (Math.hypot(fdx, fdz) > 0.05) {
+            rotationY = Math.atan2(fdx, fdz);
+            socialPartnerAngles.set(partner.id, Math.atan2(-fdx, -fdz));
+          }
+        }
+      }
+
+      const nextElapsed = currentAction.elapsedSec + dt;
+      const frac = Math.min(dt, currentAction.durationSec - currentAction.elapsedSec) / currentAction.durationSec;
+
+      // Apply continuous need effects
+      for (const [k, delta] of Object.entries(currentAction.needEffects)) {
+        const key = k as keyof typeof needs;
+        if (typeof delta === 'number') {
+          let adjusted = delta;
+          if (key === 'hunger' && delta > 0 && skills.cooking.level >= 5) adjusted *= 1.3;
+          needs[key] = Math.max(0, Math.min(100, needs[key] + adjusted * frac));
+        }
+      }
+
+      // LIVE progressive Easel Painting advancement!
+      if (!isVisiting && currentAction.hobbyKind === 'paint_easel' && currentAction.furnitureId) {
+        const easel = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
+        if (easel) {
+          const style: PaintingStyleId = currentAction.paintingStyle ?? easel.easelState?.style ?? 'landscape';
+          const details = calculatePaintingDetails(style, skills.creativity.level);
+          if (!easel.easelState) {
+            easel.easelState = {
+              style,
+              title: details.title,
+              progress: 5,
+              skillLevel: skills.creativity.level,
+              quality: details.quality,
+              value: details.value,
+              painterName: sim.name,
+              seed: Math.floor(Math.random() * 9999) + 1,
+            };
+          }
+          const progressPerSec = 100 / Math.max(3, currentAction.durationSec);
+          easel.easelState.progress = Math.min(100, easel.easelState.progress + dt * progressPerSec);
+          easel.easelState.skillLevel = skills.creativity.level;
+          easel.easelState.quality = details.quality;
+          easel.easelState.value = details.value;
+        }
+      }
+
+      // LIVE progressive Computer Programming Project advancement!
+      if (!isVisiting && currentAction.hobbyKind === 'code_project' && currentAction.furnitureId) {
+        const desk = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
+        if (desk) {
+          const pType: ProgrammingProjectTypeId =
+            currentAction.projectType ?? desk.computerState?.projectType ?? 'landing_page';
+          const details = calculateComputerProjectDetails(pType, skills.programming.level);
+          if (!desk.computerState) {
+            desk.computerState = {
+              projectType: pType,
+              title: details.title,
+              progress: 4,
+              skillLevel: skills.programming.level,
+              quality: details.quality,
+              value: details.value,
+              developerName: sim.name,
+            };
+          }
+          const progressPerSec = 100 / Math.max(3, currentAction.durationSec);
+          desk.computerState.progress = Math.min(100, desk.computerState.progress + dt * progressPerSec);
+          desk.computerState.skillLevel = skills.programming.level;
+          desk.computerState.quality = details.quality;
+          desk.computerState.value = details.value;
+        }
+      }
+
+      if (nextElapsed >= currentAction.durationSec) {
+        // Complete action!
+        if (!sim.isVisitor) {
+          // 0. Career Work Shift completion & promotions!
+          if (currentAction.hobbyKind === 'work_shift') {
+            const career = getCareerDef(sim.careerId);
+            const tier = getCareerLevelDef(sim.careerId, careerLevel);
+            const salary = Math.round(tier.salary * incomeMult);
+            money += salary;
+            stats.moneyEarned += salary;
+            lastWorkedDay = day;
+
+            const leveled = awardSkillXp(
+              sim,
+              skills,
+              career.primarySkill,
+              44,
+              xpMult * emotionXpMult,
+              stats,
+              events,
+              feedbacks
+            );
+            if (leveled) celebrated = true;
+
+            const perfBoost =
+              currentEmotion.id === 'confident' ||
+              currentEmotion.id === 'excited' ||
+              currentEmotion.id === 'happy'
+                ? 52
+                : 38;
+            careerPerformance = Math.min(100, careerPerformance + perfBoost);
+
+            events.push({
+              title: `${sim.name.split(' ')[0]} завершив(ла) зміну: +§${salary}`,
+              subtitle: `${career.name} · ${tier.title}`,
+              kind: 'success',
+            });
+            feedbacks.push({
+              id: `fb_work_${Date.now()}`,
+              worldX: x,
+              worldY: 2.15,
+              worldZ: z,
+              text: `+§${salary} (${tier.title})`,
+              color: '#34d399',
+              createdAt: performance.now(),
+            });
+
+            // Promotion check!
+            if (careerPerformance >= 100 && careerLevel < career.levels.length) {
+              const nextTier = career.levels[careerLevel];
+              if (skills[career.primarySkill].level >= nextTier.reqSkillLevel) {
+                careerLevel += 1;
+                careerTitle = nextTier.title;
+                careerPerformance = 20;
+                const bonus = 250 * nextTier.level;
+                money += bonus;
+                stats.moneyEarned += bonus;
+                celebrated = true;
+                moodlets = appendMoodlet(moodlets, 'confident', `Підвищення: ${nextTier.title}`, currentDayTime, 8);
+                memories = appendMemory(memories, day, `Отримав(ла) підвищення: ${nextTier.title}`, 'confident');
+                events.push({
+                  title: `Підвищення: ${nextTier.title}!`,
+                  subtitle: `Премія +§${bonus} · Нова зарплата §${nextTier.salary}/зміна`,
+                  kind: 'reward',
+                });
+                feedbacks.push({
+                  id: `fb_promo_${Date.now()}`,
+                  worldX: x,
+                  worldY: 2.45,
+                  worldZ: z,
+                  text: `★ Підвищення! +§${bonus}`,
+                  color: '#fbbf24',
+                  createdAt: performance.now(),
+                });
+              } else {
+                careerPerformance = 99;
+                events.push({
+                  title: `Майже підвищення (${nextTier.title})`,
+                  subtitle: `Потрібен рівень ${nextTier.reqSkillLevel} профільної навички`,
+                  kind: 'info',
+                });
+              }
+            }
+          }
+
+          // 1. Progressive Easel Painting completion
+          else if (!isVisiting && currentAction.hobbyKind === 'paint_easel' && currentAction.furnitureId) {
+            const easel = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
+            if (easel && easel.easelState) {
+              easel.easelState.progress = 100;
+              const leveled = awardSkillXp(
+                sim,
+                skills,
+                'creativity',
+                55,
+                xpMult * emotionXpMult,
+                stats,
+                events,
+                feedbacks
+              );
+              if (leveled) celebrated = true;
+              const updatedDetails = calculatePaintingDetails(easel.easelState.style, skills.creativity.level);
+              easel.easelState.skillLevel = skills.creativity.level;
+              easel.easelState.quality = updatedDetails.quality;
+              easel.easelState.value = updatedDetails.value;
+              stats.paintingsCreated += 1;
+              celebrated = true;
+              moodlets = appendMoodlet(moodlets, 'excited', 'Натхнення від картини', currentDayTime, 5);
+              if (updatedDetails.quality === 'masterpiece') {
+                memories = appendMemory(memories, day, `Намальовано шедевр «${easel.easelState.title}»`, 'excited');
+              }
+              events.push({
+                title: `Картину завершено: «${easel.easelState.title}»`,
+                subtitle: `${updatedDetails.qualityLabel} · Торкніться мольберта, щоб продати за §${updatedDetails.value}`,
+                kind: 'reward',
+              });
+              const fc = getFurnitureCenterWorld(easel);
+              feedbacks.push({
+                id: `fb_art_${Date.now()}`,
+                worldX: fc.x,
+                worldY: 1.9,
+                worldZ: fc.z,
+                text: `Готово! §${updatedDetails.value}`,
+                color: '#c084fc',
+                createdAt: performance.now(),
+              });
+            }
+          }
+
+          // 2. Progressive Gardening: Plant / Tend / Harvest
+          else if (!isVisiting && currentAction.hobbyKind === 'plant_garden' && currentAction.furnitureId) {
+            const bed = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
+            if (bed) {
+              const crop: CropTypeId = currentAction.cropType ?? 'strawberries';
+              const leveled = awardSkillXp(sim, skills, 'gardening', 32, xpMult * emotionXpMult, stats, events, feedbacks);
+              if (leveled) celebrated = true;
+              const details = calculateCropDetails(crop, skills.gardening.level);
+              bed.gardenState = {
+                crop,
+                cropName: details.cropName,
+                progress: 14,
+                watered: true,
+                skillLevel: skills.gardening.level,
+                quality: details.quality,
+                value: details.value,
+              };
+              stats.plantsTended += 1;
+              const fc = getFurnitureCenterWorld(bed);
+              feedbacks.push({
+                id: `fb_plt_${Date.now()}`,
+                worldX: fc.x,
+                worldY: 1.2,
+                worldZ: fc.z,
+                text: `Посаджено: ${details.cropName}`,
+                color: '#84cc16',
+                createdAt: performance.now(),
+              });
+            }
+          } else if (!isVisiting && currentAction.hobbyKind === 'tend_garden' && currentAction.furnitureId) {
+            const bed = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
+            if (bed && bed.gardenState) {
+              const leveled = awardSkillXp(sim, skills, 'gardening', 42, xpMult * emotionXpMult, stats, events, feedbacks);
+              if (leveled) celebrated = true;
+              const details = calculateCropDetails(bed.gardenState.crop, skills.gardening.level);
+              bed.gardenState.progress = Math.min(100, bed.gardenState.progress + 38);
+              bed.gardenState.watered = true;
+              bed.gardenState.skillLevel = skills.gardening.level;
+              bed.gardenState.quality = details.quality;
+              bed.gardenState.value = details.value;
+              stats.plantsTended += 1;
+              const fc = getFurnitureCenterWorld(bed);
+              feedbacks.push({
+                id: `fb_tend_${Date.now()}`,
+                worldX: fc.x,
+                worldY: 1.25,
+                worldZ: fc.z,
+                text:
+                  bed.gardenState.progress >= 100
+                    ? `Врожай дозрів! §${details.value}`
+                    : `Ріст ${Math.round(bed.gardenState.progress)}% (+Садівництво)`,
+                color: '#84cc16',
+                createdAt: performance.now(),
+              });
+            }
+          } else if (!isVisiting && currentAction.hobbyKind === 'harvest_garden' && currentAction.furnitureId) {
+            const bed = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
+            if (bed && bed.gardenState) {
+              const leveled = awardSkillXp(sim, skills, 'gardening', 50, xpMult * emotionXpMult, stats, events, feedbacks);
+              if (leveled) celebrated = true;
+              const details = calculateCropDetails(bed.gardenState.crop, skills.gardening.level);
+              const salePrice = Math.round(details.value * incomeMult);
+              money += salePrice;
+              stats.moneyEarned += salePrice;
+              stats.plantsTended += 1;
+              celebrated = true;
+              moodlets = appendMoodlet(moodlets, 'happy', 'Щедрий врожай', currentDayTime, 4);
+              events.push({
+                title: `Врожай продано: +§${salePrice}`,
+                subtitle: `${details.cropName} (${details.qualityLabel}) · Грядка готова до нової посадки`,
+                kind: 'reward',
+              });
+              const fc = getFurnitureCenterWorld(bed);
+              feedbacks.push({
+                id: `fb_harv_${Date.now()}`,
+                worldX: fc.x,
+                worldY: 1.35,
+                worldZ: fc.z,
+                text: `+§${salePrice} (${details.qualityLabel})`,
+                color: '#34d399',
+                createdAt: performance.now(),
+              });
+              bed.gardenState = undefined;
+            }
+          }
+
+          // 2B. Progressive Computer Programming Project completion!
+          else if (!isVisiting && currentAction.hobbyKind === 'code_project' && currentAction.furnitureId) {
+            const desk = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
+            if (desk && desk.computerState) {
+              desk.computerState.progress = 100;
+              const details = calculateComputerProjectDetails(
+                desk.computerState.projectType,
+                skills.programming.level
+              );
+              const leveled = awardSkillXp(
+                sim,
+                skills,
+                'programming',
+                details.xpReward,
+                xpMult * emotionXpMult,
+                stats,
+                events,
+                feedbacks
+              );
+              if (leveled) celebrated = true;
+              const updatedDetails = calculateComputerProjectDetails(
+                desk.computerState.projectType,
+                skills.programming.level
+              );
+              desk.computerState.skillLevel = skills.programming.level;
+              desk.computerState.quality = updatedDetails.quality;
+              desk.computerState.value = updatedDetails.value;
+              celebrated = true;
+              moodlets = appendMoodlet(moodlets, 'confident', `Проєкт «${desk.computerState.title}» готовий`, currentDayTime, 5);
+              if (updatedDetails.quality === 'hit') {
+                memories = appendMemory(memories, day, `Створено ІТ-хіт «${desk.computerState.title}»`, 'excited');
+              }
+              events.push({
+                title: `ІТ-проєкт завершено: «${desk.computerState.title}»`,
+                subtitle: `${updatedDetails.qualityLabel} · Торкніться ПК, щоб продати за §${updatedDetails.value}`,
+                kind: 'reward',
+              });
+              const fc = getFurnitureCenterWorld(desk);
+              feedbacks.push({
+                id: `fb_code_${Date.now()}`,
+                worldX: fc.x,
+                worldY: 1.85,
+                worldZ: fc.z,
+                text: `100% Готово! §${updatedDetails.value}`,
+                color: '#06b6d4',
+                createdAt: performance.now(),
+              });
+            }
+          }
+
+          // 2C. Multi-Step Realistic Cooking & Dining Chain!
+          else if (!isVisiting && currentAction.hobbyKind === 'cook_fridge') {
+            const recipe = MEAL_RECIPES.find((r) => r.id === currentAction!.recipeId) ?? MEAL_RECIPES[0];
+            if (currentAction.moneyDelta && currentAction.moneyDelta < 0) {
+              money = Math.max(0, money + currentAction.moneyDelta);
+            }
+            carryingProp = 'ingredients';
+            carryingColor = recipe.dishColor;
+            feedbacks.push({
+              id: `fb_fr_${Date.now()}`,
+              worldX: x,
+              worldY: 2.0,
+              worldZ: z,
+              text: `Продукти взято`,
+              color: '#38bdf8',
+              createdAt: performance.now(),
+            });
+          } else if (!isVisiting && currentAction.hobbyKind === 'cook_prep') {
+            const recipe = MEAL_RECIPES.find((r) => r.id === currentAction!.recipeId) ?? MEAL_RECIPES[0];
+            if (!recipe.needsStove) {
+              // Cold dish like salad is ready right after counter prep!
+              const leveled = awardSkillXp(
+                sim,
+                skills,
+                'cooking',
+                recipe.xpReward,
+                xpMult * emotionXpMult,
+                stats,
+                events,
+                feedbacks
+              );
+              if (leveled) celebrated = true;
+              stats.mealsCooked += 1;
+              carryingProp = 'plate';
+              carryingColor = recipe.dishColor;
+            } else {
+              carryingProp = 'ingredients';
+              carryingColor = recipe.dishColor;
+            }
+          } else if (!isVisiting && currentAction.hobbyKind === 'cook_stove') {
+            const recipe = MEAL_RECIPES.find((r) => r.id === currentAction!.recipeId) ?? MEAL_RECIPES[0];
+            const leveled = awardSkillXp(
+              sim,
+              skills,
+              'cooking',
+              recipe.xpReward,
+              xpMult * emotionXpMult,
+              stats,
+              events,
+              feedbacks
+            );
+            if (leveled) celebrated = true;
+            stats.mealsCooked += 1;
+            carryingProp = 'plate';
+            carryingColor = recipe.dishColor;
+            feedbacks.push({
+              id: `fb_st_${Date.now()}`,
+              worldX: x,
+              worldY: 2.05,
+              worldZ: z,
+              text: `Готово: ${recipe.label}!`,
+              color: '#f59e0b',
+              createdAt: performance.now(),
+            });
+          } else if (!isVisiting && currentAction.hobbyKind === 'serve_meal' && currentAction.furnitureId) {
+            const table = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
+            const recipe = MEAL_RECIPES.find((r) => r.id === currentAction!.recipeId) ?? MEAL_RECIPES[0];
+            if (table) {
+              const mealQuality: 'home' | 'tasty' | 'chef' =
+                skills.cooking.level >= 7 ? 'chef' : skills.cooking.level >= 4 ? 'tasty' : 'home';
+              table.servedMeal = {
+                recipeId: recipe.id,
+                dishName: recipe.label,
+                color: recipe.dishColor,
+                servingsLeft: recipe.servings,
+                quality: mealQuality,
+                hungerRestore:
+                  mealQuality === 'chef'
+                    ? Math.min(100, recipe.hungerRestore + 18)
+                    : mealQuality === 'tasty'
+                    ? Math.min(100, recipe.hungerRestore + 10)
+                    : recipe.hungerRestore,
+              };
+              const fc = getFurnitureCenterWorld(table);
+              feedbacks.push({
+                id: `fb_srv_${Date.now()}`,
+                worldX: fc.x,
+                worldY: 1.5,
+                worldZ: fc.z,
+                text: `Подано на стіл (${recipe.servings} порц.)`,
+                color: '#fbbf24',
+                createdAt: performance.now(),
+              });
+            }
+            carryingProp = null;
+          } else if (currentAction.hobbyKind === 'eat_meal') {
+            if (!isVisiting && currentAction.furnitureId) {
+              const table = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
+              if (table?.servedMeal) {
+                const nextServings = table.servedMeal.servingsLeft - 1;
+                table.servedMeal =
+                  nextServings > 0 ? { ...table.servedMeal, servingsLeft: nextServings } : undefined;
+              }
+            }
+            carryingProp = null;
+            moodlets = appendMoodlet(moodlets, 'happy', 'Смачний домашній обід', currentDayTime, 4);
+            feedbacks.push({
+              id: `fb_eat_${Date.now()}`,
+              worldX: x,
+              worldY: 2.0,
+              worldZ: z,
+              text: `Смачно! +Ситість`,
+              color: '#34d399',
+              createdAt: performance.now(),
+            });
+          }
+
+          // 3. Sim-to-Sim Social Interaction Completion (Friendship, Romance, Trust, Dating, Marriage, Breakup)
+          else if (currentAction.socialPayload) {
+            const {
+              targetSimId,
+              friendshipDelta,
+              romanceDelta,
+              trustDelta,
+              tone,
+              setsFamilyRole,
+              isBreakup,
+              triggersEmotion,
+            } = currentAction.socialPayload;
+            const partner = prev.sims.find((other) => other.id === targetSimId);
+            if (partner) {
+              const charismaMult = skills.charisma.level >= 5 ? 1.4 : 1.0;
+              const romanceEmoMult = currentEmotion.id === 'romantic' ? 1.3 : 1.0;
+              const fDelta =
+                friendshipDelta > 0 ? Math.round(friendshipDelta * charismaMult) : friendshipDelta;
+              const rDelta =
+                romanceDelta > 0
+                  ? Math.round(romanceDelta * charismaMult * romanceEmoMult)
+                  : romanceDelta;
+              const tDelta = trustDelta ?? (fDelta > 0 ? Math.round(fDelta * 0.45) : Math.round(fDelta * 0.6));
+
+              const existingRel = getRelationship(relationships, sim.id, partner.id);
+              const oldStatus = getRelationshipStatus(existingRel.friendship, existingRel.romance);
+
+              const nextFriendship = Math.max(-100, Math.min(100, existingRel.friendship + fDelta));
+              const nextRomance = isBreakup
+                ? 0
+                : Math.max(0, Math.min(100, existingRel.romance + rDelta));
+              const nextTrust = Math.max(0, Math.min(100, (existingRel.trust ?? 50) + tDelta));
+              const nextFamilyRole: FamilyRoleId = isBreakup
+                ? 'none'
+                : setsFamilyRole ?? existingRel.familyRole ?? 'none';
+
+              const newStatus = getRelationshipStatus(nextFriendship, nextRomance);
+
+              const parts: string[] = [];
+              if (fDelta !== 0) parts.push(`${fDelta > 0 ? '+' : ''}${fDelta} Дружба`);
+              if (rDelta !== 0) parts.push(`${rDelta > 0 ? '+' : ''}${rDelta} ♥ Романтика`);
+              const deltaText = parts.join(' · ');
+
+              const updatedRel: SimRelationship = {
+                ...existingRel,
+                friendship: nextFriendship,
+                romance: nextRomance,
+                trust: nextTrust,
+                familyRole: nextFamilyRole,
+                lastInteractionLabel: currentAction.label,
+                lastDeltaText: deltaText,
+                updatedAt: Date.now(),
+              };
+
+              const idx = relationships.findIndex((r) => r.pairKey === existingRel.pairKey);
+              if (idx >= 0) {
+                relationships[idx] = updatedRel;
+              } else {
+                relationships.push(updatedRel);
+              }
+
+              if (partner.visitorFriendId) {
+                friends = friends.map((f) =>
+                  f.id === partner.visitorFriendId
+                    ? { ...f, friendship: Math.max(0, Math.min(100, f.friendship + fDelta)) }
+                    : f
+                );
+              }
+
+              // Apply triggered emotion moodlet
+              if (triggersEmotion) {
+                moodlets = appendMoodlet(moodlets, triggersEmotion, currentAction.label, currentDayTime, 4.5);
+              }
+
+              // Record major relationship milestones in memories & notifications
+              const partnerFirst = partner.name.split(' ')[0];
+              if (setsFamilyRole === 'spouse') {
+                celebrated = true;
+                memories = appendMemory(memories, day, `Весілля з ${partner.name}!`, 'romantic');
+                events.push({
+                  title: `Весілля: ${sim.name.split(' ')[0]} і ${partnerFirst} одружилися!`,
+                  subtitle: 'Створено нову сім’ю у «Дім Мрій»',
+                  kind: 'reward',
+                });
+              } else if (setsFamilyRole === 'partner') {
+                celebrated = true;
+                memories = appendMemory(memories, day, `Почали зустрічатися з ${partner.name}`, 'romantic');
+                events.push({
+                  title: `${sim.name.split(' ')[0]} і ${partnerFirst} тепер пара!`,
+                  subtitle: 'Стосунки перейшли на новий рівень',
+                  kind: 'reward',
+                });
+              } else if (isBreakup) {
+                memories = appendMemory(memories, day, `Розставання з ${partner.name}`, 'sad');
+                events.push({
+                  title: `${sim.name.split(' ')[0]} і ${partnerFirst} розсталися`,
+                  subtitle: 'Романтичні стосунки завершено',
+                  kind: 'warning',
+                });
+              }
+
+              const midX = (x + partner.x) / 2;
+              const midZ = (z + partner.z) / 2;
+              feedbacks.push({
+                id: `fb_soc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                worldX: midX,
+                worldY: 2.15,
+                worldZ: midZ,
+                text: deltaText || currentAction.label,
+                color:
+                  tone === 'romantic'
+                    ? '#fb7185'
+                    : tone === 'conflict'
+                    ? '#f97316'
+                    : '#34d399',
+                createdAt: performance.now(),
+              });
+
+              if (newStatus.label !== oldStatus.label) {
+                celebrated = fDelta > 0;
+                if (newStatus.label === 'Найкращі друзі') {
+                  memories = appendMemory(memories, day, `Стали найкращими друзями з ${partnerFirst}`, 'happy');
+                }
+                events.push({
+                  title: `${sim.name.split(' ')[0]} і ${partnerFirst}: тепер «${newStatus.label}»!`,
+                  subtitle: `Дружба ${nextFriendship}% · Довіра ${nextTrust}%`,
+                  kind: fDelta > 0 ? 'reward' : 'warning',
+                });
+              } else if (newStatus.romanceLabel && newStatus.romanceLabel !== oldStatus.romanceLabel) {
+                celebrated = true;
+                events.push({
+                  title: `♥ ${sim.name.split(' ')[0]} і ${partnerFirst}: «${newStatus.romanceLabel}»!`,
+                  subtitle: `Романтика ${nextRomance}%`,
+                  kind: 'reward',
+                });
+              }
+
+              if (currentAction.skillGain) {
+                const leveled = awardSkillXp(
+                  sim,
+                  skills,
+                  currentAction.skillGain.skill,
+                  currentAction.skillGain.xp,
+                  xpMult * emotionXpMult,
+                  stats,
+                  events,
+                  feedbacks
+                );
+                if (leveled) celebrated = true;
+              }
+              stats.socialChats += 1;
+            }
+          }
+
+          // 4. Standard Furniture & Solo Self-Interaction Completion
+          else {
+            if (currentAction.selfMoodlet) {
+              moodlets = appendMoodlet(
+                moodlets,
+                currentAction.selfMoodlet.emotion,
+                currentAction.selfMoodlet.label,
+                currentDayTime,
+                currentAction.selfMoodlet.durationHours
+              );
+              feedbacks.push({
+                id: `fb_self_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                worldX: x,
+                worldY: 2.15,
+                worldZ: z,
+                text: currentAction.selfMoodlet.label,
+                color: '#34d399',
+                createdAt: performance.now(),
+              });
+            }
+            if (currentAction.skillGain) {
+              const leveled = awardSkillXp(
+                sim,
+                skills,
+                currentAction.skillGain.skill,
+                currentAction.skillGain.xp,
+                xpMult * emotionXpMult,
+                stats,
+                events,
+                feedbacks
+              );
+              if (leveled) celebrated = true;
+            }
+
+            if (currentAction.animation === 'dance' || currentAction.animation === 'swim') {
+              moodlets = appendMoodlet(moodlets, 'excited', currentAction.label, currentDayTime, 3.5);
+            } else if (currentAction.animation === 'wash' && (currentAction.needEffects.comfort ?? 0) >= 25) {
+              moodlets = appendMoodlet(moodlets, 'happy', 'Розслаблення після спа', currentDayTime, 3.5);
+            }
+
+            if (currentAction.moneyDelta) {
+              let amount = currentAction.moneyDelta;
+              if (amount > 0) {
+                if (currentAction.skillGain?.skill === 'creativity' && skills.creativity.level >= 5) amount *= 1.5;
+                if (currentAction.skillGain?.skill === 'logic' && skills.logic.level >= 5) amount *= 1.4;
+                if (currentAction.skillGain?.skill === 'programming' && skills.programming.level >= 4) amount *= 1.45;
+                if (currentAction.skillGain?.skill === 'music' && skills.music.level >= 4) amount *= 1.35;
+                if (currentAction.skillGain?.skill === 'gardening' && skills.gardening.level >= 5) amount += 100;
+                amount = Math.round(amount * incomeMult);
+                stats.moneyEarned += amount;
+              }
+              money = Math.max(0, money + amount);
+              if (amount > 0) {
+                events.push({
+                  title: `+§${amount} отримано`,
+                  subtitle: currentAction.label,
+                  kind: 'success',
+                });
+                feedbacks.push({
+                  id: `fb_mon_${Date.now()}`,
+                  worldX: x,
+                  worldY: 2.1,
+                  worldZ: z,
+                  text: `+§${amount}`,
+                  color: '#34d399',
+                  createdAt: performance.now(),
+                });
+              }
+            }
+
+            if (currentAction.statKey) {
+              stats[currentAction.statKey] += 1;
+            }
+          }
+        }
+        // Automatically promote next action in the Sim's Action Queue!
+        advanceToNextQueued();
+      } else {
+        currentAction = { ...currentAction, elapsedSec: nextElapsed };
+      }
+      }
+    } else if (!isWalkingNow && !currentAction && actionQueue.length > 0) {
+      advanceToNextQueued();
+    } else if (!isWalkingNow && !currentAction) {
+      // Emotion- & need-aware autonomy (only when completely idle with empty queue!)
+      const lowestNeed = (Object.entries(needs) as Array<[keyof typeof needs, number]>).sort((a, b) => a[1] - b[1])[0];
+      if (!sim.isVisitor && lowestNeed[1] < 32 && Math.random() < dt * 0.34) {
+        // Hungry Sim autonomously cooks real food (fridge -> prep -> stove -> table -> eat) or eats served meal!
+        if (lowestNeed[0] === 'hunger') {
+          const servedTable = currentFurnList.find((f) => f.servedMeal && f.servedMeal.servingsLeft > 0);
+          if (servedTable && servedTable.servedMeal) {
+            const spot = findWalkableInteractionSpot(navHouse, servedTable, x, z);
+            const eatAct: SimAction = {
+              id: `auto_eat_${Date.now()}`,
+              label: `Поїсти: ${servedTable.servedMeal.dishName}`,
+              furnitureId: servedTable.instanceId,
+              targetX: spot.x,
+              targetZ: spot.z,
+              durationSec: 5,
+              elapsedSec: 0,
+              needEffects: { hunger: servedTable.servedMeal.hungerRestore, comfort: 16 },
+              animation: 'eat',
+              hobbyKind: 'eat_meal',
+              recipeId: servedTable.servedMeal.recipeId,
+            };
+            const prep = prepareActionStart({ ...sim, x, z }, eatAct, navHouse, prev.sims);
+            currentAction = prep.action;
+            targetX = prep.targetX;
+            targetZ = prep.targetZ;
+            path = prep.path;
+          } else {
+            const availRecipes = MEAL_RECIPES.filter((r) => skills.cooking.level >= r.minSkill && r.cost <= money);
+            const picked = availRecipes[0] ?? MEAL_RECIPES[0];
+            const chain = buildCookAndEatActions(navHouse, picked);
+            if (chain.length > 0) {
+              const [first, ...rest] = chain;
+              const prep = prepareActionStart({ ...sim, x, z }, first, navHouse, prev.sims);
+              currentAction = prep.action;
+              targetX = prep.targetX;
+              targetZ = prep.targetZ;
+              path = prep.path;
+              actionQueue = rest;
+            }
+          }
+        }
+        // Lonely Sim autonomously approaches another household Sim for conversation!
+        if (!currentAction && lowestNeed[0] === 'social') {
+          const other = prev.sims.find((o) => o.id !== sim.id && !o.currentAction);
+          if (other) {
+            const pdx = x - other.x;
+            const pdz = z - other.z;
+            const pdist = Math.hypot(pdx, pdz) || 1;
+            const tx = Math.max(0.7, Math.min(11.3, other.x + (pdx / pdist) * 0.85));
+            const tz = Math.max(0.7, Math.min(11.3, other.z + (pdz / pdist) * 0.85));
+            const chatAct: SimAction = {
+              id: `auto_chat_${Date.now()}`,
+              label: `Побалакати з ${other.name.split(' ')[0]}`,
+              targetSimId: other.id,
+              targetX: tx,
+              targetZ: tz,
+              durationSec: 4,
+              elapsedSec: 0,
+              needEffects: { social: 32, fun: 12 },
+              skillGain: { skill: 'charisma', xp: 16 },
+              statKey: 'socialChats',
+              animation: 'talk',
+              socialPayload: {
+                targetSimId: other.id,
+                friendshipDelta: 8,
+                romanceDelta: 0,
+                trustDelta: 4,
+                tone: 'friendly',
+                triggersEmotion: 'happy',
+              },
+            };
+            const prep = prepareActionStart({ ...sim, x, z }, chatAct, navHouse, prev.sims);
+            currentAction = prep.action;
+            targetX = prep.targetX;
+            targetZ = prep.targetZ;
+            path = prep.path;
+          }
+        }
+        if (!currentAction) {
+          const candidates = currentFurnList
+            .map((pf) => ({ pf, item: CATALOG_MAP[pf.catalogId] }))
+            .filter(
+              (entry) =>
+                entry.item &&
+                !entry.item.isEasel &&
+                !entry.item.isGardenBed &&
+                entry.item.interactions.some((ia) => (ia.needEffects[lowestNeed[0]] ?? 0) > 15)
+            );
+          if (candidates.length > 0) {
+            const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+            const interaction = chosen.item!.interactions.find((ia) => (ia.needEffects[lowestNeed[0]] ?? 0) > 15)!;
+            const tvSeat =
+              chosen.pf.catalogId === 'tv_console'
+                ? findBestSeatForTv(navHouse, chosen.pf)
+                : undefined;
+            const mountFurn = tvSeat ?? chosen.pf;
+            const spot = findWalkableInteractionSpot(navHouse, mountFurn, x, z);
+            const autoAct: SimAction = {
+              id: `${interaction.id}_${Date.now()}`,
+              label: interaction.label,
+              furnitureId: mountFurn.instanceId,
+              lookAtFurnitureId: tvSeat ? chosen.pf.instanceId : undefined,
+              targetX: spot.x,
+              targetZ: spot.z,
+              durationSec: interaction.durationSec,
+              elapsedSec: 0,
+              needEffects: interaction.needEffects,
+              skillGain: interaction.skillGain,
+              moneyDelta: interaction.moneyDelta,
+              statKey: interaction.statKey,
+              animation: tvSeat ? 'sit' : interaction.animation,
+            };
+            const prep = prepareActionStart({ ...sim, x, z }, autoAct, navHouse, prev.sims);
+            currentAction = prep.action;
+            targetX = prep.targetX;
+            targetZ = prep.targetZ;
+            path = prep.path;
+          }
+        }
+      } else if (Math.random() < dt * 0.05) {
+        // Collision-free random wander to a guaranteed walkable cell!
+        const wanderPt = pickRandomWalkablePoint(navHouse, x, z);
+        if (wanderPt) {
+          const wanderPath = findPathWorld(navHouse, x, z, wanderPt.x, wanderPt.z);
+          if (wanderPath.length > 0) {
+            path = wanderPath;
+            targetX = wanderPath[wanderPath.length - 1].x;
+            targetZ = wanderPath[wanderPath.length - 1].z;
+          }
+        }
+      }
+    }
+
+    return {
+      ...sim,
+      x,
+      z,
+      rotationY,
+      targetX,
+      targetZ,
+      path,
+      carryingProp,
+      carryingColor,
+      needs,
+      skills,
+      currentAction,
+      actionQueue,
+      careerLevel,
+      careerTitle,
+      careerPerformance,
+      lastWorkedDay,
+      moodlets,
+      memories,
+    };
+  });
+
+  // Apply partner facing & social need bump to Sims currently engaged in conversation
+  const finalSims = sims.map((s) => {
+    const faceAngle = socialPartnerAngles.get(s.id);
+    if (faceAngle !== undefined && !s.currentAction) {
+      return {
+        ...s,
+        rotationY: faceAngle,
+        targetX: s.x,
+        targetZ: s.z,
+        needs: {
+          ...s.needs,
+          social: Math.min(100, s.needs.social + dt * 5),
+        },
+      };
+    }
+    return s;
+  });
+
+  let nextState: GameState = {
+    ...prev,
+    money,
+    day,
+    timeOfDay,
+    weather,
+    sims: finalSims,
+    relationships,
+    friends,
+    house: isVisiting ? prev.house : { ...prev.house, furniture: houseFurniture },
+    stats,
+  };
+
+  // Check achievements
+  const newlyUnlocked = [...nextState.unlockedAchievementIds];
+  for (const ach of ACHIEVEMENTS) {
+    if (newlyUnlocked.includes(ach.id)) continue;
+    const val = getAchievementMetricValue(nextState, ach.metric);
+    if (val >= ach.target) {
+      newlyUnlocked.push(ach.id);
+      nextState = {
+        ...nextState,
+        money: nextState.money + ach.rewardMoney,
+        unlockedAchievementIds: newlyUnlocked,
+      };
+      celebrated = true;
+      events.push({
+        title: `Досягнення: ${ach.title}`,
+        subtitle: `Нагорода +§${ach.rewardMoney}`,
+        kind: 'reward',
+      });
+    }
+  }
+
+  // Check active scenario completion
+  if (activeScenario && !nextState.completedScenarioIds.includes(activeScenario.id)) {
+    const allMet = activeScenario.goals.every(
+      (g) => getScenarioGoalProgress(nextState, g) >= g.target
+    );
+    if (allMet) {
+      nextState = {
+        ...nextState,
+        completedScenarioIds: [...nextState.completedScenarioIds, activeScenario.id],
+        stats: {
+          ...nextState.stats,
+          scenariosCompleted: nextState.stats.scenariosCompleted + 1,
+        },
+        money: nextState.money + 1000,
+        activeScenarioId: null,
+      };
+      celebrated = true;
+      events.push({
+        title: `Сценарій завершено: ${activeScenario.title}!`,
+        subtitle: 'Бонус +§1 000 за перемогу',
+        kind: 'reward',
+      });
+    }
+  }
+
+  return { state: nextState, events, feedbacks, celebrated };
+}
+
+export function encodeHouseBlueprint(house: HouseLayout): string {
+  const payload = {
+    n: house.name,
+    w: house.wallStyleId,
+    wc: house.wallColor,
+    f: house.furniture.map((x) => [
+      x.catalogId,
+      x.gridX,
+      x.gridZ,
+      x.rotation,
+      x.color,
+      x.materialFinish ?? 'default',
+    ]),
+  };
+  return 'DM1:' + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+}
+
+export function decodeHouseBlueprint(code: string): HouseLayout | null {
+  try {
+    const trimmed = code.trim();
+    if (!trimmed.startsWith('DM1:')) return null;
+    const json = decodeURIComponent(escape(atob(trimmed.slice(4))));
+    const data = JSON.parse(json) as {
+      n: string;
+      w: string;
+      wc?: string;
+      f: Array<[string, number, number, 0 | 1 | 2 | 3, string, MaterialFinishId?]>;
+    };
+    const base = createInitialGameState().house;
+    const furniture: PlacedFurniture[] = data.f
+      .filter(([cid]) => Boolean(CATALOG_MAP[cid]))
+      .map(([cid, gx, gz, rot, col, mf], i) => ({
+        instanceId: `imp_${Date.now()}_${i}`,
+        catalogId: cid,
+        gridX: Math.max(0, Math.min(11, gx)),
+        gridZ: Math.max(0, Math.min(11, gz)),
+        rotation: rot,
+        color: col,
+        materialFinish: mf && mf !== 'default' ? mf : undefined,
+      }));
+    return {
+      ...base,
+      name: data.n || 'Імпортований дім',
+      wallStyleId: data.w || 'cream',
+      wallColor: data.wc,
+      furniture,
+    };
+  } catch {
+    return null;
+  }
+}

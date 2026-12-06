@@ -1,0 +1,6 @@
+{
+  "name": "Дім Мрій",
+  "description": "3D симулятор життя та будівництва будинків для планшета з кастомізацією персонажів, навичками, досягненнями, подіями, друзями, сценаріями та офлайн-режимом.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

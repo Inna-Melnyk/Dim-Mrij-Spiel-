@@ -1,0 +1,212 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlotId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGameStateMap(gs) {
+      return gs is map
+        && gs.keys().hasAll(['house', 'sims', 'day', 'money'])
+        && gs.house is map
+        && gs.house.name is string
+        && gs.house.name.size() >= 1
+        && gs.house.name.size() <= 80
+        && gs.house.furniture is list
+        && gs.house.furniture.size() <= 200
+        && (gs.house.furniture.size() == 0 || gs.house.furniture[0] is map)
+        && gs.house.walls is list
+        && gs.house.walls.size() <= 350
+        && (gs.house.walls.size() == 0 || gs.house.walls[0] is map)
+        && gs.house.floorTiles is map
+        && gs.sims is list
+        && gs.sims.size() >= 1
+        && gs.sims.size() <= 24
+        && gs.sims[0] is map
+        && (!('relationships' in gs) || (gs.relationships is list && gs.relationships.size() <= 200 && (gs.relationships.size() == 0 || gs.relationships[0] is map)))
+        && (!('friends' in gs) || (gs.friends is list && gs.friends.size() <= 30 && (gs.friends.size() == 0 || gs.friends[0] is map)))
+        && (!('unlockedAchievementIds' in gs) || (gs.unlockedAchievementIds is list && gs.unlockedAchievementIds.size() <= 100 && (gs.unlockedAchievementIds.size() == 0 || gs.unlockedAchievementIds[0] is string)))
+        && (!('completedScenarioIds' in gs) || (gs.completedScenarioIds is list && gs.completedScenarioIds.size() <= 100 && (gs.completedScenarioIds.size() == 0 || gs.completedScenarioIds[0] is string)))
+        && (!('customScenarios' in gs) || (gs.customScenarios is list && gs.customScenarios.size() <= 30 && (gs.customScenarios.size() == 0 || gs.customScenarios[0] is map)))
+        && gs.day is number
+        && gs.day >= 1
+        && gs.day <= 99999
+        && gs.money is number
+        && gs.money >= 0
+        && gs.money <= 999999999;
+    }
+
+    function isValidGameSave(data, userId, saveId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'slotId',
+          'version',
+          'houseName',
+          'day',
+          'money',
+          'simCount',
+          'clientSavedAt',
+          'gameState',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'slotId',
+          'version',
+          'houseName',
+          'day',
+          'money',
+          'simCount',
+          'clientSavedAt',
+          'gameState',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidSlotId(data.slotId)
+        && data.slotId == saveId
+        && data.version is int
+        && data.version >= 1
+        && data.version <= 10
+        && data.houseName is string
+        && data.houseName.size() >= 1
+        && data.houseName.size() <= 80
+        && data.day is number
+        && data.day >= 1
+        && data.day <= 99999
+        && data.money is number
+        && data.money >= 0
+        && data.money <= 999999999
+        && data.simCount is int
+        && data.simCount >= 1
+        && data.simCount <= 24
+        && data.clientSavedAt is number
+        && data.clientSavedAt >= 0
+        && isValidGameStateMap(data.gameState)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function hasValidParentProfile(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    // --- Collection: /users/{userId} ---
+    match /users/{userId} {
+      allow list: if false;
+
+      allow get: if isOwner(userId) && isValidId(userId);
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- Subcollection: /users/{userId}/saves/{saveId} ---
+      match /saves/{saveId} {
+        allow list: if false;
+
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidSlotId(saveId)
+          && (resource == null || existing().ownerId == request.auth.uid)
+          && hasValidParentProfile(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidSlotId(saveId)
+          && isValidGameSave(incoming(), userId, saveId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentProfile(userId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidSlotId(saveId)
+          && isValidGameSave(incoming(), userId, saveId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().slotId == existing().slotId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'version',
+            'houseName',
+            'day',
+            'money',
+            'simCount',
+            'clientSavedAt',
+            'gameState',
+            'updatedAt'
+          ])
+          && hasValidParentProfile(userId);
+
+        allow delete: if isOwner(userId)
+          && isValidId(userId)
+          && isValidSlotId(saveId)
+          && existing().ownerId == request.auth.uid
+          && hasValidParentProfile(userId);
+      }
+    }
+  }
+}

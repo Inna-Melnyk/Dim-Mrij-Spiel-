@@ -1,0 +1,123 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private player account profile owning cloud game saves for Dream Home.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the player."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Player display name shown in cloud save settings."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the user profile was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "GameSave": {
+      "title": "GameSave",
+      "description": "Cloud save snapshot of the player's house, Sims, relationships, and game progression stored as native Firestore Maps and Lists.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the save owner."
+        },
+        "slotId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identifier of the save slot (e.g., primary)."
+        },
+        "version": {
+          "type": "number",
+          "description": "Save format schema version."
+        },
+        "houseName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the saved house."
+        },
+        "day": {
+          "type": "number",
+          "description": "In-game day counter."
+        },
+        "money": {
+          "type": "number",
+          "description": "Household funds in Simoleons."
+        },
+        "simCount": {
+          "type": "number",
+          "description": "Number of household Sims in this save."
+        },
+        "clientSavedAt": {
+          "type": "number",
+          "description": "Client epoch timestamp in milliseconds used to reconcile local and cloud saves."
+        },
+        "gameState": {
+          "type": "object",
+          "description": "Native Firestore Map containing the sanitized GameState (house, sims, relationships, friends, stats, scenarios)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the save slot was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest cloud sync."
+        }
+      },
+      "required": [
+        "ownerId",
+        "slotId",
+        "version",
+        "houseName",
+        "day",
+        "money",
+        "simCount",
+        "clientSavedAt",
+        "gameState",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private player profile document keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/saves/{saveId}": {
+      "schema": {
+        "$ref": "#/entities/GameSave"
+      },
+      "description": "Cloud save slot documents belonging strictly to the parent user."
+    }
+  }
+}

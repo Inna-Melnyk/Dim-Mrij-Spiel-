@@ -1,0 +1,531 @@
+import { CATALOG_MAP } from '../data/catalog';
+import { HouseLayout, PlacedFurniture } from '../types/game';
+
+export interface GridPoint {
+  x: number;
+  z: number;
+}
+
+export interface NavGrid {
+  size: number;
+  blocked: boolean[]; // [z * size + x]
+  hWalls: Set<string>; // solid horizontal wall at "x,z" (blocks (x,z-1) <-> (x,z))
+  vWalls: Set<string>; // solid vertical wall at "x,z" (blocks (x-1,z) <-> (x,z))
+}
+
+function getFootprint(placed: PlacedFurniture): { w: number; d: number } {
+  const item = CATALOG_MAP[placed.catalogId];
+  const baseW = item ? item.width : 1;
+  const baseD = item ? item.depth : 1;
+  const w = placed.rotation % 2 === 0 ? baseW : baseD;
+  const d = placed.rotation % 2 === 0 ? baseD : baseW;
+  return { w, d };
+}
+
+export function buildNavGrid(house: HouseLayout, ignoreFurnitureId?: string): NavGrid {
+  const size = house.gridSize || 12;
+  const blocked = new Array<boolean>(size * size).fill(false);
+
+  for (const pf of house.furniture) {
+    if (pf.instanceId === ignoreFurnitureId) continue;
+    const item = CATALOG_MAP[pf.catalogId];
+    if (item?.isWalkable) continue;
+    const { w, d } = getFootprint(pf);
+    for (let dx = 0; dx < w; dx++) {
+      for (let dz = 0; dz < d; dz++) {
+        const cx = pf.gridX + dx;
+        const cz = pf.gridZ + dz;
+        if (cx >= 0 && cx < size && cz >= 0 && cz < size) {
+          blocked[cz * size + cx] = true;
+        }
+      }
+    }
+  }
+
+  const hWalls = new Set<string>();
+  const vWalls = new Set<string>();
+  for (const w of house.walls) {
+    if (w.opening === 'door') continue; // Doors are passable!
+    if (w.orientation === 'h') {
+      hWalls.add(`${w.x},${w.z}`);
+    } else {
+      vWalls.add(`${w.x},${w.z}`);
+    }
+  }
+
+  return { size, blocked, hWalls, vWalls };
+}
+
+export function isCellWalkable(nav: NavGrid, cx: number, cz: number): boolean {
+  if (cx < 0 || cz < 0 || cx >= nav.size || cz >= nav.size) return false;
+  return !nav.blocked[cz * nav.size + cx];
+}
+
+export function canCrossOrthogonal(
+  nav: NavGrid,
+  x1: number,
+  z1: number,
+  x2: number,
+  z2: number
+): boolean {
+  if (x2 === x1 && z2 === z1 + 1) {
+    return !nav.hWalls.has(`${x1},${z2}`);
+  }
+  if (x2 === x1 && z2 === z1 - 1) {
+    return !nav.hWalls.has(`${x1},${z1}`);
+  }
+  if (x2 === x1 + 1 && z2 === z1) {
+    return !nav.vWalls.has(`${x2},${z1}`);
+  }
+  if (x2 === x1 - 1 && z2 === z1) {
+    return !nav.vWalls.has(`${x1},${z1}`);
+  }
+  return false;
+}
+
+function canStep(nav: NavGrid, x1: number, z1: number, x2: number, z2: number): boolean {
+  if (!isCellWalkable(nav, x2, z2)) return false;
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  if (Math.abs(dx) + Math.abs(dz) === 1) {
+    return canCrossOrthogonal(nav, x1, z1, x2, z2);
+  }
+  if (Math.abs(dx) === 1 && Math.abs(dz) === 1) {
+    // Prevent corner cutting through furniture or solid walls!
+    const sideAOk =
+      isCellWalkable(nav, x1 + dx, z1) &&
+      canCrossOrthogonal(nav, x1, z1, x1 + dx, z1) &&
+      canCrossOrthogonal(nav, x1 + dx, z1, x2, z2);
+    const sideBOk =
+      isCellWalkable(nav, x1, z1 + dz) &&
+      canCrossOrthogonal(nav, x1, z1, x1, z1 + dz) &&
+      canCrossOrthogonal(nav, x1, z1 + dz, x2, z2);
+    return sideAOk && sideBOk;
+  }
+  return false;
+}
+
+export function findNearestWalkableCell(
+  nav: NavGrid,
+  startX: number,
+  startZ: number
+): { x: number; z: number } {
+  const sx = Math.max(0, Math.min(nav.size - 1, Math.floor(startX)));
+  const sz = Math.max(0, Math.min(nav.size - 1, Math.floor(startZ)));
+  if (isCellWalkable(nav, sx, sz)) return { x: sx, z: sz };
+
+  let best: { x: number; z: number } | null = null;
+  let bestDist = Infinity;
+  for (let r = 1; r <= 4; r++) {
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dz = -r; dz <= r; dz++) {
+        const cx = sx + dx;
+        const cz = sz + dz;
+        if (!isCellWalkable(nav, cx, cz)) continue;
+        const dist = Math.hypot(cx + 0.5 - startX, cz + 0.5 - startZ);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = { x: cx, z: cz };
+        }
+      }
+    }
+    if (best) return best;
+  }
+  return { x: sx, z: sz };
+}
+
+const DIRS: Array<[number, number, number]> = [
+  [1, 0, 1],
+  [-1, 0, 1],
+  [0, 1, 1],
+  [0, -1, 1],
+  [1, 1, 1.414],
+  [1, -1, 1.414],
+  [-1, 1, 1.414],
+  [-1, -1, 1.414],
+];
+
+/**
+ * Computes a collision-free A* path around all furniture footprints and solid walls.
+ * Returns world coordinates [{x, z}, ...] to follow cleanly.
+ */
+export function findPathWorld(
+  house: HouseLayout,
+  fromX: number,
+  fromZ: number,
+  toX: number,
+  toZ: number,
+  ignoreFurnitureId?: string
+): GridPoint[] {
+  const nav = buildNavGrid(house, ignoreFurnitureId);
+  const startCell = findNearestWalkableCell(nav, fromX, fromZ);
+  const goalCell = findNearestWalkableCell(nav, toX, toZ);
+
+  if (startCell.x === goalCell.x && startCell.z === goalCell.z) {
+    const targetX = isCellWalkable(nav, Math.floor(toX), Math.floor(toZ))
+      ? Math.max(0.35, Math.min(nav.size - 0.35, toX))
+      : goalCell.x + 0.5;
+    const targetZ = isCellWalkable(nav, Math.floor(toX), Math.floor(toZ))
+      ? Math.max(0.35, Math.min(nav.size - 0.35, toZ))
+      : goalCell.z + 0.5;
+    return [{ x: targetX, z: targetZ }];
+  }
+
+  const total = nav.size * nav.size;
+  const startIdx = startCell.z * nav.size + startCell.x;
+  const goalIdx = goalCell.z * nav.size + goalCell.x;
+
+  const gScore = new Float32Array(total).fill(Infinity);
+  const fScore = new Float32Array(total).fill(Infinity);
+  const cameFrom = new Int32Array(total).fill(-1);
+  const closed = new Uint8Array(total);
+  const inOpen = new Uint8Array(total);
+  const openList: number[] = [startIdx];
+
+  gScore[startIdx] = 0;
+  fScore[startIdx] = Math.hypot(goalCell.x - startCell.x, goalCell.z - startCell.z);
+  inOpen[startIdx] = 1;
+
+  let found = false;
+  let closestIdx = startIdx;
+  let closestH = fScore[startIdx];
+
+  while (openList.length > 0) {
+    // Pick lowest fScore node in openList (grid is only 144 nodes max -> super fast)
+    let bestPos = 0;
+    let cur = openList[0];
+    let bestF = fScore[cur];
+    for (let i = 1; i < openList.length; i++) {
+      const idx = openList[i];
+      if (fScore[idx] < bestF) {
+        bestF = fScore[idx];
+        cur = idx;
+        bestPos = i;
+      }
+    }
+
+    if (cur === goalIdx) {
+      found = true;
+      break;
+    }
+
+    openList.splice(bestPos, 1);
+    inOpen[cur] = 0;
+    closed[cur] = 1;
+
+    const cx = cur % nav.size;
+    const cz = Math.floor(cur / nav.size);
+    const curH = Math.hypot(goalCell.x - cx, goalCell.z - cz);
+    if (curH < closestH) {
+      closestH = curH;
+      closestIdx = cur;
+    }
+
+    for (const [dx, dz, cost] of DIRS) {
+      const nx = cx + dx;
+      const nz = cz + dz;
+      if (nx < 0 || nz < 0 || nx >= nav.size || nz >= nav.size) continue;
+      const nIdx = nz * nav.size + nx;
+      if (closed[nIdx]) continue;
+      if (!canStep(nav, cx, cz, nx, nz)) continue;
+
+      const tentativeG = gScore[cur] + cost;
+      if (tentativeG < gScore[nIdx]) {
+        cameFrom[nIdx] = cur;
+        gScore[nIdx] = tentativeG;
+        fScore[nIdx] = tentativeG + Math.hypot(goalCell.x - nx, goalCell.z - nz);
+        if (!inOpen[nIdx]) {
+          openList.push(nIdx);
+          inOpen[nIdx] = 1;
+        }
+      }
+    }
+  }
+
+  const endIdx = found ? goalIdx : closestIdx;
+  const cells: Array<{ x: number; z: number }> = [];
+  let trace = endIdx;
+  while (trace !== -1 && trace !== startIdx) {
+    cells.push({ x: trace % nav.size, z: Math.floor(trace / nav.size) });
+    trace = cameFrom[trace];
+  }
+  cells.reverse();
+
+  if (cells.length === 0) {
+    return [{ x: startCell.x + 0.5, z: startCell.z + 0.5 }];
+  }
+
+  // Track door edges so we always preserve entry/exit waypoints centered on every doorway
+  const doorH = new Set<string>();
+  const doorV = new Set<string>();
+  for (const w of house.walls) {
+    if (w.opening === 'door') {
+      if (w.orientation === 'h') doorH.add(`${w.x},${w.z}`);
+      else doorV.add(`${w.x},${w.z}`);
+    }
+  }
+  const crossesDoor = (a: { x: number; z: number }, b: { x: number; z: number }): boolean => {
+    if (a.x === b.x && b.z === a.z + 1) return doorH.has(`${a.x},${b.z}`);
+    if (a.x === b.x && b.z === a.z - 1) return doorH.has(`${a.x},${a.z}`);
+    if (a.z === b.z && b.x === a.x + 1) return doorV.has(`${b.x},${a.z}`);
+    if (a.z === b.z && b.x === a.x - 1) return doorV.has(`${a.x},${a.z}`);
+    return false;
+  };
+
+  // Convert cells to world centers; simplify collinear intermediate waypoints except around doorways
+  const rawPts: GridPoint[] = cells.map((c) => ({ x: c.x + 0.5, z: c.z + 0.5 }));
+  if (found && isCellWalkable(nav, Math.floor(toX), Math.floor(toZ))) {
+    // Clamp final point slightly within the goal cell so Sim doesn't clip edges
+    const lastCell = cells[cells.length - 1];
+    const cx = Math.max(lastCell.x + 0.25, Math.min(lastCell.x + 0.75, toX));
+    const cz = Math.max(lastCell.z + 0.25, Math.min(lastCell.z + 0.75, toZ));
+    rawPts[rawPts.length - 1] = { x: cx, z: cz };
+  }
+
+  const simplified: GridPoint[] = [];
+  for (let i = 0; i < rawPts.length; i++) {
+    if (i === 0 || i === rawPts.length - 1) {
+      simplified.push(rawPts[i]);
+      continue;
+    }
+    const nearDoor =
+      crossesDoor(cells[i - 1], cells[i]) || crossesDoor(cells[i], cells[i + 1]);
+    if (nearDoor) {
+      simplified.push(rawPts[i]);
+      continue;
+    }
+    const prev = rawPts[i - 1];
+    const curr = rawPts[i];
+    const next = rawPts[i + 1];
+    const dx1 = Math.sign(curr.x - prev.x);
+    const dz1 = Math.sign(curr.z - prev.z);
+    const dx2 = Math.sign(next.x - curr.x);
+    const dz2 = Math.sign(next.z - curr.z);
+    if (dx1 !== dx2 || dz1 !== dz2) {
+      simplified.push(curr);
+    }
+  }
+
+  return simplified;
+}
+
+/**
+ * Finds the best unblocked walkable cell right next to a furniture item (preferring its front side),
+ * guaranteeing Sims never stand inside walls or neighboring furniture.
+ */
+export function findWalkableInteractionSpot(
+  house: HouseLayout,
+  placed: PlacedFurniture,
+  fromX?: number,
+  fromZ?: number
+): GridPoint {
+  const item = CATALOG_MAP[placed.catalogId];
+  const { w, d } = getFootprint(placed);
+
+  // Walkable items (rugs, yoga mats) can be stood directly on top of!
+  if (item?.isWalkable) {
+    return { x: placed.gridX + w / 2, z: placed.gridZ + d / 2 };
+  }
+
+  const nav = buildNavGrid(house);
+
+  // Front direction vector based on rotation: 0->(0,+1), 1->(+1,0), 2->(0,-1), 3->(-1,0)
+  const frontDir: [number, number] =
+    placed.rotation === 0
+      ? [0, 1]
+      : placed.rotation === 1
+      ? [1, 0]
+      : placed.rotation === 2
+      ? [0, -1]
+      : [-1, 0];
+
+  interface Candidate {
+    cx: number;
+    cz: number;
+    fx: number; // adjacent furniture cell x
+    fz: number; // adjacent furniture cell z
+    isFront: boolean;
+    dist: number;
+  }
+
+  const candidates: Candidate[] = [];
+  const seen = new Set<string>();
+
+  for (let dx = 0; dx < w; dx++) {
+    for (let dz = 0; dz < d; dz++) {
+      const fx = placed.gridX + dx;
+      const fz = placed.gridZ + dz;
+      const neighbors: Array<[number, number]> = [
+        [0, 1],
+        [1, 0],
+        [0, -1],
+        [-1, 0],
+      ];
+      for (const [nx, nz] of neighbors) {
+        const cx = fx + nx;
+        const cz = fz + nz;
+        if (!isCellWalkable(nav, cx, cz)) continue;
+        // Must NOT be separated from the furniture by a solid wall!
+        if (!canCrossOrthogonal(nav, fx, fz, cx, cz)) continue;
+        const key = `${cx},${cz}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const isFront = nx === frontDir[0] && nz === frontDir[1];
+        const refX = fromX ?? placed.gridX + w / 2;
+        const refZ = fromZ ?? placed.gridZ + d / 2;
+        const dist = Math.hypot(cx + 0.5 - refX, cz + 0.5 - refZ);
+        candidates.push({ cx, cz, fx, fz, isFront, dist });
+      }
+    }
+  }
+
+  if (candidates.length > 0) {
+    // Prefer front-facing walkable cells first, then nearest to the Sim
+    candidates.sort((a, b) => {
+      if (a.isFront !== b.isFront) return a.isFront ? -1 : 1;
+      return a.dist - b.dist;
+    });
+
+    // If Sim position provided, verify reachability for the top candidates
+    let chosen = candidates[0];
+    if (fromX !== undefined && fromZ !== undefined) {
+      for (const cand of candidates.slice(0, 6)) {
+        const path = findPathWorld(house, fromX, fromZ, cand.cx + 0.5, cand.cz + 0.5);
+        const last = path[path.length - 1];
+        if (last && Math.hypot(last.x - (cand.cx + 0.5), last.z - (cand.cz + 0.5)) < 0.9) {
+          chosen = cand;
+          break;
+        }
+      }
+    }
+
+    // Pull slightly (0.14m) toward the furniture face while staying well outside its footprint
+    const pullX = (chosen.fx - chosen.cx) * 0.14;
+    const pullZ = (chosen.fz - chosen.cz) * 0.14;
+    return {
+      x: chosen.cx + 0.5 + pullX,
+      z: chosen.cz + 0.5 + pullZ,
+    };
+  }
+
+  // Fallback: nearest walkable cell anywhere around center
+  const centerX = placed.gridX + w / 2;
+  const centerZ = placed.gridZ + d / 2;
+  const near = findNearestWalkableCell(nav, centerX, centerZ);
+  return { x: near.x + 0.5, z: near.z + 0.5 };
+}
+
+export function pickRandomWalkablePoint(
+  house: HouseLayout,
+  fromX: number,
+  fromZ: number
+): GridPoint | null {
+  const nav = buildNavGrid(house);
+  const walkable: GridPoint[] = [];
+  for (let x = 1; x <= 9; x++) {
+    for (let z = 1; z <= 9; z++) {
+      if (isCellWalkable(nav, x, z)) {
+        walkable.push({ x: x + 0.5, z: z + 0.5 });
+      }
+    }
+  }
+  if (walkable.length === 0) return null;
+  for (let tries = 0; tries < 6; tries++) {
+    const pick = walkable[Math.floor(Math.random() * walkable.length)];
+    const d = Math.hypot(pick.x - fromX, pick.z - fromZ);
+    if (d > 1.2 && d < 6.5) return pick;
+  }
+  return walkable[Math.floor(Math.random() * walkable.length)];
+}
+
+/**
+ * Computes the set of grid cell keys ("x,z") belonging to the same single room as (startX, startZ).
+ * Every wall segment (solid wall, window, OR door) acts as a hard room boundary so swipe-painting
+ * never bleeds into an adjacent room or outdoors.
+ */
+export function getRoomCells(
+  house: HouseLayout,
+  startX: number,
+  startZ: number
+): Set<string> {
+  const size = house.gridSize || 12;
+  const result = new Set<string>();
+  if (startX < 0 || startZ < 0 || startX >= size || startZ >= size) return result;
+
+  const hBounds = new Set<string>();
+  const vBounds = new Set<string>();
+  for (const w of house.walls) {
+    // Solid walls, windows, AND doors all separate distinct rooms!
+    if (w.orientation === 'h') hBounds.add(`${w.x},${w.z}`);
+    else vBounds.add(`${w.x},${w.z}`);
+  }
+
+  const canCrossRoomEdge = (x1: number, z1: number, x2: number, z2: number): boolean => {
+    if (x2 === x1 && z2 === z1 + 1) return !hBounds.has(`${x1},${z2}`);
+    if (x2 === x1 && z2 === z1 - 1) return !hBounds.has(`${x1},${z1}`);
+    if (x2 === x1 + 1 && z2 === z1) return !vBounds.has(`${x2},${z1}`);
+    if (x2 === x1 - 1 && z2 === z1) return !vBounds.has(`${x1},${z1}`);
+    return false;
+  };
+
+  // First BFS purely bounded by walls/doors/windows
+  const visited = new Set<string>();
+  const queue: Array<[number, number]> = [[startX, startZ]];
+  visited.add(`${startX},${startZ}`);
+  let touchesOuterBorder = false;
+
+  while (queue.length > 0) {
+    const [cx, cz] = queue.shift()!;
+    if (cx === 0 || cz === 0 || cx === size - 1 || cz === size - 1) {
+      touchesOuterBorder = true;
+    }
+    const dirs: Array<[number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    for (const [dx, dz] of dirs) {
+      const nx = cx + dx;
+      const nz = cz + dz;
+      if (nx < 0 || nz < 0 || nx >= size || nz >= size) continue;
+      const nKey = `${nx},${nz}`;
+      if (visited.has(nKey)) continue;
+      if (!canCrossRoomEdge(cx, cz, nx, nz)) continue;
+      visited.add(nKey);
+      queue.push([nx, nz]);
+    }
+  }
+
+  // If fully enclosed by walls/doors/windows, return every tile inside that room!
+  if (!touchesOuterBorder) {
+    return visited;
+  }
+
+  // Otherwise (outdoor area or unclosed room), constrain to connected cells sharing the same
+  // floored vs unfloored zone so outdoor swiping doesn't bleed into open interior floors.
+  const startHasFloor = Boolean(house.floorTiles[`${startX},${startZ}`]);
+  const zone = new Set<string>();
+  const q2: Array<[number, number]> = [[startX, startZ]];
+  zone.add(`${startX},${startZ}`);
+  while (q2.length > 0) {
+    const [cx, cz] = q2.shift()!;
+    const dirs: Array<[number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    for (const [dx, dz] of dirs) {
+      const nx = cx + dx;
+      const nz = cz + dz;
+      if (nx < 0 || nz < 0 || nx >= size || nz >= size) continue;
+      const nKey = `${nx},${nz}`;
+      if (zone.has(nKey) || !visited.has(nKey)) continue;
+      if (Boolean(house.floorTiles[nKey]) !== startHasFloor) continue;
+      zone.add(nKey);
+      q2.push([nx, nz]);
+    }
+  }
+  return zone;
+}
