@@ -85,12 +85,12 @@ export const SimInfoPanel: React.FC<Props> = ({
 
   if (section === 'needs') {
     body = (
-      <div className="grid grid-cols-2 gap-x-5 gap-y-[7px]">
+      <div className="grid grid-cols-2 gap-x-5 gap-y-[6px]">
         {(Object.keys(NEED_META) as NeedKey[]).map((key) => {
           const val = Math.round(sim.needs[key] ?? 85);
           const low = val < 30;
           return (
-            <div key={key} className="grid grid-cols-[84px_1fr_22px] items-center gap-2 h-[14px]">
+            <div key={key} className="grid grid-cols-[84px_1fr_22px] items-center gap-2 h-[13px]">
               <span className={`text-[11px] leading-none truncate ${low ? 'text-rose-300 font-semibold' : 'text-slate-300'}`}>
                 {tr.need(key)}
               </span>
@@ -389,7 +389,7 @@ export const SimInfoPanel: React.FC<Props> = ({
       >
         <span className="block w-9 h-1 rounded-full bg-white/25" />
       </button>
-      <header className="flex items-center justify-between gap-2 pl-4 pr-2 pt-2 h-7 shrink-0">
+      <header className="flex items-center justify-between gap-2 pl-4 pr-2 pt-1.5 h-6 shrink-0">
         <h2 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
           {section === 'relationships' && <Heart className="w-3 h-3 text-pink-400" />}
           {t(section)}
@@ -405,7 +405,12 @@ export const SimInfoPanel: React.FC<Props> = ({
           </button>
         )}
       </header>
-      <div key={section} className="hud-fade flex-1 min-h-0 overflow-y-auto thin-scroll px-4 pt-1.5 pb-3">
+      <div
+        key={section}
+        className={`hud-fade flex-1 min-h-0 px-4 pt-1 pb-2.5 ${
+          section === 'needs' ? 'overflow-hidden' : 'overflow-y-auto thin-scroll'
+        }`}
+      >
         {body}
       </div>
     </section>
