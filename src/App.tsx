@@ -37,6 +37,13 @@ import { OfflineBanner, PWAInstallButton } from './components/PWAControls';
 import { ProgressionDrawer } from './components/ProgressionDrawer';
 import { BuildToolState, SceneViewport } from './components/SceneViewport';
 import { clampLotX, clampLotZ } from './engine/lot';
+import { ActionQueueHud } from './components/ActionQueueHud';
+import {
+  LoggedNotification,
+  NotificationBell,
+  NotificationPanel,
+  ToastStack,
+} from './components/NotificationCenter';
 import { ScenariosDrawer } from './components/ScenariosDrawer';
 import { CloudSyncStatus, SettingsDrawer } from './components/SettingsDrawer';
 import { buildCloudFingerprint, loadCloudSave, saveCloudGame } from './engine/cloudSave';
@@ -254,6 +261,11 @@ export default function App() {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [socialToneTab, setSocialToneTab] = useState<SocialTone>('friendly');
   const [toasts, setToasts] = useState<NotificationToast[]>([]);
+  const [notifLog, setNotifLog] = useState<LoggedNotification[]>([]);
+  const [notifUnread, setNotifUnread] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifOpenRef = useRef(false);
+  notifOpenRef.current = notifOpen;
   const [floatingFeedbacks, setFloatingFeedbacks] = useState<FloatingFeedback[]>([]);
   const [buildUndoStack, setBuildUndoStack] = useState<Array<{ house: HouseLayout; money: number }>>([]);
   const [buildRedoStack, setBuildRedoStack] = useState<Array<{ house: HouseLayout; money: number }>>([]);
@@ -313,10 +325,18 @@ export default function App() {
   const pushToast = useCallback(
     (title: string, subtitle?: string, kind: NotificationToast['kind'] = 'info') => {
       const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      setToasts((prev) => [...prev.slice(-2), { id, title, subtitle, kind }]);
+      const cur = stateRef.current;
+      // Every notification goes to the board (newest first, capped)
+      setNotifLog((prev) =>
+        [{ id, title, subtitle, kind, day: cur.day, clock: formatClock(cur.timeOfDay) }, ...prev].slice(0, 80)
+      );
+      if (notifOpenRef.current) return; // the board is open: no pop-up needed
+      setNotifUnread((n) => n + 1);
+      // Short pop-up that vanishes almost immediately
+      setToasts((prev) => [...prev.slice(-1), { id, title, subtitle, kind }]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3600);
+      }, kind === 'warning' ? 2400 : 1800);
     },
     []
   );
@@ -767,11 +787,9 @@ export default function App() {
 
   // Enqueue one or more actions onto a Sim WITHOUT interrupting their current action!
   const enqueueForSim = useCallback(
-    (simId: string, actions: SimAction[], queueNoticeLabel?: string) => {
+    // The label is kept for callers; the queue itself is shown as pictograms, so no toast is needed.
+    (simId: string, actions: SimAction[], _queueNoticeLabel?: string) => {
       if (actions.length === 0) return;
-      const curState = stateRef.current;
-      const curSim = curState.sims.find((s) => s.id === simId);
-      const wasBusy = Boolean(curSim?.currentAction);
       setState((prev) => {
         const house = getActiveHouse(prev);
         return {
@@ -781,11 +799,8 @@ export default function App() {
           ),
         };
       });
-      if (wasBusy && queueNoticeLabel) {
-        pushToast('Додано в чергу дій', queueNoticeLabel, 'info');
-      }
     },
-    [pushToast]
+    []
   );
 
   const handleCancelCurrentAction = (simId: string) => {
@@ -2420,6 +2435,16 @@ export default function App() {
             <Cloud className={`w-4 h-4 ${cloudUser ? 'text-emerald-400' : 'text-sky-300'}`} />
             <span className="hidden sm:inline">{cloudUser ? 'Хмара' : 'Увійти'}</span>
           </button>
+          <NotificationBell
+            unread={notifUnread}
+            open={notifOpen}
+            onToggle={() => {
+              soundEngine.playTap();
+              setNotifOpen((o) => !o);
+              setNotifUnread(0);
+              setToasts([]);
+            }}
+          />
           <button
             type="button"
             onClick={() => setActiveDrawer('settings')}
@@ -2432,103 +2457,15 @@ export default function App() {
         </div>
       </header>
 
-      {/* Visible Cancelable Action Queue HUD (top-left under header, zero center occlusion) */}
-      {mode === 'live' && activeSim && (activeSim.currentAction || (activeSim.actionQueue?.length ?? 0) > 0) && (() => {
-        const cur = activeSim.currentAction;
-        const queue = activeSim.actionQueue ?? [];
-        const curFurn = cur?.furnitureId
-          ? activeHouse.furniture.find((f) => f.instanceId === cur.furnitureId)
-          : undefined;
-        let pct = cur && cur.durationSec > 0 ? Math.min(100, Math.round((cur.elapsedSec / cur.durationSec) * 100)) : 0;
-        if (cur?.hobbyKind === 'paint_easel' && curFurn?.easelState) {
-          pct = Math.round(curFurn.easelState.progress);
-        } else if (cur?.hobbyKind === 'code_project' && curFurn?.computerState) {
-          pct = Math.round(curFurn.computerState.progress);
-        }
-        const isWalkingToAction =
-          Boolean(cur) &&
-          ((activeSim.path?.length ?? 0) > 0 ||
-            Math.hypot(activeSim.targetX - activeSim.x, activeSim.targetZ - activeSim.z) > 0.2);
-
-        return (
-          <aside className="fixed top-[62px] left-3 z-20 w-[256px] max-w-[calc(100vw-24px)] space-y-1.5">
-            {cur && (
-              <div className="rounded-2xl bg-[#101a19]/95 border border-emerald-400/35 px-3 py-2 shadow-xl">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                      <span className="truncate">
-                        {activeSim.name.split(' ')[0]} · {isWalkingToAction ? 'Йде до цілі' : 'Виконує'}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 text-xs font-bold text-white leading-snug truncate">
-                      {cur.label}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCancelCurrentAction(activeSim.id)}
-                    className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg bg-white/8 hover:bg-rose-600 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
-                    title="Скасувати поточну дію"
-                    aria-label="Скасувати поточну дію"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                {!cur.isWalkOnly && (
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-emerald-400 transition-all duration-150"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <span className="font-mono-num text-[10px] font-bold text-emerald-300 shrink-0">
-                      {pct}%
-                    </span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {queue.length > 0 && (
-              <div className="rounded-2xl bg-[#101a19]/94 border border-white/12 px-2.5 py-2 shadow-xl space-y-1">
-                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400 px-0.5">
-                  <span className="flex items-center gap-1">
-                    <ListChecks className="w-3 h-3 text-sky-400" />
-                    Черга дій ({queue.length})
-                  </span>
-                </div>
-                <div className="space-y-1 max-h-[156px] overflow-y-auto thin-scroll">
-                  {queue.map((qa, idx) => (
-                    <div
-                      key={qa.id}
-                      className="flex items-center justify-between gap-2 px-2 py-1 rounded-xl bg-white/[0.05] border border-white/6 text-[11px] text-slate-200"
-                    >
-                      <span className="flex items-center gap-1.5 min-w-0">
-                        <span className="w-4 h-4 rounded-md bg-white/10 text-[10px] font-mono-num font-bold text-slate-300 flex items-center justify-center shrink-0">
-                          {idx + 1}
-                        </span>
-                        <span className="truncate">{qa.label}</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleCancelQueuedAction(activeSim.id, qa.id)}
-                        className="min-w-[24px] min-h-[24px] flex items-center justify-center rounded-md text-slate-400 hover:bg-rose-600 hover:text-white transition-colors cursor-pointer shrink-0"
-                        title="Прибрати з черги"
-                        aria-label="Прибрати дію з черги"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </aside>
-        );
-      })()}
+      {/* Compact action HUD: round pictogram with progress ring, queued actions underneath */}
+      {mode === 'live' && activeSim && (
+        <ActionQueueHud
+          sim={activeSim}
+          house={activeHouse}
+          onCancelCurrent={() => handleCancelCurrentAction(activeSim.id)}
+          onCancelQueued={(actionId) => handleCancelQueuedAction(activeSim.id, actionId)}
+        />
+      )}
 
       {/* Visiting Friend / Active Scenario Compact Top-Right Strip */}
       {(state.visitingFriendId || activeScenario) && (
@@ -3310,25 +3247,18 @@ export default function App() {
         );
       })()}
 
-      {/* Toast Notifications */}
-      {toasts.length > 0 && (
-        <div className="fixed top-20 right-4 z-30 flex flex-col gap-2 pointer-events-none max-w-xs">
-          {toasts.map((t) => (
-            <div
-              key={t.id}
-              className={`px-4 py-2.5 rounded-xl border shadow-xl text-xs ${
-                t.kind === 'reward'
-                  ? 'bg-emerald-950/95 border-emerald-400/50 text-emerald-100'
-                  : t.kind === 'warning'
-                  ? 'bg-rose-950/95 border-rose-400/50 text-rose-100'
-                  : 'bg-[#101a19]/95 border-white/15 text-slate-100'
-              }`}
-            >
-              <div className="font-bold">{t.title}</div>
-              {t.subtitle && <div className="mt-0.5 text-[11px] opacity-80">{t.subtitle}</div>}
-            </div>
-          ))}
-        </div>
+      {/* Compact toasts + notification board */}
+      {!notifOpen && <ToastStack toasts={toasts} />}
+      {notifOpen && (
+        <NotificationPanel
+          items={notifLog}
+          onDismiss={(id) => setNotifLog((prev) => prev.filter((n) => n.id !== id))}
+          onClearAll={() => {
+            soundEngine.playTap();
+            setNotifLog([]);
+          }}
+          onClose={() => setNotifOpen(false)}
+        />
       )}
 
       {/* Offline Status Banner */}

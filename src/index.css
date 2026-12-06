@@ -40,3 +40,23 @@
   background: rgba(148, 163, 184, 0.3);
   border-radius: 9999px;
 }
+
+/* Compact toast entrance */
+@keyframes toast-pop {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.toast-pop {
+  animation: toast-pop 0.18s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-pop {
+    animation: none;
+  }
+}
