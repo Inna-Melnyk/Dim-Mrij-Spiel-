@@ -18,11 +18,11 @@ interface Props {
   onSelectSection: (s: HudSection) => void;
 }
 
-/** Six section icons of the active Sim; the chosen section is shown in the info panel next to them. */
+/** Six section icons of the active Sim as a tab row; the chosen section is shown in the info panel below. */
 export const SimControlBar: React.FC<Props> = ({ openSection, lowNeeds, onSelectSection }) => {
   const { t } = useT();
   return (
-    <nav className="hud-panel rounded-[26px] p-1.5 grid grid-cols-3 gap-1" aria-label={t('household')}>
+    <nav className="hud-panel rounded-[22px] p-1 grid grid-cols-6 gap-1" aria-label={t('household')}>
       {SECTION_ICONS.map(({ id, icon: Icon, color }) => {
         const on = openSection === id;
         return (
@@ -33,7 +33,7 @@ export const SimControlBar: React.FC<Props> = ({ openSection, lowNeeds, onSelect
             aria-pressed={on}
             aria-label={t(id)}
             title={t(id)}
-            className={`hud-press relative w-12 h-12 rounded-[18px] flex items-center justify-center cursor-pointer transition-colors ${
+            className={`hud-press relative h-11 rounded-[18px] flex items-center justify-center cursor-pointer transition-colors ${
               on ? 'bg-white/16' : 'hover:bg-white/8'
             }`}
             style={on ? { boxShadow: `inset 0 0 0 2px ${color}` } : undefined}

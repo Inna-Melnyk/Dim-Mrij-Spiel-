@@ -27,13 +27,12 @@ const useViewportWidth = () =>
 
 // Approximate widths (unscaled px) of the fixed parts of the bottom row
 const CLOCK_W = 306;
-const ICONS_W = 168;
 const GAP = 12;
 
 /**
  * Live-mode interface in the style of life-simulation games, all along the bottom edge:
  * family portraits on the left, clock / speed / money in the centre, and on the right the six
- * section icons with an always-open, low info panel beside them.
+ * section icons as a tab row on top of the always-open, low info panel.
  * The top bar holds build, view and world tools. The build panel (BottomDock) is shown only in build mode.
  */
 export const LiveHud: React.FC<Props> = ({
@@ -69,10 +68,10 @@ export const LiveHud: React.FC<Props> = ({
   const others = household.length - 1;
   const leftNeed = Math.min(400, 30 + 68 * ps + others * (48 * ps + 18) + (household.length < 6 ? 46 : 0));
   const rowW = (vw - 24) / scale;
-  const clockInRow = rowW - leftNeed - ICONS_W - CLOCK_W - GAP * 4 >= 320;
-  const free = rowW - leftNeed - ICONS_W - GAP * 3 - (clockInRow ? CLOCK_W + GAP : 0);
-  const panelW = Math.round(Math.max(240, Math.min(460, free)));
-  const leftMax = rowW - ICONS_W - panelW - GAP * 3 - (clockInRow ? CLOCK_W + GAP : 0);
+  const clockInRow = rowW - leftNeed - CLOCK_W - GAP * 3 >= 330;
+  const free = rowW - leftNeed - GAP * 2 - (clockInRow ? CLOCK_W + GAP : 0);
+  const panelW = Math.round(Math.max(300, Math.min(460, free)));
+  const leftMax = rowW - panelW - GAP * 2 - (clockInRow ? CLOCK_W + GAP : 0);
 
   const clockEl = (
     <BottomClock
@@ -108,7 +107,7 @@ export const LiveHud: React.FC<Props> = ({
         {clockInRow && clockEl}
       </div>
 
-      <div className="shrink-0 flex items-end gap-2">
+      <div className="shrink-0 flex flex-col gap-1.5" style={{ width: panelW }}>
         <SimControlBar openSection={section} lowNeeds={lowNeeds} onSelectSection={select} />
         <SimInfoPanel
           section={section}
