@@ -315,7 +315,8 @@ export interface SimAction {
     | 'cook_stove'
     | 'serve_meal'
     | 'eat_meal'
-    | 'work_shift';
+    | 'work_shift'
+    | 'change_look';
   paintingStyle?: PaintingStyleId;
   cropType?: CropTypeId;
   projectType?: ProgrammingProjectTypeId;

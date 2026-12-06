@@ -1,11 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChefHat,
-  Cloud,
-  CloudRain,
   Code2,
   Droplets,
-  FastForward,
   Flag,
   Flame,
   Hammer,
@@ -14,18 +11,14 @@ import {
   ListChecks,
   Lock,
   Palette,
-  Pause,
-  Play,
   Settings,
+  Shirt,
   Smile,
   Sparkles,
   Sprout,
-  Sun,
   Tag,
   Trash2,
   Utensils,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
@@ -48,6 +41,7 @@ import { ScenariosDrawer } from './components/ScenariosDrawer';
 import { CloudSyncStatus, SettingsDrawer } from './components/SettingsDrawer';
 import { LiveHud } from './ui/hud/LiveHud';
 import { TopViewControls } from './ui/hud/TopViewControls';
+import { WorldRail } from './ui/hud/WorldRail';
 import { buildCloudFingerprint, loadCloudSave, saveCloudGame } from './engine/cloudSave';
 import { isUntouchedFreshState } from './engine/persistence';
 import { auth, googleProvider, isQuotaExceededError } from './firebase';
@@ -61,7 +55,7 @@ import {
   SOCIAL_INTERACTIONS,
   WALL_STYLES,
 } from './data/catalog';
-import { createEmptySkills, createInitialGameState } from './data/content';
+import { createEmptySkills, createInitialGameState, GAME_EVENTS } from './data/content';
 import {
   appendMemory,
   buildCookAndEatActions,
@@ -231,14 +225,12 @@ const SOCIAL_TONE_TABS: Array<{ id: SocialTone; label: string }> = [
   { id: 'conflict', label: 'Суперечка' },
 ];
 
+/** Furniture with a mirror where a Sim can change appearance. */
+const MIRROR_ITEM_IDS = ['vanity_sink', 'dresser_vanity', 'bath_mirror', 'wardrobe_oak'];
+
 const WALL_MODES: WallDisplayMode[] = ['cutaway', 'low', 'full', 'roof'];
 const CAMERA_PRESETS: CameraPreset[] = ['isometric', 'closeup', 'topdown', 'garden'];
 const WEATHERS: WeatherType[] = ['sunny', 'cloudy', 'rain'];
-const WEATHER_LABELS: Record<WeatherType, string> = {
-  sunny: 'Сонячно',
-  cloudy: 'Хмарно',
-  rain: 'Дощ',
-};
 
 function formatClock(hours: number): string {
   const h = Math.floor(hours) % 24;
@@ -774,6 +766,15 @@ export default function App() {
 
   const activeHouse = useMemo(() => getActiveHouse(state), [state]);
   const activeScenario = useMemo(() => getActiveScenario(state), [state]);
+  // A finished event whose reward has not been collected yet: shown as a dot on the events icon
+  const eventsReady = useMemo(
+    () =>
+      GAME_EVENTS.some(
+        (ev) =>
+          !state.claimedEventIds.includes(ev.id) && ev.tasks.every((t) => state.stats[t.statType] >= t.target)
+      ),
+    [state.claimedEventIds, state.stats]
+  );
   const activeSim = useMemo(
     () => state.sims.find((s) => s.id === state.selectedSimId) ?? state.sims[0],
     [state.sims, state.selectedSimId]
@@ -804,6 +805,17 @@ export default function App() {
     },
     []
   );
+
+  // Mirror / wardrobe: once the Sim has reached it, open the appearance editor (once per action)
+  const lookOpenedForRef = useRef<string | null>(null);
+  const lookAction = activeSim?.currentAction?.hobbyKind === 'change_look' ? activeSim.currentAction : null;
+  const lookArrived = Boolean(lookAction && lookAction.elapsedSec > 0);
+  useEffect(() => {
+    if (!lookAction || !lookArrived || lookOpenedForRef.current === lookAction.id) return;
+    lookOpenedForRef.current = lookAction.id;
+    setContextMenu(null);
+    setActiveDrawer('cas');
+  }, [lookAction, lookArrived]);
 
   const handleCancelCurrentAction = (simId: string) => {
     soundEngine.playTap();
@@ -858,6 +870,34 @@ export default function App() {
         },
       ],
       interaction.label
+    );
+    setContextMenu(null);
+  };
+
+  /** Furniture with a mirror: the Sim walks there, then the appearance editor opens. */
+  const handleChangeLookAt = (furnitureId: string) => {
+    const furn = activeHouse.furniture.find((f) => f.instanceId === furnitureId);
+    if (!furn || !activeSim) return;
+    const spot = getInteractionSpot(furn, activeHouse, activeSim.x, activeSim.z);
+    soundEngine.playTap();
+    const label = furn.catalogId === 'wardrobe_oak' ? 'Змінити одяг' : 'Змінити зовнішність';
+    enqueueForSim(
+      activeSim.id,
+      [
+        {
+          id: `change_look_${Date.now()}`,
+          label,
+          furnitureId: furn.instanceId,
+          targetX: spot.x,
+          targetZ: spot.z,
+          durationSec: 2,
+          elapsedSec: 0,
+          needEffects: {},
+          animation: 'idle',
+          hobbyKind: 'change_look',
+        },
+      ],
+      label
     );
     setContextMenu(null);
   };
@@ -2360,146 +2400,44 @@ export default function App() {
       />
 
       {/* Top-Left Compact HUD Strip (Zero viewport occlusion, no backdrop-blur over WebGL) */}
-      <header className="fixed top-3 left-3 z-20 flex flex-wrap items-center gap-2 max-w-[calc(100vw-24px)]">
-        <div className="flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-[#101a19]/95 border border-white/12 shadow-xl">
-          <div className="flex items-center gap-2 pr-3 border-r border-white/10">
-            <span className="text-sm font-extrabold tracking-tight text-white whitespace-nowrap">
-              Дім Мрій
-            </span>
-            <span className="hidden sm:inline text-xs text-slate-400 whitespace-nowrap">
-              {activeHouse.name}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3 text-xs font-mono-num">
-            <span className="font-bold text-emerald-400 whitespace-nowrap">
-              §{state.money.toLocaleString('uk-UA')}
-            </span>
-            <span className="text-slate-300 whitespace-nowrap">
-              День {state.day} · {formatClock(state.timeOfDay)}
-            </span>
-          </div>
-
-          {/* Simulation Speed Controls (auto-paused in Build Mode) */}
-          <div className="flex items-center gap-1 pl-2 border-l border-white/10">
-            {mode === 'build' ? (
-              <span className="px-2 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-[11px] font-bold text-amber-200 whitespace-nowrap">
-                Пауза · Будівництво
-              </span>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setState((p) => ({ ...p, speed: p.speed === 0 ? 1 : 0 }))}
-                  className={`min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
-                    state.speed === 0
-                      ? 'bg-amber-500 text-slate-950'
-                      : 'bg-white/6 hover:bg-white/14 text-slate-200'
-                  }`}
-                  aria-label={state.speed === 0 ? 'Продовжити' : 'Пауза'}
-                >
-                  {state.speed === 0 ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setState((p) => ({ ...p, speed: p.speed === 3 ? 1 : 3 }))}
-                  className={`min-w-[38px] min-h-[34px] px-1.5 flex items-center justify-center gap-0.5 rounded-lg text-[11px] font-mono-num font-bold transition-colors cursor-pointer ${
-                    state.speed === 3
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-white/6 hover:bg-white/14 text-slate-200'
-                  }`}
-                  aria-label="Швидкість часу"
-                >
-                  <FastForward className="w-3 h-3" />
-                  {state.speed === 3 ? '3×' : '1×'}
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Utility Icons + Weather Toggle + PWA Install Button */}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playTap();
-              const curW: WeatherType = state.weather ?? 'sunny';
-              const nextW = WEATHERS[(WEATHERS.indexOf(curW) + 1) % WEATHERS.length];
-              setState((p) => ({ ...p, weather: nextW }));
-            }}
-            className="min-h-[40px] px-2.5 flex items-center justify-center gap-1.5 rounded-xl bg-[#101a19]/95 border border-white/12 text-xs font-semibold text-slate-200 hover:text-white shadow-lg cursor-pointer"
-            title="Змінити погоду"
-            aria-label="Змінити погоду"
-          >
-            {(state.weather ?? 'sunny') === 'rain' ? (
-              <CloudRain className="w-4 h-4 text-sky-300" />
-            ) : (state.weather ?? 'sunny') === 'cloudy' ? (
-              <Cloud className="w-4 h-4 text-slate-300" />
-            ) : (
-              <Sun className="w-4 h-4 text-amber-300" />
-            )}
-            <span className="hidden md:inline">{WEATHER_LABELS[state.weather ?? 'sunny']}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.muted = !muted;
-              setMuted(!muted);
-            }}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#101a19]/95 border border-white/12 text-slate-200 hover:text-white shadow-lg cursor-pointer"
-            aria-label={muted ? 'Увімкнути звук' : 'Вимкнути звук'}
-          >
-            {muted ? <VolumeX className="w-4 h-4 text-rose-300" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (cloudUser) {
-                setActiveDrawer('settings');
-              } else {
-                void handleSignInCloud();
-              }
-            }}
-            className={`min-h-[40px] px-2.5 flex items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold shadow-lg cursor-pointer ${
-              cloudUser
-                ? 'bg-emerald-950/90 border-emerald-400/35 text-emerald-200 hover:bg-emerald-900/90'
-                : 'bg-[#101a19]/95 border-white/12 text-slate-200 hover:text-white'
-            }`}
-            title={cloudUser ? 'Хмарне збереження активне' : 'Увійти через Google для хмарного збереження'}
-            aria-label={cloudUser ? 'Хмарне збереження активне' : 'Увійти через Google'}
-          >
-            <Cloud className={`w-4 h-4 ${cloudUser ? 'text-emerald-400' : 'text-sky-300'}`} />
-            <span className="hidden sm:inline">{cloudUser ? 'Хмара' : 'Увійти'}</span>
-          </button>
-          <NotificationBell
-            unread={notifUnread}
-            open={notifOpen}
-            onToggle={() => {
-              soundEngine.playTap();
-              setNotifOpen((o) => !o);
-              setNotifUnread(0);
-              setToasts([]);
-            }}
-          />
-          <TopViewControls
-            isBuild={mode === 'build'}
-            buildDisabled={!!state.visitingFriendId}
-            onToggleBuild={() => handleSetMode(mode === 'build' ? 'live' : 'build')}
-            onCycleWallMode={handleCycleWallMode}
-            onCycleCamera={handleCycleCamera}
-          />
-          <button
-            type="button"
-            onClick={() => setActiveDrawer('settings')}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#101a19]/95 border border-white/12 text-slate-200 hover:text-white shadow-lg cursor-pointer"
-            aria-label="Налаштування та збереження"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
-          <PWAInstallButton />
-        </div>
+      {/* Top bar (right): build and view, world tools, notifications, settings */}
+      <header className="fixed top-3 right-3 z-20 flex items-center gap-1.5 max-w-[calc(100vw-24px)]">
+        <TopViewControls
+          isBuild={mode === 'build'}
+          buildDisabled={!!state.visitingFriendId}
+          onToggleBuild={() => handleSetMode(mode === 'build' ? 'live' : 'build')}
+          onCycleWallMode={handleCycleWallMode}
+          onCycleCamera={handleCycleCamera}
+        />
+        <WorldRail onOpenDrawer={handleOpenDrawer} eventsReady={eventsReady} />
+        <NotificationBell
+          unread={notifUnread}
+          open={notifOpen}
+          onToggle={() => {
+            soundEngine.playTap();
+            setNotifOpen((o) => !o);
+            setNotifUnread(0);
+            setToasts([]);
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => setActiveDrawer('settings')}
+          className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#101a19]/95 border border-white/12 text-slate-200 hover:text-white shadow-lg cursor-pointer"
+          aria-label="Налаштування та збереження"
+        >
+          <Settings className="w-4 h-4" />
+        </button>
+        <PWAInstallButton />
       </header>
+
+      {/* Build mode: the clock strip is hidden, so keep money and the pause hint visible */}
+      {mode === 'build' && (
+        <div className="fixed top-3 left-3 z-20 flex items-center gap-2.5 h-10 px-3.5 rounded-xl bg-[#101a19]/95 border border-white/12 shadow-lg text-xs whitespace-nowrap">
+          <span className="font-mono-num font-extrabold text-emerald-300 text-sm">§{state.money.toLocaleString('uk-UA')}</span>
+          <span className="font-bold text-amber-200">Пауза · Будівництво</span>
+        </div>
+      )}
 
       {/* Compact action HUD: round pictogram with progress ring, queued actions underneath */}
       {mode === 'live' && activeSim && (
@@ -2513,7 +2451,7 @@ export default function App() {
 
       {/* Visiting Friend / Active Scenario Compact Top-Right Strip */}
       {(state.visitingFriendId || activeScenario) && (
-        <div className="fixed top-3 right-3 z-20 flex flex-col items-end gap-2 max-w-[300px]">
+        <div className="fixed top-16 right-3 z-20 flex flex-col items-end gap-2 max-w-[300px]">
           {state.visitingFriendId && (
             <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#101a19]/95 border border-emerald-400/40 text-xs text-white shadow-xl">
               <span className="truncate">У гостях: {activeHouse.name}</span>
@@ -3091,6 +3029,16 @@ export default function App() {
                         {ia.label}
                       </button>
                     ))}
+                    {MIRROR_ITEM_IDS.includes(liveFurn.catalogId) && !state.visitingFriendId && (
+                      <button
+                        type="button"
+                        onClick={() => handleChangeLookAt(liveFurn.instanceId)}
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-600 border border-violet-400/30 text-left text-xs font-semibold text-white flex items-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <Shirt className="w-3.5 h-3.5 text-violet-200" />
+                        {liveFurn.catalogId === 'wardrobe_oak' ? 'Змінити одяг' : 'Змінити зовнішність'}
+                      </button>
+                    )}
                   </>
                 )}
 
@@ -3115,6 +3063,23 @@ export default function App() {
               {/* 3b. SOLO SELF-INTERACTIONS MENU (when clicking the currently controlled Sim) */}
               {contextMenu.kind === 'self' && activeSim && (
                 <div className="space-y-1.5">
+                  {!activeSim.isVisitor && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playTap();
+                        setContextMenu(null);
+                        setActiveDrawer('cas');
+                      }}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/30 text-left transition-colors cursor-pointer flex items-center gap-2"
+                    >
+                      <Shirt className="w-4 h-4 text-violet-200 shrink-0" />
+                      <span>
+                        <span className="block text-xs font-semibold text-white">Змінити зовнішність</span>
+                        <span className="block mt-0.5 text-[10px] text-violet-200/90">Обличчя, зачіска, одяг</span>
+                      </span>
+                    </button>
+                  )}
                   {SELF_INTERACTIONS.map((def) => {
                     const isNight = state.timeOfDay >= 19 || state.timeOfDay < 6;
                     const displayLabel = isNight && def.nightLabel ? def.nightLabel : def.label;
@@ -3312,6 +3277,22 @@ export default function App() {
       {mode === 'live' ? (
         <LiveHud
           state={state}
+          clock={formatClock(state.timeOfDay)}
+          onTogglePause={() => {
+            soundEngine.playTap();
+            setState((p) => ({ ...p, speed: p.speed === 0 ? 1 : 0 }));
+          }}
+          onToggleFast={() => {
+            soundEngine.playTap();
+            setState((p) => ({ ...p, speed: p.speed === 3 ? 1 : 3 }));
+          }}
+          onCycleWeather={() => {
+            soundEngine.playTap();
+            setState((p) => {
+              const cur: WeatherType = p.weather ?? 'sunny';
+              return { ...p, weather: WEATHERS[(WEATHERS.indexOf(cur) + 1) % WEATHERS.length] };
+            })
+          }}
           onSelectSim={handleSelectSim}
           onOpenDrawer={handleOpenDrawer}
           onGoToWork={handleGoToWork}

@@ -139,7 +139,7 @@ export const ActionQueueHud: React.FC<Props> = ({ sim, house, onCancelCurrent, o
   const CurIcon = cur ? getActionIcon(cur, house) : null;
 
   return (
-    <aside className="fixed top-[64px] left-3 z-20 flex flex-col items-start gap-1.5" aria-label="Дії персонажа">
+    <aside className="fixed top-3 left-3 z-20 flex flex-col items-start gap-1.5" aria-label="Дії персонажа">
       {cur && CurIcon && (
         <div className="flex items-center gap-2">
           <button

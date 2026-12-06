@@ -1,4 +1,5 @@
 import React from 'react';
+import { Plus } from 'lucide-react';
 import { getSimEmotion } from '../../engine/gameLogic';
 import { SimCharacter } from '../../types/game';
 import { useT } from '../i18n';
@@ -10,13 +11,15 @@ interface Props {
   dayTime: number;
   portraitScale: number;
   onSelectSim: (id: string) => void;
+  /** Opens the editor where a new member can be added (household limit: 6). */
+  onAddMember?: () => void;
 }
 
 /**
  * Bottom-left family strip: the active Sim's portrait first and larger, then every other
  * member of the household. Tap a portrait to take control of that Sim.
  */
-export const HouseholdBar: React.FC<Props> = ({ household, activeSimId, dayTime, portraitScale, onSelectSim }) => {
+export const HouseholdBar: React.FC<Props> = ({ household, activeSimId, dayTime, portraitScale, onSelectSim, onAddMember }) => {
   const { t, emotion: emoLabel } = useT();
   const active = household.find((s) => s.id === activeSimId) ?? household[0];
   if (!active) return null;
@@ -56,8 +59,8 @@ export const HouseholdBar: React.FC<Props> = ({ household, activeSimId, dayTime,
         </div>
       </div>
 
-      {others.length > 0 && (
-        <div className="flex items-center gap-2 overflow-x-auto thin-scroll pb-1 -mb-1">
+      {(others.length > 0 || onAddMember) && (
+        <div className="flex items-center gap-2 overflow-x-auto thin-scroll pb-1 -mb-1 min-w-0">
           {others.map((sim) => {
             const emo = getSimEmotion(sim, dayTime);
             return (
@@ -80,6 +83,18 @@ export const HouseholdBar: React.FC<Props> = ({ household, activeSimId, dayTime,
               </button>
             );
           })}
+          {onAddMember && household.length < 6 && (
+            <button
+              type="button"
+              onClick={onAddMember}
+              className="hud-press shrink-0 rounded-full flex items-center justify-center border-2 border-dashed border-white/25 text-slate-300 hover:text-white hover:border-white/50 cursor-pointer m-1"
+              style={{ width: Math.round(small * 0.72), height: Math.round(small * 0.72) }}
+              aria-label={t('addMember')}
+              title={t('addMember')}
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          )}
         </div>
       )}
     </nav>
