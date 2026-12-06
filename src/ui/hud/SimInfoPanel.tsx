@@ -41,8 +41,8 @@ const Bar: React.FC<{ value: number; color: string; low?: boolean; thin?: boolea
 );
 
 /**
- * Always-open info panel next to the section icons. Same fixed height for every section;
- * the player can drag the handle on top to make it taller (saved), content scrolls inside.
+ * Always-open info panel next to the section icons. Needs always stay in the low panel;
+ * the other sections share one height the player can drag taller (saved), content scrolls inside.
  */
 export const SimInfoPanel: React.FC<Props> = ({
   section,
@@ -61,6 +61,8 @@ export const SimInfoPanel: React.FC<Props> = ({
   const tr = useT();
   const { t } = tr;
   const drag = useRef<{ y: number; h: number; moved: boolean } | null>(null);
+  // Needs always fit the low panel and never grow; the other sections share the adjustable height
+  const fixedLow = section === 'needs';
 
   const onGripDown = (e: React.PointerEvent) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -374,21 +376,23 @@ export const SimInfoPanel: React.FC<Props> = ({
   return (
     <section
       className="hud-panel relative rounded-[22px] flex flex-col overflow-hidden"
-      style={{ width, height }}
+      style={{ width, height: fixedLow ? PANEL_MIN_H : height }}
       aria-label={t(section)}
     >
-      <button
-        type="button"
-        onPointerDown={onGripDown}
-        onPointerMove={onGripMove}
-        onPointerUp={onGripUp}
-        onPointerCancel={() => (drag.current = null)}
-        className="absolute top-0 left-1/2 -translate-x-1/2 w-20 h-5 flex items-start justify-center pt-1.5 cursor-ns-resize touch-none"
-        aria-label={`${t('panelHeight')} (${PANEL_MIN_H}–${PANEL_MAX_H})`}
-        title={t('panelHeight')}
-      >
-        <span className="block w-9 h-1 rounded-full bg-white/25" />
-      </button>
+      {!fixedLow && (
+        <button
+          type="button"
+          onPointerDown={onGripDown}
+          onPointerMove={onGripMove}
+          onPointerUp={onGripUp}
+          onPointerCancel={() => (drag.current = null)}
+          className="absolute top-0 left-1/2 -translate-x-1/2 w-20 h-5 flex items-start justify-center pt-1.5 cursor-ns-resize touch-none"
+          aria-label={`${t('panelHeight')} (${PANEL_MIN_H}–${PANEL_MAX_H})`}
+          title={t('panelHeight')}
+        >
+          <span className="block w-9 h-1 rounded-full bg-white/25" />
+        </button>
+      )}
       <header className="flex items-center justify-between gap-2 pl-4 pr-2 pt-1.5 h-6 shrink-0">
         <h2 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
           {section === 'relationships' && <Heart className="w-3 h-3 text-pink-400" />}
