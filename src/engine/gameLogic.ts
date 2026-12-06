@@ -10,6 +10,7 @@ import {
   TRAIT_META,
 } from '../data/catalog';
 import { ACHIEVEMENTS, BUILTIN_SCENARIOS, createInitialGameState } from '../data/content';
+import { LOT, clampLotX, clampLotZ, isCellInLot } from './lot';
 import {
   AchievementDef,
   CareerDef,
@@ -620,7 +621,7 @@ export function canPlaceFurniture(
 ): boolean {
   const { cells, w, d } = getFurnitureFootprint(catalogId, gridX, gridZ, rotation);
   for (const c of cells) {
-    if (c.x < 0 || c.z < 0 || c.x >= house.gridSize || c.z >= house.gridSize) return false;
+    if (!isCellInLot(c.x, c.z)) return false;
   }
 
   // Prevent any furniture footprint from slicing across a wall segment!
@@ -730,8 +731,8 @@ export function getInteractionSpot(
   const { w, d } = getFurnitureFootprint(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation);
   const angle = (placed.rotation * Math.PI) / 2;
   const offsetDist = Math.max(w, d) * 0.5 + 0.42;
-  const tx = Math.max(0.6, Math.min(gridSizeOrHouse - 0.6, center.x + Math.sin(angle) * offsetDist));
-  const tz = Math.max(0.6, Math.min(gridSizeOrHouse - 0.6, center.z + Math.cos(angle) * offsetDist));
+  const tx = clampLotX(center.x + Math.sin(angle) * offsetDist);
+  const tz = clampLotZ(center.z + Math.cos(angle) * offsetDist);
   return { x: tx, z: tz };
 }
 
@@ -760,8 +761,8 @@ function prepareActionStart(
       const pdx = sim.x - partner.x;
       const pdz = sim.z - partner.z;
       const pdist = Math.hypot(pdx, pdz) || 1;
-      tx = Math.max(0.7, Math.min(house.gridSize - 0.7, partner.x + (pdx / pdist) * 0.85));
-      tz = Math.max(0.7, Math.min(house.gridSize - 0.7, partner.z + (pdz / pdist) * 0.85));
+      tx = clampLotX(partner.x + (pdx / pdist) * 0.85, 0.7);
+      tz = clampLotZ(partner.z + (pdz / pdist) * 0.85, 0.7);
     }
   }
 
@@ -1315,8 +1316,8 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
         if (pdist > 1.15) {
           const nx = pdx / (pdist || 1);
           const nz = pdz / (pdist || 1);
-          const nextTx = Math.max(0.7, Math.min(11.3, partner.x + nx * 0.85));
-          const nextTz = Math.max(0.7, Math.min(11.3, partner.z + nz * 0.85));
+          const nextTx = clampLotX(partner.x + nx * 0.85, 0.7);
+          const nextTz = clampLotZ(partner.z + nz * 0.85, 0.7);
           if (Math.hypot(nextTx - targetX, nextTz - targetZ) > 0.6) {
             targetX = nextTx;
             targetZ = nextTz;
@@ -2148,8 +2149,8 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             const pdx = x - other.x;
             const pdz = z - other.z;
             const pdist = Math.hypot(pdx, pdz) || 1;
-            const tx = Math.max(0.7, Math.min(11.3, other.x + (pdx / pdist) * 0.85));
-            const tz = Math.max(0.7, Math.min(11.3, other.z + (pdz / pdist) * 0.85));
+            const tx = clampLotX(other.x + (pdx / pdist) * 0.85, 0.7);
+            const tz = clampLotZ(other.z + (pdz / pdist) * 0.85, 0.7);
             const chatAct: SimAction = {
               id: `auto_chat_${Date.now()}`,
               label: `Побалакати з ${other.name.split(' ')[0]}`,
@@ -2370,8 +2371,8 @@ export function decodeHouseBlueprint(code: string): HouseLayout | null {
       .map(([cid, gx, gz, rot, col, mf], i) => ({
         instanceId: `imp_${Date.now()}_${i}`,
         catalogId: cid,
-        gridX: Math.max(0, Math.min(11, gx)),
-        gridZ: Math.max(0, Math.min(11, gz)),
+        gridX: Math.max(LOT.minX, Math.min(LOT.maxX - 1, gx)),
+        gridZ: Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, gz)),
         rotation: rot,
         color: col,
         materialFinish: mf && mf !== 'default' ? mf : undefined,
