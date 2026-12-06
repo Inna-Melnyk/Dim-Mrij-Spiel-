@@ -375,7 +375,7 @@ export const SimInfoPanel: React.FC<Props> = ({
 
   return (
     <section
-      className="hud-panel relative rounded-[22px] flex flex-col overflow-hidden"
+      className="relative flex flex-col overflow-hidden"
       style={{ width, height: fixedLow ? PANEL_MIN_H : height }}
       aria-label={t(section)}
     >

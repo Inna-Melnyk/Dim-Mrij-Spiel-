@@ -32,7 +32,7 @@ const GAP = 12;
 /**
  * Live-mode interface in the style of life-simulation games, all along the bottom edge:
  * family portraits on the left, clock / speed / money in the centre, and on the right the six
- * section icons as a tab row on top of the always-open, low info panel.
+ * section icons as a tab row and the always-open, low info panel below it, in one card.
  * The top bar holds build, view and world tools. The build panel (BottomDock) is shown only in build mode.
  */
 export const LiveHud: React.FC<Props> = ({
@@ -107,7 +107,7 @@ export const LiveHud: React.FC<Props> = ({
         {clockInRow && clockEl}
       </div>
 
-      <div className="shrink-0 flex flex-col gap-1.5" style={{ width: panelW }}>
+      <div className="hud-panel shrink-0 rounded-[22px] overflow-hidden flex flex-col" style={{ width: panelW }}>
         <SimControlBar openSection={section} lowNeeds={lowNeeds} onSelectSection={select} />
         <SimInfoPanel
           section={section}
