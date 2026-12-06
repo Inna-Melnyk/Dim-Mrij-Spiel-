@@ -47,6 +47,7 @@ import {
 import { ScenariosDrawer } from './components/ScenariosDrawer';
 import { CloudSyncStatus, SettingsDrawer } from './components/SettingsDrawer';
 import { LiveHud } from './ui/hud/LiveHud';
+import { TopViewControls } from './ui/hud/TopViewControls';
 import { buildCloudFingerprint, loadCloudSave, saveCloudGame } from './engine/cloudSave';
 import { isUntouchedFreshState } from './engine/persistence';
 import { auth, googleProvider, isQuotaExceededError } from './firebase';
@@ -2481,6 +2482,13 @@ export default function App() {
               setToasts([]);
             }}
           />
+          <TopViewControls
+            isBuild={mode === 'build'}
+            buildDisabled={!!state.visitingFriendId}
+            onToggleBuild={() => handleSetMode(mode === 'build' ? 'live' : 'build')}
+            onCycleWallMode={handleCycleWallMode}
+            onCycleCamera={handleCycleCamera}
+          />
           <button
             type="button"
             onClick={() => setActiveDrawer('settings')}
@@ -3306,12 +3314,8 @@ export default function App() {
           state={state}
           onSelectSim={handleSelectSim}
           onOpenDrawer={handleOpenDrawer}
-          onEnterBuild={() => handleSetMode('build')}
           onGoToWork={handleGoToWork}
-          onCycleWallMode={handleCycleWallMode}
-          onCycleCamera={handleCycleCamera}
           onTap={() => soundEngine.playTap()}
-          drawerOpen={!!activeDrawer}
         />
       ) : (
       <BottomDock

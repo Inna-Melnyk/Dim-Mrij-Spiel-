@@ -10,32 +10,17 @@ interface Props {
   state: GameState;
   onSelectSim: (id: string) => void;
   onOpenDrawer: (d: ActiveDrawer) => void;
-  onEnterBuild: () => void;
   onGoToWork: (simId: string) => void;
-  onCycleWallMode: () => void;
-  onCycleCamera: () => void;
   onTap?: () => void;
-  /** A side drawer is open: keep only the icons so the info card does not sit under it. */
-  drawerOpen?: boolean;
 }
 
 /**
  * Live-mode interface in the style of life-simulation games:
- * family portraits bottom-left, info icons and the build button bottom-right,
- * one compact info card above the icons, game-wide tools in a slim row above the portraits.
- * The build-mode panel is a separate component (BottomDock) and is shown only in build mode.
+ * family portraits bottom-left with game-wide tools above them; bottom-right the six section
+ * icons with an always-open, low info panel beside them. Build mode, walls and camera
+ * buttons live in the top bar (see TopViewControls). The build panel (BottomDock) is shown only in build mode.
  */
-export const LiveHud: React.FC<Props> = ({
-  state,
-  onSelectSim,
-  onOpenDrawer,
-  onEnterBuild,
-  onGoToWork,
-  onCycleWallMode,
-  onCycleCamera,
-  onTap,
-  drawerOpen,
-}) => {
+export const LiveHud: React.FC<Props> = ({ state, onSelectSim, onOpenDrawer, onGoToWork, onTap }) => {
   const prefs = useUiPrefs();
   const household = state.sims.filter((s) => !s.isVisitor);
   const active = household.find((s) => s.id === state.selectedSimId) ?? household[0];
@@ -45,18 +30,22 @@ export const LiveHud: React.FC<Props> = ({
   const scale = prefs.hudScale;
   const section = prefs.openSection;
 
-  const toggle = (s: HudSection) => {
+  const select = (s: HudSection) => {
+    if (s === section) return;
     onTap?.();
-    setUiPrefs({ openSection: section === s ? null : s });
+    setUiPrefs({ openSection: s });
   };
+
+  // Room for the portraits (~190px) on the left and the icons (~124px) on the right
+  const panelWidth = `min(460px, calc((100vw - 24px) / ${scale} - 340px))`;
 
   return (
     <>
       <div
         className="fixed left-3 bottom-3 z-20 origin-bottom-left flex flex-col items-start gap-2"
-        style={{ transform: `scale(${scale})`, maxWidth: `calc((100vw - 24px) / ${scale} - 260px)` }}
+        style={{ transform: `scale(${scale})`, maxWidth: `max(190px, calc((100vw - 24px) / ${scale} - 608px))` }}
       >
-        <WorldRail onOpenDrawer={onOpenDrawer} onCycleWallMode={onCycleWallMode} onCycleCamera={onCycleCamera} />
+        <WorldRail onOpenDrawer={onOpenDrawer} />
         <HouseholdBar
           household={household}
           activeSimId={active.id}
@@ -67,29 +56,23 @@ export const LiveHud: React.FC<Props> = ({
       </div>
 
       <div
-        className="fixed right-3 bottom-3 z-20 origin-bottom-right flex flex-col items-end gap-2"
+        className="fixed right-3 bottom-3 z-20 origin-bottom-right flex items-end gap-2"
         style={{ transform: `scale(${scale})` }}
       >
-        {section && !drawerOpen && (
-          <SimInfoPanel
-            key={section}
-            section={section}
-            sim={active}
-            state={state}
-            dayTime={dayTime}
-            onClose={() => toggle(section)}
-            onOpenSkillsDrawer={() => onOpenDrawer('skills')}
-            onOpenSocialDrawer={() => onOpenDrawer('social')}
-            onGoToWork={onGoToWork}
-            onSelectSim={onSelectSim}
-          />
-        )}
-        <SimControlBar
-          openSection={section}
-          lowNeeds={lowNeeds}
-          buildDisabled={!!state.visitingFriendId}
-          onToggleSection={toggle}
-          onBuild={onEnterBuild}
+        <SimControlBar openSection={section} lowNeeds={lowNeeds} onSelectSection={select} />
+        <SimInfoPanel
+          section={section}
+          sim={active}
+          state={state}
+          dayTime={dayTime}
+          width={panelWidth}
+          height={prefs.panelHeight}
+          hudScale={scale}
+          onResize={(h) => setUiPrefs({ panelHeight: h })}
+          onOpenSkillsDrawer={() => onOpenDrawer('skills')}
+          onOpenSocialDrawer={() => onOpenDrawer('social')}
+          onGoToWork={onGoToWork}
+          onSelectSim={onSelectSim}
         />
       </div>
     </>

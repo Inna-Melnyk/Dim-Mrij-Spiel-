@@ -64,6 +64,7 @@ const STRINGS = {
     portraitScale: 'Розмір портретів',
     language: 'Мова інтерфейсу',
     visitor: 'Гість',
+    panelHeight: 'Висота панелі: потягніть або торкніться',
   },
   en: {
     needs: 'Needs',
@@ -125,6 +126,7 @@ const STRINGS = {
     portraitScale: 'Portrait size',
     language: 'Interface language',
     visitor: 'Guest',
+    panelHeight: 'Panel height: drag or tap',
   },
 } as const;
 

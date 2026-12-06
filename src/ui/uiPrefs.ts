@@ -8,10 +8,15 @@ export interface UiPrefs {
   hudScale: number; // 0.85 .. 1.3
   portraitScale: number; // 0.8 .. 1.4
   lang: UiLang;
-  openSection: HudSection | null;
+  openSection: HudSection;
+  /** Height of the info panel in px (before HUD scale). The player can drag it taller. */
+  panelHeight: number;
 }
 
 const KEY = 'dim-mrij-ui-prefs-v1';
+export const PANEL_MIN_H = 112;
+export const PANEL_MAX_H = 380;
+const SECTIONS: HudSection[] = ['needs', 'skills', 'career', 'relationships', 'personality', 'inventory'];
 
 function defaultScale(): number {
   if (typeof window === 'undefined') return 1;
@@ -19,7 +24,7 @@ function defaultScale(): number {
   return w < 600 ? 0.9 : 1; // phones and small tablets start a little smaller
 }
 
-const DEFAULTS: UiPrefs = { hudScale: 1, portraitScale: 1, lang: 'uk', openSection: 'needs' };
+const DEFAULTS: UiPrefs = { hudScale: 1, portraitScale: 1, lang: 'uk', openSection: 'needs', panelHeight: PANEL_MIN_H };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -32,7 +37,8 @@ function load(): UiPrefs {
         hudScale: clamp(Number(p.hudScale) || 1, 0.85, 1.3),
         portraitScale: clamp(Number(p.portraitScale) || 1, 0.8, 1.4),
         lang: p.lang === 'en' ? 'en' : 'uk',
-        openSection: p.openSection === undefined ? DEFAULTS.openSection : p.openSection,
+        openSection: SECTIONS.includes(p.openSection as HudSection) ? (p.openSection as HudSection) : 'needs',
+        panelHeight: clamp(Number(p.panelHeight) || PANEL_MIN_H, PANEL_MIN_H, PANEL_MAX_H),
       };
     }
   } catch {
@@ -48,6 +54,7 @@ export function setUiPrefs(patch: Partial<UiPrefs>): void {
   current = { ...current, ...patch };
   current.hudScale = clamp(current.hudScale, 0.85, 1.3);
   current.portraitScale = clamp(current.portraitScale, 0.8, 1.4);
+  current.panelHeight = clamp(Math.round(current.panelHeight), PANEL_MIN_H, PANEL_MAX_H);
   try {
     window.localStorage.setItem(KEY, JSON.stringify(current));
   } catch {

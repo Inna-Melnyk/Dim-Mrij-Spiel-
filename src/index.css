@@ -90,8 +90,22 @@
   animation: hud-pop 0.18s cubic-bezier(0.2, 0.8, 0.3, 1);
   transform-origin: bottom right;
 }
+@keyframes hud-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.hud-fade {
+  animation: hud-fade 0.16s ease-out;
+}
 @media (prefers-reduced-motion: reduce) {
   .hud-press,
+  .hud-fade,
   .hud-pop {
     transition: none;
     animation: none;
