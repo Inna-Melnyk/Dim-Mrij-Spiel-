@@ -46,6 +46,7 @@ import {
 } from './components/NotificationCenter';
 import { ScenariosDrawer } from './components/ScenariosDrawer';
 import { CloudSyncStatus, SettingsDrawer } from './components/SettingsDrawer';
+import { LiveHud } from './ui/hud/LiveHud';
 import { buildCloudFingerprint, loadCloudSave, saveCloudGame } from './engine/cloudSave';
 import { isUntouchedFreshState } from './engine/persistence';
 import { auth, googleProvider, isQuotaExceededError } from './firebase';
@@ -2037,6 +2038,41 @@ export default function App() {
     pushToast(`${sim.name.split(' ')[0]}: ${label}`, `${career.name} · +§${tier.salary}`, 'info');
   };
 
+  const handleSetMode = (nextMode: GameMode) => {
+    soundEngine.playTap();
+    setMode(nextMode);
+    setContextMenu(null);
+    if (nextMode === 'live') {
+      setSelectedFurnitureId(null);
+    } else {
+      setBuildTool({ kind: 'select', rotation: 0 });
+    }
+  };
+
+  const handleCycleWallMode = () => {
+    soundEngine.playTap();
+    const idx = (WALL_MODES.indexOf(wallMode) + 1) % WALL_MODES.length;
+    setWallMode(WALL_MODES[idx]);
+  };
+
+  const handleCycleCamera = () => {
+    soundEngine.playTap();
+    const idx = (CAMERA_PRESETS.indexOf(cameraPreset) + 1) % CAMERA_PRESETS.length;
+    setCameraPreset(CAMERA_PRESETS[idx]);
+    setCameraTrigger((n) => n + 1);
+  };
+
+  const handleSelectSim = (id: string) => {
+    soundEngine.playTap();
+    setState((p) => ({ ...p, selectedSimId: id }));
+  };
+
+  const handleOpenDrawer = (drawer: ActiveDrawer) => {
+    soundEngine.playTap();
+    setContextMenu(null);
+    setActiveDrawer(drawer);
+  };
+
   const handleSellSelected = () => {
     if (!selectedFurniture) return;
     pushBuildSnapshot();
@@ -3264,42 +3300,30 @@ export default function App() {
       {/* Offline Status Banner */}
       <OfflineBanner />
 
-      {/* Unified Collapsible Bottom Dock */}
+      {/* Live mode: Sims-style HUD. Build mode: separate build panel (BottomDock). */}
+      {mode === 'live' ? (
+        <LiveHud
+          state={state}
+          onSelectSim={handleSelectSim}
+          onOpenDrawer={handleOpenDrawer}
+          onEnterBuild={() => handleSetMode('build')}
+          onGoToWork={handleGoToWork}
+          onCycleWallMode={handleCycleWallMode}
+          onCycleCamera={handleCycleCamera}
+          onTap={() => soundEngine.playTap()}
+          drawerOpen={!!activeDrawer}
+        />
+      ) : (
       <BottomDock
         state={state}
         mode={mode}
-        onSetMode={(nextMode) => {
-          soundEngine.playTap();
-          setMode(nextMode);
-          setContextMenu(null);
-          if (nextMode === 'live') {
-            setSelectedFurnitureId(null);
-          } else {
-            setBuildTool({ kind: 'select', rotation: 0 });
-          }
-        }}
+        onSetMode={handleSetMode}
         wallMode={wallMode}
-        onCycleWallMode={() => {
-          soundEngine.playTap();
-          const idx = (WALL_MODES.indexOf(wallMode) + 1) % WALL_MODES.length;
-          setWallMode(WALL_MODES[idx]);
-        }}
+        onCycleWallMode={handleCycleWallMode}
         cameraPreset={cameraPreset}
-        onCycleCamera={() => {
-          soundEngine.playTap();
-          const idx = (CAMERA_PRESETS.indexOf(cameraPreset) + 1) % CAMERA_PRESETS.length;
-          setCameraPreset(CAMERA_PRESETS[idx]);
-          setCameraTrigger((n) => n + 1);
-        }}
-        onSelectSim={(id) => {
-          soundEngine.playTap();
-          setState((p) => ({ ...p, selectedSimId: id }));
-        }}
-        onOpenDrawer={(drawer) => {
-          soundEngine.playTap();
-          setContextMenu(null);
-          setActiveDrawer(drawer);
-        }}
+        onCycleCamera={handleCycleCamera}
+        onSelectSim={handleSelectSim}
+        onOpenDrawer={handleOpenDrawer}
         buildTool={buildTool}
         onSetBuildTool={(tool) => {
           soundEngine.playTap();
@@ -3330,6 +3354,7 @@ export default function App() {
         onUndo={handleBuildUndo}
         onRedo={handleBuildRedo}
       />
+      )}
 
       {/* Feature Drawers */}
       {activeDrawer === 'cas' && (

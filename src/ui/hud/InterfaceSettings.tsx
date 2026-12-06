@@ -1,0 +1,95 @@
+import React from 'react';
+import { Languages, RotateCcw, ScanFace, SlidersHorizontal } from 'lucide-react';
+import { setUiPrefs, UiLang, useUiPrefs } from '../uiPrefs';
+import { useT } from '../i18n';
+
+const Slider: React.FC<{
+  icon: React.ReactNode;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (v: number) => void;
+}> = ({ icon, label, value, min, max, onChange }) => (
+  <label className="block">
+    <span className="flex items-center justify-between text-xs text-slate-300 mb-1.5">
+      <span className="flex items-center gap-1.5">
+        {icon}
+        {label}
+      </span>
+      <span className="font-mono-num text-slate-400">{Math.round(value * 100)}%</span>
+    </span>
+    <input
+      type="range"
+      min={min}
+      max={max}
+      step={0.05}
+      value={value}
+      onChange={(e) => onChange(Number(e.target.value))}
+      className="w-full h-8 accent-emerald-500 cursor-pointer"
+    />
+  </label>
+);
+
+/** Interface size and language, stored on this device. */
+export const InterfaceSettings: React.FC = () => {
+  const prefs = useUiPrefs();
+  const { t } = useT();
+  const langs: Array<{ id: UiLang; label: string }> = [
+    { id: 'uk', label: 'Українська' },
+    { id: 'en', label: 'English' },
+  ];
+  return (
+    <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-xs font-bold text-slate-200">{t('uiSettings')}</h3>
+        <button
+          type="button"
+          onClick={() => setUiPrefs({ hudScale: 1, portraitScale: 1 })}
+          className="hud-press w-9 h-9 rounded-xl bg-white/6 hover:bg-white/12 flex items-center justify-center text-slate-300 cursor-pointer"
+          aria-label="Reset"
+          title="100%"
+        >
+          <RotateCcw className="w-4 h-4" />
+        </button>
+      </div>
+      <Slider
+        icon={<SlidersHorizontal className="w-3.5 h-3.5 text-emerald-300" />}
+        label={t('uiScale')}
+        value={prefs.hudScale}
+        min={0.85}
+        max={1.3}
+        onChange={(v) => setUiPrefs({ hudScale: v })}
+      />
+      <Slider
+        icon={<ScanFace className="w-3.5 h-3.5 text-sky-300" />}
+        label={t('portraitScale')}
+        value={prefs.portraitScale}
+        min={0.8}
+        max={1.4}
+        onChange={(v) => setUiPrefs({ portraitScale: v })}
+      />
+      <div>
+        <div className="flex items-center gap-1.5 text-xs text-slate-300 mb-1.5">
+          <Languages className="w-3.5 h-3.5 text-violet-300" />
+          {t('language')}
+        </div>
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/5">
+          {langs.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              onClick={() => setUiPrefs({ lang: l.id })}
+              aria-pressed={prefs.lang === l.id}
+              className={`hud-press min-h-[40px] rounded-lg text-xs font-bold cursor-pointer ${
+                prefs.lang === l.id ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {l.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};

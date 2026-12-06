@@ -21,6 +21,7 @@ import { FIRESTORE_UPGRADE_URL } from '../firebase';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { GameState } from '../types/game';
 import { PWAInstallButton } from './PWAControls';
+import { InterfaceSettings } from '../ui/hud/InterfaceSettings';
 
 export type CloudSyncStatus = 'signed_out' | 'syncing' | 'synced' | 'error' | 'quota';
 
@@ -303,6 +304,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             <PWAInstallButton />
           </div>
         </div>
+
+        <InterfaceSettings />
 
         {/* Controls hint */}
         <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
