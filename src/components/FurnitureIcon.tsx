@@ -59,6 +59,13 @@ export const FURNITURE_TYPE_TAG: Record<string, string> = {
   golden_trophy: 'Кубок',
   outdoor_pool: 'Басейн',
   patio_table: 'Садовий стіл',
+  fence_wood: 'Паркан',
+  fence_corner: 'Кут паркану',
+  fence_gate: 'Хвіртка',
+  mailbox: 'Поштова скринька',
+  trash_container: 'Контейнер',
+  garden_tree: 'Дерево',
+  garden_lamp: 'Ліхтар',
 };
 
 export const FurnitureIcon: React.FC<FurnitureIconProps> = ({
@@ -540,6 +547,65 @@ export const FurnitureIcon: React.FC<FurnitureIconProps> = ({
             <line x1="24" y1="19" x2="24" y2="39" stroke={wood} strokeWidth="2.5" />
             <rect x="12" y="27" width="24" height="3.5" rx="1" fill={wood} />
             <rect x="17" y="38" width="14" height="2.5" rx="1" fill={dark} />
+          </>
+        );
+      case 'fence_wood':
+      case 'fence_corner':
+        return (
+          <>
+            {[8, 17, 26, 35].map((x) => (
+              <path key={x} d={`M${x} 40 L${x} 14 L${x + 3} 10 L${x + 6} 14 L${x + 6} 40 Z`} fill={c} />
+            ))}
+            <rect x="5" y="19" width="38" height="3.5" rx="1" fill={c} filter="brightness(0.8)" />
+            <rect x="5" y="31" width="38" height="3.5" rx="1" fill={c} filter="brightness(0.8)" />
+          </>
+        );
+      case 'fence_gate':
+        return (
+          <>
+            <rect x="6" y="10" width="5" height="30" rx="1" fill={c} />
+            <rect x="37" y="10" width="5" height="30" rx="1" fill={c} />
+            <path d="M11 16 L24 20 L24 38 L11 36 Z" fill={c} filter="brightness(1.15)" />
+            <rect x="4" y="8" width="40" height="3" rx="1" fill={c} filter="brightness(0.8)" />
+          </>
+        );
+      case 'mailbox':
+        return (
+          <>
+            <rect x="22" y="24" width="4" height="17" fill={wood} />
+            <path d="M12 26 L12 16 C12 9 36 9 36 16 L36 26 Z" fill={c} />
+            <rect x="15" y="15" width="10" height="9" rx="1" fill="#fff" fillOpacity="0.35" />
+            <rect x="34" y="8" width="2.5" height="12" fill="#dc2626" />
+            <rect x="36" y="8" width="5" height="4" fill="#dc2626" />
+          </>
+        );
+      case 'trash_container':
+        return (
+          <>
+            <rect x="7" y="16" width="34" height="20" rx="3" fill={c} />
+            <rect x="5" y="12" width="38" height="5" rx="1.5" fill={c} filter="brightness(0.8)" />
+            <rect x="17" y="21" width="14" height="2.5" rx="1" fill="#fff" fillOpacity="0.4" />
+            <circle cx="12" cy="38" r="3" fill={dark} />
+            <circle cx="36" cy="38" r="3" fill={dark} />
+          </>
+        );
+      case 'garden_tree':
+        return (
+          <>
+            <rect x="15" y="35" width="18" height="6" rx="1" fill={wood} />
+            <rect x="22" y="22" width="4" height="14" fill="#6b4a2f" />
+            <circle cx="24" cy="16" r="10" fill={c} />
+            <circle cx="16" cy="21" r="6" fill={c} filter="brightness(0.9)" />
+            <circle cx="32" cy="21" r="6" fill={c} filter="brightness(1.1)" />
+          </>
+        );
+      case 'garden_lamp':
+        return (
+          <>
+            <rect x="22.5" y="16" width="3" height="24" fill={c} />
+            <rect x="19" y="39" width="10" height="3" rx="1" fill={c} />
+            <path d="M18 9 L30 9 L28 17 L20 17 Z" fill="#fde68a" />
+            <path d="M17 9 L24 4 L31 9 Z" fill={c} />
           </>
         );
       default:

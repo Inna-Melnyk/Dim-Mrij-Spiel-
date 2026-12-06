@@ -315,7 +315,8 @@ export interface SimAction {
     | 'cook_stove'
     | 'serve_meal'
     | 'eat_meal'
-    | 'work_shift';
+    | 'work_shift'
+    | 'change_look';
   paintingStyle?: PaintingStyleId;
   cropType?: CropTypeId;
   projectType?: ProgrammingProjectTypeId;
@@ -396,6 +397,9 @@ export interface FurnitureCatalogItem {
   isStove?: boolean;
   isDiningSurface?: boolean;
   isWalkable?: boolean;
+  /** Fences, gates, mailbox, bins, yard trees: part of the lot, not counted as interior furniture. */
+  isYardStructure?: boolean;
+  isMailbox?: boolean;
 }
 
 export interface PlacedFurniture {
@@ -412,6 +416,8 @@ export interface PlacedFurniture {
   servedMeal?: ServedMealState;
   isOpen?: boolean;
   activeCookingColor?: string;
+  /** Mailbox: last in-game day the mail was collected. */
+  lastMailDay?: number;
 }
 
 export type FloorPattern =
@@ -473,6 +479,8 @@ export interface HouseLayout {
   windowColor?: string; // default color for windows
   walls: WallSegment[];
   furniture: PlacedFurniture[];
+  /** Version of the yard layout (fence, mailbox, bin) seeded into this lot. */
+  lotVersion?: number;
 }
 
 export interface ContentPack {

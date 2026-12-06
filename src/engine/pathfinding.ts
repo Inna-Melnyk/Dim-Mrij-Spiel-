@@ -1,5 +1,6 @@
 import { CATALOG_MAP } from '../data/catalog';
 import { HouseLayout, PlacedFurniture } from '../types/game';
+import { LOT } from './lot';
 
 export interface GridPoint {
   x: number;
@@ -7,8 +8,11 @@ export interface GridPoint {
 }
 
 export interface NavGrid {
-  size: number;
-  blocked: boolean[]; // [z * size + x]
+  minX: number;
+  minZ: number;
+  w: number; // cells along X
+  d: number; // cells along Z
+  blocked: boolean[]; // [(z - minZ) * w + (x - minX)]
   hWalls: Set<string>; // solid horizontal wall at "x,z" (blocks (x,z-1) <-> (x,z))
   vWalls: Set<string>; // solid vertical wall at "x,z" (blocks (x-1,z) <-> (x,z))
 }
@@ -23,20 +27,23 @@ function getFootprint(placed: PlacedFurniture): { w: number; d: number } {
 }
 
 export function buildNavGrid(house: HouseLayout, ignoreFurnitureId?: string): NavGrid {
-  const size = house.gridSize || 12;
-  const blocked = new Array<boolean>(size * size).fill(false);
+  const minX = LOT.minX;
+  const minZ = LOT.minZ;
+  const w = LOT.maxX - LOT.minX;
+  const d = LOT.maxZ - LOT.minZ;
+  const blocked = new Array<boolean>(w * d).fill(false);
 
   for (const pf of house.furniture) {
     if (pf.instanceId === ignoreFurnitureId) continue;
     const item = CATALOG_MAP[pf.catalogId];
     if (item?.isWalkable) continue;
-    const { w, d } = getFootprint(pf);
-    for (let dx = 0; dx < w; dx++) {
-      for (let dz = 0; dz < d; dz++) {
+    const fp = getFootprint(pf);
+    for (let dx = 0; dx < fp.w; dx++) {
+      for (let dz = 0; dz < fp.d; dz++) {
         const cx = pf.gridX + dx;
         const cz = pf.gridZ + dz;
-        if (cx >= 0 && cx < size && cz >= 0 && cz < size) {
-          blocked[cz * size + cx] = true;
+        if (cx >= minX && cx < minX + w && cz >= minZ && cz < minZ + d) {
+          blocked[(cz - minZ) * w + (cx - minX)] = true;
         }
       }
     }
@@ -44,21 +51,37 @@ export function buildNavGrid(house: HouseLayout, ignoreFurnitureId?: string): Na
 
   const hWalls = new Set<string>();
   const vWalls = new Set<string>();
-  for (const w of house.walls) {
-    if (w.opening === 'door') continue; // Doors are passable!
-    if (w.orientation === 'h') {
-      hWalls.add(`${w.x},${w.z}`);
+  for (const seg of house.walls) {
+    if (seg.opening === 'door') continue; // Doors are passable!
+    if (seg.orientation === 'h') {
+      hWalls.add(`${seg.x},${seg.z}`);
     } else {
-      vWalls.add(`${w.x},${w.z}`);
+      vWalls.add(`${seg.x},${seg.z}`);
     }
   }
 
-  return { size, blocked, hWalls, vWalls };
+  return { minX, minZ, w, d, blocked, hWalls, vWalls };
+}
+
+function inNav(nav: NavGrid, cx: number, cz: number): boolean {
+  return cx >= nav.minX && cz >= nav.minZ && cx < nav.minX + nav.w && cz < nav.minZ + nav.d;
+}
+
+function navIdx(nav: NavGrid, cx: number, cz: number): number {
+  return (cz - nav.minZ) * nav.w + (cx - nav.minX);
+}
+
+function navCellX(nav: NavGrid, idx: number): number {
+  return (idx % nav.w) + nav.minX;
+}
+
+function navCellZ(nav: NavGrid, idx: number): number {
+  return Math.floor(idx / nav.w) + nav.minZ;
 }
 
 export function isCellWalkable(nav: NavGrid, cx: number, cz: number): boolean {
-  if (cx < 0 || cz < 0 || cx >= nav.size || cz >= nav.size) return false;
-  return !nav.blocked[cz * nav.size + cx];
+  if (!inNav(nav, cx, cz)) return false;
+  return !nav.blocked[navIdx(nav, cx, cz)];
 }
 
 export function canCrossOrthogonal(
@@ -110,8 +133,8 @@ export function findNearestWalkableCell(
   startX: number,
   startZ: number
 ): { x: number; z: number } {
-  const sx = Math.max(0, Math.min(nav.size - 1, Math.floor(startX)));
-  const sz = Math.max(0, Math.min(nav.size - 1, Math.floor(startZ)));
+  const sx = Math.max(nav.minX, Math.min(nav.minX + nav.w - 1, Math.floor(startX)));
+  const sz = Math.max(nav.minZ, Math.min(nav.minZ + nav.d - 1, Math.floor(startZ)));
   if (isCellWalkable(nav, sx, sz)) return { x: sx, z: sz };
 
   let best: { x: number; z: number } | null = null;
@@ -163,17 +186,17 @@ export function findPathWorld(
 
   if (startCell.x === goalCell.x && startCell.z === goalCell.z) {
     const targetX = isCellWalkable(nav, Math.floor(toX), Math.floor(toZ))
-      ? Math.max(0.35, Math.min(nav.size - 0.35, toX))
+      ? Math.max(nav.minX + 0.35, Math.min(nav.minX + nav.w - 0.35, toX))
       : goalCell.x + 0.5;
     const targetZ = isCellWalkable(nav, Math.floor(toX), Math.floor(toZ))
-      ? Math.max(0.35, Math.min(nav.size - 0.35, toZ))
+      ? Math.max(nav.minZ + 0.35, Math.min(nav.minZ + nav.d - 0.35, toZ))
       : goalCell.z + 0.5;
     return [{ x: targetX, z: targetZ }];
   }
 
-  const total = nav.size * nav.size;
-  const startIdx = startCell.z * nav.size + startCell.x;
-  const goalIdx = goalCell.z * nav.size + goalCell.x;
+  const total = nav.w * nav.d;
+  const startIdx = navIdx(nav, startCell.x, startCell.z);
+  const goalIdx = navIdx(nav, goalCell.x, goalCell.z);
 
   const gScore = new Float32Array(total).fill(Infinity);
   const fScore = new Float32Array(total).fill(Infinity);
@@ -191,7 +214,7 @@ export function findPathWorld(
   let closestH = fScore[startIdx];
 
   while (openList.length > 0) {
-    // Pick lowest fScore node in openList (grid is only 144 nodes max -> super fast)
+    // Pick lowest fScore node in openList (the lot grid is only a few hundred nodes -> fast)
     let bestPos = 0;
     let cur = openList[0];
     let bestF = fScore[cur];
@@ -213,8 +236,8 @@ export function findPathWorld(
     inOpen[cur] = 0;
     closed[cur] = 1;
 
-    const cx = cur % nav.size;
-    const cz = Math.floor(cur / nav.size);
+    const cx = navCellX(nav, cur);
+    const cz = navCellZ(nav, cur);
     const curH = Math.hypot(goalCell.x - cx, goalCell.z - cz);
     if (curH < closestH) {
       closestH = curH;
@@ -224,8 +247,8 @@ export function findPathWorld(
     for (const [dx, dz, cost] of DIRS) {
       const nx = cx + dx;
       const nz = cz + dz;
-      if (nx < 0 || nz < 0 || nx >= nav.size || nz >= nav.size) continue;
-      const nIdx = nz * nav.size + nx;
+      if (!inNav(nav, nx, nz)) continue;
+      const nIdx = navIdx(nav, nx, nz);
       if (closed[nIdx]) continue;
       if (!canStep(nav, cx, cz, nx, nz)) continue;
 
@@ -246,7 +269,7 @@ export function findPathWorld(
   const cells: Array<{ x: number; z: number }> = [];
   let trace = endIdx;
   while (trace !== -1 && trace !== startIdx) {
-    cells.push({ x: trace % nav.size, z: Math.floor(trace / nav.size) });
+    cells.push({ x: navCellX(nav, trace), z: navCellZ(nav, trace) });
     trace = cameFrom[trace];
   }
   cells.reverse();
@@ -448,9 +471,10 @@ export function getRoomCells(
   startX: number,
   startZ: number
 ): Set<string> {
-  const size = house.gridSize || 12;
+  const inLot = (x: number, z: number) =>
+    x >= LOT.minX && z >= LOT.minZ && x < LOT.maxX && z < LOT.maxZ;
   const result = new Set<string>();
-  if (startX < 0 || startZ < 0 || startX >= size || startZ >= size) return result;
+  if (!inLot(startX, startZ)) return result;
 
   const hBounds = new Set<string>();
   const vBounds = new Set<string>();
@@ -476,7 +500,7 @@ export function getRoomCells(
 
   while (queue.length > 0) {
     const [cx, cz] = queue.shift()!;
-    if (cx === 0 || cz === 0 || cx === size - 1 || cz === size - 1) {
+    if (cx === LOT.minX || cz === LOT.minZ || cx === LOT.maxX - 1 || cz === LOT.maxZ - 1) {
       touchesOuterBorder = true;
     }
     const dirs: Array<[number, number]> = [
@@ -488,7 +512,7 @@ export function getRoomCells(
     for (const [dx, dz] of dirs) {
       const nx = cx + dx;
       const nz = cz + dz;
-      if (nx < 0 || nz < 0 || nx >= size || nz >= size) continue;
+      if (!inLot(nx, nz)) continue;
       const nKey = `${nx},${nz}`;
       if (visited.has(nKey)) continue;
       if (!canCrossRoomEdge(cx, cz, nx, nz)) continue;
@@ -519,7 +543,7 @@ export function getRoomCells(
     for (const [dx, dz] of dirs) {
       const nx = cx + dx;
       const nz = cz + dz;
-      if (nx < 0 || nz < 0 || nx >= size || nz >= size) continue;
+      if (!inLot(nx, nz)) continue;
       const nKey = `${nx},${nz}`;
       if (zone.has(nKey) || !visited.has(nKey)) continue;
       if (Boolean(house.floorTiles[nKey]) !== startHasFloor) continue;

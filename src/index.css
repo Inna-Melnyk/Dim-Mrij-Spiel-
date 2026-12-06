@@ -40,3 +40,74 @@
   background: rgba(148, 163, 184, 0.3);
   border-radius: 9999px;
 }
+
+/* Compact toast entrance */
+@keyframes toast-pop {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.toast-pop {
+  animation: toast-pop 0.18s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-pop {
+    animation: none;
+  }
+}
+
+/* Live HUD: translucent rounded panels with a soft shadow */
+.hud-panel {
+  background: linear-gradient(180deg, rgba(22, 36, 35, 0.9), rgba(12, 22, 21, 0.92));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+}
+.hud-press {
+  transition: transform 0.12s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.hud-press:active:not(:disabled) {
+  transform: scale(0.92);
+}
+@keyframes hud-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.hud-pop {
+  animation: hud-pop 0.18s cubic-bezier(0.2, 0.8, 0.3, 1);
+  transform-origin: bottom right;
+}
+@keyframes hud-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.hud-fade {
+  animation: hud-fade 0.16s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-press,
+  .hud-fade,
+  .hud-pop {
+    transition: none;
+    animation: none;
+  }
+}

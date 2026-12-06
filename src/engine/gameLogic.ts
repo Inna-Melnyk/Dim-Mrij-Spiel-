@@ -9,7 +9,14 @@ import {
   PROGRAMMING_PROJECTS,
   TRAIT_META,
 } from '../data/catalog';
-import { ACHIEVEMENTS, BUILTIN_SCENARIOS, createInitialGameState } from '../data/content';
+import {
+  ACHIEVEMENTS,
+  BUILTIN_SCENARIOS,
+  LOT_LAYOUT_VERSION,
+  buildLotYard,
+  createInitialGameState,
+} from '../data/content';
+import { LOT, MAIL_ARRIVAL_HOUR, clampLotX, clampLotZ, hasMailWaiting, isCellInLot } from './lot';
 import {
   AchievementDef,
   CareerDef,
@@ -389,6 +396,28 @@ function hydrateSim(sim: SimCharacter, fallback: SimCharacter): SimCharacter {
   };
 }
 
+/**
+ * Saves from before the whole-lot update had a fixed decorative fence. Give them the
+ * default yard (fence, gate, mailbox, trash container, trees, lamps) without
+ * overwriting anything the player already placed.
+ */
+export function migrateLotYard(house: HouseLayout): HouseLayout {
+  if ((house.lotVersion ?? 0) >= LOT_LAYOUT_VERSION) return house;
+  const occupied = new Set<string>();
+  for (const pf of house.furniture) {
+    for (const c of getFurnitureFootprint(pf.catalogId, pf.gridX, pf.gridZ, pf.rotation).cells) {
+      occupied.add(`${c.x},${c.z}`);
+    }
+  }
+  const existingIds = new Set(house.furniture.map((f) => f.instanceId));
+  const additions = buildLotYard('lot').filter((pf) => {
+    if (existingIds.has(pf.instanceId)) return false;
+    const cells = getFurnitureFootprint(pf.catalogId, pf.gridX, pf.gridZ, pf.rotation).cells;
+    return cells.every((c) => !occupied.has(`${c.x},${c.z}`));
+  });
+  return { ...house, furniture: [...house.furniture, ...additions], lotVersion: LOT_LAYOUT_VERSION };
+}
+
 export function hydrateGameState(parsed: GameState): GameState {
   const fresh = createInitialGameState();
   if (!parsed || !parsed.house || !Array.isArray(parsed.sims) || parsed.sims.length === 0) {
@@ -442,6 +471,14 @@ export function hydrateGameState(parsed: GameState): GameState {
         })
       : rawWalls;
 
+  const migratedHouse = migrateLotYard({
+    ...fresh.house,
+    ...parsed.house,
+    floorTiles: parsed.house.floorTiles ?? fresh.house.floorTiles,
+    walls: migratedWalls,
+    furniture: rawFurn,
+  });
+
   return {
     ...fresh,
     ...parsed,
@@ -449,16 +486,10 @@ export function hydrateGameState(parsed: GameState): GameState {
     weather: parsed.weather ?? 'sunny',
     selectedSimId: validSelectedSimId,
     visitingFriendId: validVisitingFriendId,
-    friends: friendsList,
     sims: migratedSims,
     relationships: migratedRels,
-    house: {
-      ...fresh.house,
-      ...parsed.house,
-      floorTiles: parsed.house.floorTiles ?? fresh.house.floorTiles,
-      walls: migratedWalls,
-      furniture: rawFurn,
-    },
+    house: migratedHouse,
+    friends: friendsList.map((f) => ({ ...f, house: migrateLotYard(f.house) })),
     stats: {
       ...fresh.stats,
       ...(parsed.stats ?? {}),
@@ -620,7 +651,7 @@ export function canPlaceFurniture(
 ): boolean {
   const { cells, w, d } = getFurnitureFootprint(catalogId, gridX, gridZ, rotation);
   for (const c of cells) {
-    if (c.x < 0 || c.z < 0 || c.x >= house.gridSize || c.z >= house.gridSize) return false;
+    if (!isCellInLot(c.x, c.z)) return false;
   }
 
   // Prevent any furniture footprint from slicing across a wall segment!
@@ -730,8 +761,8 @@ export function getInteractionSpot(
   const { w, d } = getFurnitureFootprint(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation);
   const angle = (placed.rotation * Math.PI) / 2;
   const offsetDist = Math.max(w, d) * 0.5 + 0.42;
-  const tx = Math.max(0.6, Math.min(gridSizeOrHouse - 0.6, center.x + Math.sin(angle) * offsetDist));
-  const tz = Math.max(0.6, Math.min(gridSizeOrHouse - 0.6, center.z + Math.cos(angle) * offsetDist));
+  const tx = clampLotX(center.x + Math.sin(angle) * offsetDist);
+  const tz = clampLotZ(center.z + Math.cos(angle) * offsetDist);
   return { x: tx, z: tz };
 }
 
@@ -760,8 +791,8 @@ function prepareActionStart(
       const pdx = sim.x - partner.x;
       const pdz = sim.z - partner.z;
       const pdist = Math.hypot(pdx, pdz) || 1;
-      tx = Math.max(0.7, Math.min(house.gridSize - 0.7, partner.x + (pdx / pdist) * 0.85));
-      tz = Math.max(0.7, Math.min(house.gridSize - 0.7, partner.z + (pdz / pdist) * 0.85));
+      tx = clampLotX(partner.x + (pdx / pdist) * 0.85, 0.7);
+      tz = clampLotZ(partner.z + (pdz / pdist) * 0.85, 0.7);
     }
   }
 
@@ -1025,12 +1056,17 @@ export function getActiveScenario(state: GameState): GameScenario | null {
   return getAllScenarios(state).find((s) => s.id === state.activeScenarioId) ?? null;
 }
 
+/** Furniture the player bought for the home, without fences, gates, bins and other yard structures. */
+export function countInteriorFurniture(house: HouseLayout): number {
+  return house.furniture.filter((f) => !CATALOG_MAP[f.catalogId]?.isYardStructure).length;
+}
+
 export function getScenarioGoalProgress(state: GameState, goal: ScenarioGoal): number {
   switch (goal.type) {
     case 'money':
       return state.money;
     case 'furnitureCount':
-      return state.house.furniture.length;
+      return countInteriorFurniture(state.house);
     case 'mealsCooked':
       return state.stats.mealsCooked;
     case 'paintingsCreated':
@@ -1050,7 +1086,7 @@ export function getAchievementMetricValue(state: GameState, metric: AchievementD
   const household = state.sims.filter((s) => !s.isVisitor);
   switch (metric) {
     case 'furnitureCount':
-      return state.house.furniture.length;
+      return countInteriorFurniture(state.house);
     case 'furnitureBought':
       return state.stats.furnitureBought;
     case 'mealsCooked':
@@ -1315,8 +1351,8 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
         if (pdist > 1.15) {
           const nx = pdx / (pdist || 1);
           const nz = pdz / (pdist || 1);
-          const nextTx = Math.max(0.7, Math.min(11.3, partner.x + nx * 0.85));
-          const nextTz = Math.max(0.7, Math.min(11.3, partner.z + nz * 0.85));
+          const nextTx = clampLotX(partner.x + nx * 0.85, 0.7);
+          const nextTz = clampLotZ(partner.z + nz * 0.85, 0.7);
           if (Math.hypot(nextTx - targetX, nextTz - targetZ) > 0.6) {
             targetX = nextTx;
             targetZ = nextTz;
@@ -2089,6 +2125,50 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             if (currentAction.statKey) {
               stats[currentAction.statKey] += 1;
             }
+
+            // Mailbox: collect today's mail
+            if (currentAction.id.startsWith('collect_mail_') && currentAction.furnitureId) {
+              const box = isVisiting
+                ? undefined
+                : houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
+              if (!box) {
+                events.push({ title: 'Це чужа скринька', subtitle: 'Пошту можна забирати лише вдома', kind: 'info' });
+              } else if (!hasMailWaiting(box.lastMailDay, day, timeOfDay)) {
+                events.push({
+                  title: 'Пошти ще немає',
+                  subtitle: `Нова пошта щодня о ${MAIL_ARRIVAL_HOUR}:00`,
+                  kind: 'info',
+                });
+              } else {
+                box.lastMailDay = day;
+                const roll = Math.random();
+                if (roll < 0.3) {
+                  const bill = 40 + Math.round(Math.random() * 100);
+                  money = Math.max(0, money - bill);
+                  events.push({ title: `Рахунок: −§${bill}`, subtitle: 'Комунальні послуги оплачено', kind: 'warning' });
+                } else if (roll < 0.55) {
+                  const gift = Math.round((60 + Math.random() * 160) * incomeMult);
+                  money += gift;
+                  stats.moneyEarned += gift;
+                  events.push({ title: `Чек у листі: +§${gift}`, subtitle: 'Приємний сюрприз у пошті', kind: 'success' });
+                  feedbacks.push({
+                    id: `fb_mail_${Date.now()}`,
+                    worldX: x,
+                    worldY: 2.1,
+                    worldZ: z,
+                    text: `+§${gift}`,
+                    color: '#34d399',
+                    createdAt: performance.now(),
+                  });
+                } else if (roll < 0.8) {
+                  needs.social = Math.min(100, needs.social + 12);
+                  moodlets = appendMoodlet(moodlets, 'happy', 'Лист від друга', currentDayTime, 4);
+                  events.push({ title: 'Лист від друга', subtitle: `${sim.name.split(' ')[0]} усміхається`, kind: 'info' });
+                } else {
+                  events.push({ title: 'Рекламні листівки', subtitle: 'Нічого цікавого сьогодні', kind: 'info' });
+                }
+              }
+            }
           }
         }
         // Automatically promote next action in the Sim's Action Queue!
@@ -2148,8 +2228,8 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             const pdx = x - other.x;
             const pdz = z - other.z;
             const pdist = Math.hypot(pdx, pdz) || 1;
-            const tx = Math.max(0.7, Math.min(11.3, other.x + (pdx / pdist) * 0.85));
-            const tz = Math.max(0.7, Math.min(11.3, other.z + (pdz / pdist) * 0.85));
+            const tx = clampLotX(other.x + (pdx / pdist) * 0.85, 0.7);
+            const tz = clampLotZ(other.z + (pdz / pdist) * 0.85, 0.7);
             const chatAct: SimAction = {
               id: `auto_chat_${Date.now()}`,
               label: `Побалакати з ${other.name.split(' ')[0]}`,
@@ -2370,8 +2450,8 @@ export function decodeHouseBlueprint(code: string): HouseLayout | null {
       .map(([cid, gx, gz, rot, col, mf], i) => ({
         instanceId: `imp_${Date.now()}_${i}`,
         catalogId: cid,
-        gridX: Math.max(0, Math.min(11, gx)),
-        gridZ: Math.max(0, Math.min(11, gz)),
+        gridX: Math.max(LOT.minX, Math.min(LOT.maxX - 1, gx)),
+        gridZ: Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, gz)),
         rotation: rot,
         color: col,
         materialFinish: mf && mf !== 'default' ? mf : undefined,
