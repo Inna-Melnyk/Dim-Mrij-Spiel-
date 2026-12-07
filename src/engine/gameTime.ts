@@ -114,6 +114,83 @@ export const TOILET_MINUTES = 10;
 
 const isBed = (catalogId?: string) => !!catalogId && catalogId.startsWith('bed_');
 
+// ---------------------------------------------------------------------------------------------
+// Work and hobbies: realistic length in game minutes
+// ---------------------------------------------------------------------------------------------
+
+/** A work shift: the Sim leaves the lot for 8 game hours. */
+export const WORK_SHIFT_MINUTES = 8 * MINUTES_PER_HOUR;
+
+/**
+ * While away at work: lunch and the office toilet are covered (bladder does not drop, hunger and
+ * fun drop at half speed, colleagues keep social up). Energy and hygiene drop as usual.
+ */
+export const AT_WORK_DECAY: Partial<Record<keyof SimNeeds, number>> = { bladder: 0, social: 0, hunger: 0.5, fun: 0.5 };
+
+/** Bladder empties at half speed while asleep, so a full night does not end in an emergency. */
+export const SLEEP_BLADDER_DECAY = 0.5;
+
+/** Exact lengths for single interactions, by interaction id (prefix before the timestamp). */
+const MINUTES_BY_ID: Record<string, number> = {
+  // screens & reading
+  watch_movie: 120, watch_cooking: 60, play_games: 60, chat_friends: 30, practice_coding: 90,
+  read_novel: 60, read_logic: 60, read_bedside: 30, read_shelf: 45, write_notes: 60,
+  // music & games
+  play_guitar: 45, compose_song: 90, play_piano: 60, play_drums: 45, listen_music: 30,
+  board_game: 60, play_chess: 60, play_blocks: 45, play_toys: 45, ride_horse: 20,
+  // sport & wellbeing
+  run_workout: 45, lift_weights: 40, do_yoga: 45, stretch_rug: 20, swim_laps: 45, dance_stereo: 30,
+  meditate_mat: 30, sunbathe: 60,
+  // bath & care
+  bubble_bath: 45, quick_shower: 15, rain_shower: 15, wash_up: 10, skincare_routine: 20,
+  dry_towel: 5, wash_hands_double: 5, wash_hands_kitchen: 10, load_dishes: 15,
+  get_ready: 20, charm_mirror: 10, mirror_pose: 10, practice_speech: 30,
+  // food & drinks outside the cooking chain
+  cook_dinner: 45, grill_feast: 50, make_smoothie: 10, make_latte: 10, brew_coffee: 10,
+  heat_snack: 10, quick_snack: 10, snack_fruit: 5, patio_brunch: 30, tea_break: 20, drink_tea: 20,
+  family_talk: 30, picnic_chat: 30,
+  // resting
+  relax: 60, lounge_sofa: 60, sit_fjord: 30, sit_classic: 30, sit_loveseat: 30, sit_bench: 30,
+  swing_relax: 30, sit_bar: 15, sit_stool: 10, sit_chair: 10, sit_pouf: 10, warm_up: 30, warm_fireplace: 30,
+  // garden & house chores
+  water_plant: 10, tend_tree: 20, tend_flowers: 20, trim_hedge: 20,
+  take_out_trash: 5, collect_mail: 5, tidy_pantry: 15, fold_clothes: 15, organize_office: 30,
+  // a look around
+  view_art: 15, study_globe: 20, watch_birds: 20, make_wish: 10, admire_arch: 10, admire_trophy: 5,
+  celebrate_tree: 15, admire_lamp: 10, lamp_cozy: 2, smell_flowers: 3, hug_teddy: 5, pick_outfit: 5,
+  // things a Sim does on their own (self menu)
+  self_meditate: 30, self_jog_workout: 45, self_sky_gaze: 30, self_dance: 30, self_sing: 20,
+  self_speech: 30, self_breathe: 10,
+};
+
+/** Fallback by animation when an interaction id is not listed above. */
+const MINUTES_BY_ANIMATION: Partial<Record<SimAction['animation'], number>> = {
+  idle: 10, sit: 30, cook: 15, eat: 15, type: 60, paint: 90, workout: 45, talk: 20, wash: 15,
+  garden: 20, play: 45, hug: 5, flirt: 10, argue: 10, dance: 30, swim: 45, meditate: 30, stargaze: 30,
+};
+
+/** Painting / coding projects: their base length (10-18) times 12 = about 2 to 3.5 game hours. */
+const PROJECT_MINUTES_PER_OLD_STEP = 12;
+/** Planting / tending / harvesting a garden bed. */
+const GARDEN_MINUTES: Record<string, number> = { plant_garden: 20, tend_garden: 15, harvest_garden: 15 };
+
+function idKey(id: string): string {
+  // ids look like "<interaction>_<timestamp>" or "soc_<def>_<timestamp>"
+  return id.replace(/_\d+$/, '');
+}
+
+/** Realistic length of an action in game minutes, or null to keep what it already has. */
+function realisticMinutes(action: SimAction): number | null {
+  if (action.isWalkOnly || action.hobbyKind === 'change_look' || action.chainId) return null;
+  if (action.hobbyKind === 'work_shift') return WORK_SHIFT_MINUTES;
+  if (action.hobbyKind === 'paint_easel' || action.hobbyKind === 'code_project')
+    return Math.round(action.durationSec * PROJECT_MINUTES_PER_OLD_STEP);
+  if (action.hobbyKind && GARDEN_MINUTES[action.hobbyKind]) return GARDEN_MINUTES[action.hobbyKind];
+  const byId = MINUTES_BY_ID[idKey(action.id)];
+  if (byId) return byId;
+  return MINUTES_BY_ANIMATION[action.animation] ?? null;
+}
+
 /**
  * Puts the timing rules above onto an action when it starts. Every action, whether the player
  * queued it or the Sim chose it, goes through here exactly once (elapsed = 0).
@@ -148,7 +225,8 @@ export function applyTimeRules(action: SimAction, house: HouseLayout): SimAction
     };
   }
 
-  return action;
+  const minutes = realisticMinutes(action);
+  return minutes ? { ...action, durationSec: minutes } : action;
 }
 
 /** Spreads the cook-and-eat chain over exactly MEAL_TOTAL_MINUTES and sets the meal's hunger gain. */
@@ -173,3 +251,9 @@ export function needsRestoredBy(action: SimAction | null | undefined): Set<keyof
   }
   return out;
 }
+
+/** Garden beds ripen in about 22 game hours, or about 8.5 when watered (or rained on). */
+export const CROP_PROGRESS_PER_MINUTE = { dry: 100 / (22 * MINUTES_PER_HOUR), watered: 100 / (8.5 * MINUTES_PER_HOUR) };
+
+/** The action is running right now (not still walking to it). */
+export const isActionRunning = (a: SimAction | null | undefined): a is SimAction => !!a && a.elapsedSec > 0;

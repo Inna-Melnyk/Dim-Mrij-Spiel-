@@ -5,6 +5,10 @@ import {
   fitMealChain,
   gameMinutesFor,
   needsRestoredBy,
+  AT_WORK_DECAY,
+  CROP_PROGRESS_PER_MINUTE,
+  isActionRunning,
+  SLEEP_BLADDER_DECAY,
 } from './gameTime';
 import {
   CAREERS,
@@ -1238,7 +1242,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     for (const pf of houseFurniture) {
       if (pf.gardenState && pf.gardenState.progress < 100) {
         if (weather === 'rain') pf.gardenState.watered = true;
-        const rate = pf.gardenState.watered ? 2.6 : 1.0;
+        const rate = pf.gardenState.watered ? CROP_PROGRESS_PER_MINUTE.watered : CROP_PROGRESS_PER_MINUTE.dry;
         const prevProg = pf.gardenState.progress;
         pf.gardenState.progress = Math.min(100, pf.gardenState.progress + dt * rate);
         if (prevProg < 100 && pf.gardenState.progress >= 100) {
@@ -1309,12 +1313,20 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
 
     // Passive need decay: per whole game minute, rates per game hour live in engine/gameTime.ts.
     // A need that the running action is refilling (sleep -> energy, meal -> hunger) does not drop meanwhile.
+    const running = isActionRunning(currentAction) ? currentAction : null;
+    const atWork = running?.hobbyKind === 'work_shift';
+    const asleep = running?.animation === 'sleep';
     Object.assign(
       needs,
       decayNeeds(needs, minutesTicked, {
         global: decayMult,
-        perNeed: { energy: hasActive ? 0.75 : 1, hygiene: hasNeat ? 0.65 : 1 },
-        paused: currentAction && currentAction.elapsedSec > 0 ? needsRestoredBy(currentAction) : undefined,
+        perNeed: {
+          energy: hasActive ? 0.75 : 1,
+          hygiene: hasNeat ? 0.65 : 1,
+          ...(asleep ? { bladder: SLEEP_BLADDER_DECAY } : {}),
+          ...(atWork ? AT_WORK_DECAY : {}),
+        },
+        paused: running ? needsRestoredBy(running) : undefined,
       })
     );
 

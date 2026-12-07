@@ -24,13 +24,13 @@ import {
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
 import { BuildPanel } from './ui/build/BuildPanel';
-import { MAX_CATCHUP_REAL_SEC, MAX_REAL_STEP_SEC } from './engine/gameTime';
+import { MAX_CATCHUP_REAL_SEC, MAX_REAL_STEP_SEC, WORK_SHIFT_MINUTES } from './engine/gameTime';
 import { CasDrawer } from './components/CasDrawer';
 import { CommunityDrawer } from './components/CommunityDrawer';
 import { OfflineBanner, PWAInstallButton } from './components/PWAControls';
 import { ProgressionDrawer } from './components/ProgressionDrawer';
 import { BuildToolState, SceneViewport } from './components/SceneViewport';
-import { clampLotX, clampLotZ } from './engine/lot';
+import { clampLotX, clampLotZ, LOT_GATE_CELL } from './engine/lot';
 import { ActionQueueHud } from './components/ActionQueueHud';
 import {
   LoggedNotification,
@@ -2200,30 +2200,28 @@ export default function App() {
     if (!sim) return;
     const career = getCareerDef(sim.careerId);
     const tier = getCareerLevelDef(sim.careerId, sim.careerLevel);
-    const desk = activeHouse.furniture.find((f) => f.catalogId === 'desk_computer');
-    const spot = desk ? getInteractionSpot(desk, activeHouse, sim.x, sim.z) : { x: 4.5, z: 9.6 };
     soundEngine.playTap();
     const label = `Робота: ${tier.title}`;
+    // The Sim walks out through the front gate and is away for an 8-hour shift (see engine/gameTime.ts)
     enqueueForSim(
       simId,
       [
         {
           id: `work_${Date.now()}`,
           label,
-          furnitureId: desk?.instanceId,
-          targetX: spot.x,
-          targetZ: spot.z,
-          durationSec: 6.5,
+          targetX: LOT_GATE_CELL.x + 0.5,
+          targetZ: LOT_GATE_CELL.z + 0.5,
+          durationSec: WORK_SHIFT_MINUTES,
           elapsedSec: 0,
-          needEffects: { energy: -16, hunger: -10, fun: -6, social: 14 },
-          animation: desk ? 'type' : 'talk',
+          needEffects: {},
+          animation: 'idle',
           hobbyKind: 'work_shift',
         },
       ],
       label
     );
     setActiveDrawer(null);
-    pushToast(`${sim.name.split(' ')[0]}: ${label}`, `${career.name} · +§${tier.salary}`, 'info');
+    pushToast(`${sim.name.split(' ')[0]}: ${label}`, `${career.name} · 8 год · +§${tier.salary}`, 'info');
   };
 
   const handleSetMode = (nextMode: GameMode) => {
