@@ -1,4 +1,5 @@
 import { EXTRA_FURNITURE } from './catalogExtra';
+import { MORE_INTERACTIONS, MORE_SOCIAL_INTERACTIONS } from './interactionsExtra';
 import {
   AgeGroupId,
   BodyBuildId,
@@ -693,11 +694,11 @@ export const MEAL_RECIPES: MealRecipeDef[] = [
   },
 ];
 
-export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
+const BASE_SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
   // Friendly
   {
     id: 'chat_day',
-    label: 'Поговорити про день',
+    label: 'Поговорити',
     tone: 'friendly',
     durationSec: 4.5,
     friendshipDelta: 10,
@@ -708,7 +709,7 @@ export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
   },
   {
     id: 'compliment',
-    label: 'Зробити щирий комплімент',
+    label: 'Комплімент',
     tone: 'friendly',
     durationSec: 4,
     friendshipDelta: 13,
@@ -719,7 +720,7 @@ export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
   },
   {
     id: 'hug_warm',
-    label: 'Тепло обійняти',
+    label: 'Обійняти',
     tone: 'friendly',
     durationSec: 4,
     friendshipDelta: 16,
@@ -731,7 +732,7 @@ export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
   },
   {
     id: 'share_secret',
-    label: 'Поділитися секретом',
+    label: 'Довірити секрет',
     tone: 'friendly',
     durationSec: 5,
     friendshipDelta: 18,
@@ -744,7 +745,7 @@ export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
   // Funny
   {
     id: 'tell_joke',
-    label: 'Розповісти веселий жарт',
+    label: 'Пожартувати',
     tone: 'funny',
     durationSec: 4,
     friendshipDelta: 14,
@@ -755,7 +756,7 @@ export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
   },
   {
     id: 'high_five',
-    label: 'Дати п’ять і пожартувати',
+    label: 'Дати п’ять',
     tone: 'funny',
     durationSec: 3.5,
     friendshipDelta: 11,
@@ -766,7 +767,7 @@ export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
   },
   {
     id: 'dance_together',
-    label: 'Потанцювати разом',
+    label: 'Потанцювати',
     tone: 'funny',
     durationSec: 5,
     friendshipDelta: 15,
@@ -780,7 +781,7 @@ export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
   // Romantic
   {
     id: 'flirt_sweet',
-    label: 'Пофліртувати',
+    label: 'Фліртувати',
     tone: 'romantic',
     durationSec: 4.5,
     friendshipDelta: 6,
@@ -793,7 +794,7 @@ export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
   },
   {
     id: 'hold_hands',
-    label: 'Потриматися за руки',
+    label: 'Взятися за руки',
     tone: 'romantic',
     durationSec: 4.5,
     friendshipDelta: 8,
@@ -823,7 +824,7 @@ export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
   },
   {
     id: 'romantic_kiss',
-    label: 'Ніжно поцілувати',
+    label: 'Поцілувати',
     tone: 'romantic',
     durationSec: 4.5,
     friendshipDelta: 10,
@@ -837,7 +838,7 @@ export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
   },
   {
     id: 'propose_marry',
-    label: 'Освідчитись та одружитись',
+    label: 'Освідчитися',
     tone: 'romantic',
     durationSec: 6,
     friendshipDelta: 25,
@@ -867,7 +868,7 @@ export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
   },
   {
     id: 'break_up',
-    label: 'Розірвати стосунки',
+    label: 'Розійтися',
     tone: 'conflict',
     durationSec: 5,
     friendshipDelta: -28,
@@ -882,8 +883,8 @@ export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
   },
   {
     id: 'apologize_makeup',
-    label: 'Вибачитися і помиритися',
-    tone: 'friendly',
+    label: 'Помиритися',
+    tone: 'conflict',
     durationSec: 4.5,
     friendshipDelta: 24,
     romanceDelta: 8,
@@ -895,6 +896,13 @@ export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
     triggersEmotion: 'happy',
   },
 ];
+
+const SOCIAL_TONE_ORDER: SocialInteractionDef['tone'][] = ['friendly', 'funny', 'romantic', 'conflict'];
+
+/** All Sim-to-Sim interactions, grouped by tone (friendly, funny, romantic, conflict). */
+export const SOCIAL_INTERACTIONS: SocialInteractionDef[] = SOCIAL_TONE_ORDER.flatMap((tone) =>
+  [...BASE_SOCIAL_INTERACTIONS, ...MORE_SOCIAL_INTERACTIONS].filter((ia) => ia.tone === tone)
+);
 
 export const CONTENT_PACKS: ContentPack[] = [
   {
@@ -985,7 +993,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'relax',
-        label: 'Відпочити на дивані',
+        label: 'Відпочити',
         durationSec: 6,
         needEffects: { comfort: 38, energy: 14, fun: 8 },
         animation: 'sit',
@@ -1012,14 +1020,14 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'lounge_sofa',
-        label: 'Розслабитись із пледом',
+        label: 'Розслабитися',
         durationSec: 6,
         needEffects: { comfort: 50, energy: 22, fun: 14 },
         animation: 'sit',
       },
       {
         id: 'nap_lshape',
-        label: 'Солодко подрімати',
+        label: 'Подрімати',
         durationSec: 8,
         needEffects: { energy: 46, comfort: 34 },
         animation: 'sleep',
@@ -1039,14 +1047,14 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'watch_movie',
-        label: 'Дивитись фільм',
+        label: 'Дивитися фільм',
         durationSec: 7,
         needEffects: { fun: 42, comfort: 16 },
         animation: 'sit',
       },
       {
         id: 'watch_cooking',
-        label: 'Кулінарне шоу (+Кулінарія)',
+        label: 'Кулінарне шоу',
         durationSec: 7,
         needEffects: { fun: 24 },
         skillGain: { skill: 'cooking', xp: 30 },
@@ -1067,7 +1075,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'drink_tea',
-        label: 'Випити трав’яного чаю',
+        label: 'Випити чаю',
         durationSec: 4,
         needEffects: { comfort: 20, hunger: 12, energy: 10 },
         animation: 'sit',
@@ -1088,7 +1096,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'stretch_rug',
-        label: 'Зробити розтяжку (+Фітнес)',
+        label: 'Розтяжка',
         durationSec: 5,
         needEffects: { comfort: 18, energy: 10, fun: 12 },
         skillGain: { skill: 'fitness', xp: 24 },
@@ -1109,7 +1117,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'admire_lamp',
-        label: 'Насолодитись атмосферою',
+        label: 'Помилуватися',
         durationSec: 3,
         needEffects: { comfort: 15, fun: 8 },
         animation: 'idle',
@@ -1129,7 +1137,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'make_latte',
-        label: 'Приготувати лате (+Енергія)',
+        label: 'Зробити лате',
         durationSec: 4,
         needEffects: { energy: 36, comfort: 18, hunger: 12 },
         skillGain: { skill: 'cooking', xp: 18 },
@@ -1150,7 +1158,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'view_art',
-        label: 'Надихнутись мистецтвом (+Творчість)',
+        label: 'Роздивитися',
         durationSec: 4,
         needEffects: { fun: 20, comfort: 14 },
         skillGain: { skill: 'creativity', xp: 18 },
@@ -1172,7 +1180,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'warm_up',
-        label: 'Погрітися біля каміна',
+        label: 'Погрітися',
         durationSec: 6,
         needEffects: { comfort: 48, fun: 18, energy: 10 },
         animation: 'sit',
@@ -1193,7 +1201,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'sit_fjord',
-        label: 'Відпочити в кріслі',
+        label: 'Сісти',
         durationSec: 5,
         needEffects: { comfort: 35, energy: 12 },
         animation: 'sit',
@@ -1214,7 +1222,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'celebrate_tree',
-        label: 'Милуватися вогниками',
+        label: 'Милуватися',
         durationSec: 5,
         needEffects: { fun: 34, comfort: 24, social: 10 },
         animation: 'idle',
@@ -1235,14 +1243,14 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'sleep_full',
-        label: 'Поспати (відновити сили)',
+        label: 'Спати',
         durationSec: 9,
         needEffects: { energy: 75, comfort: 45 },
         animation: 'sleep',
       },
       {
         id: 'power_nap',
-        label: 'Короткий відпочинок',
+        label: 'Подрімати',
         durationSec: 5,
         needEffects: { energy: 35, comfort: 22 },
         animation: 'sleep',
@@ -1262,14 +1270,14 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'sleep_single',
-        label: 'Поспати',
+        label: 'Спати',
         durationSec: 8,
         needEffects: { energy: 68, comfort: 38 },
         animation: 'sleep',
       },
       {
         id: 'nap_single',
-        label: 'Перепочити',
+        label: 'Подрімати',
         durationSec: 4.5,
         needEffects: { energy: 30, comfort: 18 },
         animation: 'sleep',
@@ -1289,7 +1297,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'read_bedside',
-        label: 'Почитати перед сном',
+        label: 'Почитати',
         durationSec: 4.5,
         needEffects: { fun: 22, comfort: 20 },
         skillGain: { skill: 'logic', xp: 18 },
@@ -1311,7 +1319,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'get_ready',
-        label: 'Причепуритися (+Харизма)',
+        label: 'Причепуритися',
         durationSec: 5,
         needEffects: { hygiene: 22, comfort: 16, fun: 12 },
         skillGain: { skill: 'charisma', xp: 34 },
@@ -1332,7 +1340,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'practice_speech',
-        label: 'Репетирувати промову (+Харизма)',
+        label: 'Репетирувати промову',
         durationSec: 6,
         needEffects: { social: 15, fun: 10 },
         skillGain: { skill: 'charisma', xp: 36 },
@@ -1355,7 +1363,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'cook_dinner',
-        label: 'Приготувати вечерю (+Кулінарія)',
+        label: 'Зготувати вечерю',
         durationSec: 7,
         needEffects: { hunger: 62, fun: 10 },
         skillGain: { skill: 'cooking', xp: 40 },
@@ -1378,7 +1386,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'quick_snack',
-        label: 'Швидко перекусити',
+        label: 'Перекусити',
         durationSec: 4,
         needEffects: { hunger: 36 },
         animation: 'eat',
@@ -1398,7 +1406,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'brew_coffee',
-        label: 'Зварити ароматну каву',
+        label: 'Зварити каву',
         durationSec: 4,
         needEffects: { energy: 28, hunger: 10, comfort: 10 },
         animation: 'cook',
@@ -1418,7 +1426,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'make_smoothie',
-        label: 'Зробити фруктовий смузі (+Кулінарія)',
+        label: 'Зробити смузі',
         durationSec: 5,
         needEffects: { hunger: 42, energy: 18, fun: 12 },
         skillGain: { skill: 'cooking', xp: 28 },
@@ -1427,7 +1435,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
       },
       {
         id: 'sit_bar',
-        label: 'Перепочити за барною стійкою',
+        label: 'Сісти',
         durationSec: 4,
         needEffects: { comfort: 24, social: 14 },
         animation: 'sit',
@@ -1447,7 +1455,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'wash_hands_kitchen',
-        label: 'Помити руки й навести лад',
+        label: 'Помити руки',
         durationSec: 3.5,
         needEffects: { hygiene: 28, comfort: 10 },
         animation: 'wash',
@@ -1468,7 +1476,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'board_game',
-        label: 'Настільна гра (+Логіка)',
+        label: 'Настільна гра',
         durationSec: 6,
         needEffects: { fun: 32, social: 20 },
         skillGain: { skill: 'logic', xp: 28 },
@@ -1490,7 +1498,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'quick_shower',
-        label: 'Прийняти бадьорий душ',
+        label: 'Душ',
         durationSec: 5,
         needEffects: { hygiene: 70, energy: 12 },
         animation: 'wash',
@@ -1517,7 +1525,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'rain_shower',
-        label: 'Тропічний душ (+Гігієна)',
+        label: 'Прийняти душ',
         durationSec: 4.5,
         needEffects: { hygiene: 80, energy: 16, comfort: 14 },
         animation: 'wash',
@@ -1537,14 +1545,14 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'wash_up',
-        label: 'Почистити зуби та вмитися',
+        label: 'Вмитися',
         durationSec: 3,
         needEffects: { hygiene: 38, energy: 6 },
         animation: 'wash',
       },
       {
         id: 'charm_mirror',
-        label: 'Тренувати посмішку (+Харизма)',
+        label: 'Тренувати усмішку',
         durationSec: 5,
         needEffects: { social: 14, fun: 8 },
         skillGain: { skill: 'charisma', xp: 32 },
@@ -1565,7 +1573,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'use_toilet',
-        label: 'Скористатися туалетом (+Туалет)',
+        label: 'Скористатися',
         durationSec: 3,
         needEffects: { bladder: 92, comfort: 18, hygiene: -4 },
         animation: 'sit',
@@ -1599,7 +1607,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'play_guitar',
-        label: 'Зіграти пісню (+Музика)',
+        label: 'Зіграти',
         durationSec: 6,
         needEffects: { fun: 40, social: 14, comfort: 12 },
         skillGain: { skill: 'music', xp: 42 },
@@ -1607,7 +1615,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
       },
       {
         id: 'compose_song',
-        label: 'Написати мелодію (+§120)',
+        label: 'Написати пісню',
         durationSec: 7.5,
         needEffects: { fun: 28, energy: -8 },
         skillGain: { skill: 'music', xp: 48 },
@@ -1629,7 +1637,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'play_chess',
-        label: 'Зіграти партію в шахи (+Логіка)',
+        label: 'Зіграти в шахи',
         durationSec: 6.5,
         needEffects: { fun: 34, social: 12 },
         skillGain: { skill: 'logic', xp: 44 },
@@ -1651,7 +1659,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'do_yoga',
-        label: 'Зайнятися йогою (+Фітнес)',
+        label: 'Йога',
         durationSec: 6,
         needEffects: { comfort: 30, fun: 22, energy: 8 },
         skillGain: { skill: 'fitness', xp: 42 },
@@ -1660,7 +1668,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
       },
       {
         id: 'meditate_mat',
-        label: 'Медитувати (+Енергія і Комфорт)',
+        label: 'Медитувати',
         durationSec: 5,
         needEffects: { energy: 26, comfort: 38, fun: 12 },
         skillGain: { skill: 'logic', xp: 20 },
@@ -1682,7 +1690,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'practice_coding',
-        label: 'Вивчати програмування (+Програмування)',
+        label: 'Вчити код',
         durationSec: 6,
         needEffects: { fun: 12, energy: -8 },
         skillGain: { skill: 'programming', xp: 40 },
@@ -1690,14 +1698,14 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
       },
       {
         id: 'play_games',
-        label: 'Пограти в відеоігри',
+        label: 'Відеоігри',
         durationSec: 6,
         needEffects: { fun: 48, social: 14, energy: -6 },
         animation: 'type',
       },
       {
         id: 'chat_friends',
-        label: 'Поспілкуватись онлайн (+Харизма)',
+        label: 'Чат із друзями',
         durationSec: 5,
         needEffects: { social: 42, fun: 16 },
         skillGain: { skill: 'charisma', xp: 28 },
@@ -1719,7 +1727,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'read_logic',
-        label: 'Читати наукову книгу (+Логіка)',
+        label: 'Наукова книга',
         durationSec: 6,
         needEffects: { fun: 20, comfort: 12 },
         skillGain: { skill: 'logic', xp: 38 },
@@ -1728,7 +1736,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
       },
       {
         id: 'read_novel',
-        label: 'Читати роман для душі',
+        label: 'Читати роман',
         durationSec: 5,
         needEffects: { fun: 34, comfort: 22 },
         statKey: 'booksRead',
@@ -1749,7 +1757,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'run_workout',
-        label: 'Тренування (+Фітнес)',
+        label: 'Бігати',
         durationSec: 7,
         needEffects: { energy: -16, hygiene: -14, fun: 20 },
         skillGain: { skill: 'fitness', xp: 48 },
@@ -1772,7 +1780,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'play_piano',
-        label: 'Зіграти концерт (+Музика, +§110)',
+        label: 'Зіграти',
         durationSec: 7,
         needEffects: { fun: 44, comfort: 18, social: 14 },
         skillGain: { skill: 'music', xp: 52 },
@@ -1821,7 +1829,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'water_plant',
-        label: 'Полити монстеру (+Садівництво)',
+        label: 'Полити',
         durationSec: 4,
         needEffects: { fun: 14, comfort: 12 },
         skillGain: { skill: 'gardening', xp: 24 },
@@ -1843,7 +1851,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'sit_bench',
-        label: 'Подихати свіжим повітрям',
+        label: 'Сісти',
         durationSec: 5,
         needEffects: { comfort: 32, energy: 14, fun: 16 },
         animation: 'sit',
@@ -1863,7 +1871,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'sunbathe',
-        label: 'Позасмагати (+Комфорт)',
+        label: 'Засмагати',
         durationSec: 6,
         needEffects: { comfort: 44, energy: 24, fun: 22 },
         animation: 'sleep',
@@ -1883,7 +1891,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'admire_arch',
-        label: 'Помилуватися квітами',
+        label: 'Милуватися',
         durationSec: 4,
         needEffects: { fun: 24, comfort: 22 },
         skillGain: { skill: 'gardening', xp: 16 },
@@ -1905,7 +1913,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'grill_feast',
-        label: 'Приготувати барбекю (+Кулінарія)',
+        label: 'Барбекю',
         durationSec: 7,
         needEffects: { hunger: 70, fun: 24, social: 20 },
         skillGain: { skill: 'cooking', xp: 44 },
@@ -1928,7 +1936,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'make_wish',
-        label: 'Загадати бажання біля фонтану',
+        label: 'Загадати бажання',
         durationSec: 5,
         needEffects: { fun: 34, comfort: 30, social: 10 },
         animation: 'idle',
@@ -1949,7 +1957,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'admire_trophy',
-        label: 'Пишатися досягненням',
+        label: 'Пишатися',
         durationSec: 4,
         needEffects: { fun: 35, comfort: 25 },
         animation: 'idle',
@@ -1970,7 +1978,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'warm_fireplace',
-        label: 'Погрітися біля каміна (+Комфорт)',
+        label: 'Погрітися',
         durationSec: 5.5,
         needEffects: { comfort: 48, fun: 18, energy: 10 },
         animation: 'idle',
@@ -1990,7 +1998,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'dance_stereo',
-        label: 'Танцювати під музику (+Розваги, +Фітнес)',
+        label: 'Танцювати',
         durationSec: 6,
         needEffects: { fun: 52, energy: -8, social: 12 },
         skillGain: { skill: 'fitness', xp: 26 },
@@ -1998,7 +2006,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
       },
       {
         id: 'listen_music',
-        label: 'Слухати музику (+Музика)',
+        label: 'Слухати музику',
         durationSec: 5,
         needEffects: { fun: 34, comfort: 26 },
         skillGain: { skill: 'music', xp: 24 },
@@ -2019,7 +2027,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'sleep_kids',
-        label: 'Солодко спати (+Енергія)',
+        label: 'Спати',
         durationSec: 7.5,
         needEffects: { energy: 88, comfort: 48 },
         animation: 'sleep',
@@ -2039,7 +2047,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'play_blocks',
-        label: 'Будувати конструктор (+Творчість)',
+        label: 'Конструктор',
         durationSec: 5.5,
         needEffects: { fun: 48, comfort: 16 },
         skillGain: { skill: 'creativity', xp: 34 },
@@ -2060,7 +2068,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'load_dishes',
-        label: 'Прибрати посуд (+Комфорт)',
+        label: 'Помити посуд',
         durationSec: 4,
         needEffects: { comfort: 22, hygiene: 16 },
         animation: 'wash',
@@ -2080,7 +2088,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'skincare_routine',
-        label: 'Догляд за собою (+Гігієна, +Харизма)',
+        label: 'Догляд за шкірою',
         durationSec: 4.5,
         needEffects: { hygiene: 36, comfort: 24 },
         skillGain: { skill: 'charisma', xp: 24 },
@@ -2101,7 +2109,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'organize_office',
-        label: 'Планувати кар’єру (+Логіка)',
+        label: 'Планувати кар’єру',
         durationSec: 5,
         needEffects: { comfort: 16, fun: 12 },
         skillGain: { skill: 'logic', xp: 32 },
@@ -2122,7 +2130,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'swim_laps',
-        label: 'Поплавати в басейні (+Фітнес, +Розваги)',
+        label: 'Плавати',
         durationSec: 7,
         needEffects: { fun: 56, hygiene: 32, energy: -10, comfort: 28 },
         skillGain: { skill: 'fitness', xp: 44 },
@@ -2145,7 +2153,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'patio_brunch',
-        label: 'Поснідати на терасі (+Голод, +Комфорт)',
+        label: 'Поснідати',
         durationSec: 5.5,
         needEffects: { hunger: 45, comfort: 34, fun: 22 },
         animation: 'eat',
@@ -2250,7 +2258,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     interactions: [
       {
         id: 'tend_tree',
-        label: 'Доглянути дерево (+Садівництво)',
+        label: 'Доглянути',
         durationSec: 4,
         needEffects: { comfort: 10, fun: 8 },
         skillGain: { skill: 'gardening', xp: 14 },
@@ -2274,6 +2282,11 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
   },
   ...EXTRA_FURNITURE,
 ];
+
+for (const item of FURNITURE_CATALOG) {
+  const more = MORE_INTERACTIONS[item.id];
+  if (more) item.interactions = [...item.interactions, ...more];
+}
 
 export const CATALOG_MAP: Record<string, FurnitureCatalogItem> = Object.fromEntries(
   FURNITURE_CATALOG.map((item) => [item.id, item])

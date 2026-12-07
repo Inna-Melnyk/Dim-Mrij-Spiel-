@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Меню взаємодій — варіанти</title>
+<style>
+  :root{--ink:#0f1b1a;--panel:#101b1a;--line:rgba(255,255,255,.14);--teal:#2dd4bf;--muted:#94a3b8}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0b1312;color:#e2e8f0}
+  header{padding:28px 24px 8px;max-width:1180px;margin:auto}
+  h1{margin:0 0 6px;font-size:24px}
+  header p{margin:0;color:var(--muted);max-width:760px;line-height:1.5}
+  .opt{max-width:1180px;margin:26px auto;padding:0 24px}
+  .opt h2{font-size:19px;margin:0 0 4px}
+  .opt h2 b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--teal);color:#062;margin-right:8px;font-size:15px}
+  .opt .why{color:var(--muted);margin:0 0 12px;font-size:14px;line-height:1.5}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:860px){.row{grid-template-columns:1fr}}
+  .scene{position:relative;height:400px;border-radius:18px;overflow:hidden;border:1px solid var(--line);
+    background:
+      radial-gradient(ellipse at 50% 70%,rgba(0,0,0,.0),rgba(0,0,0,.45)),
+      linear-gradient(160deg,#6e9a62 0%,#88b06f 40%,#5f8a55 100%)}
+  .scene::before{content:"";position:absolute;left:18%;top:30%;width:64%;height:56%;border-radius:6px;
+    background:repeating-linear-gradient(90deg,#c99b66 0 26px,#be8e58 26px 28px);transform:skewX(-14deg);box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  .scene .cap{position:absolute;left:12px;top:10px;font-size:12px;background:rgba(0,0,0,.45);padding:3px 9px;border-radius:99px}
+  .dim::after{content:"";position:absolute;inset:0;background:rgba(5,12,12,.38)}
+  .obj{position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);width:86px;height:56px;border-radius:10px;background:#8b6a4f;
+    box-shadow:0 0 0 3px #fff,0 0 22px 6px rgba(45,212,191,.8);z-index:1}
+  .obj.sim{width:26px;height:64px;border-radius:13px 13px 6px 6px;background:#3b4a63}
+  .z{position:absolute;z-index:3}
+
+  /* ---------- A: radial pills ---------- */
+  .pill{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;padding:9px 16px;border-radius:99px;
+    background:#f8fafc;color:#123;font-weight:650;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.35);border:2px solid #d7f5ef;z-index:3}
+  .pill.more{background:#123a36;color:#c9fff6;border-color:#2dd4bf}
+  .pill .t{font-weight:500;color:#5b6b7c;font-size:12px;margin-left:6px}
+  .pill.cat{display:flex;align-items:center;gap:8px}
+  .pill.cat i{font-style:normal;font-size:18px}
+
+  /* ---------- B: centered card grid ---------- */
+  .card{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92%,470px);z-index:3}
+  .bar{display:flex;align-items:center;gap:10px;background:#0e6f8a;border:3px solid #fff;border-radius:99px;padding:4px;color:#fff;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+  .bar .x{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:#ef4b5c;font-size:18px}
+  .bar .x.back{background:#4caf50}
+  .bar span{flex:1;text-align:center}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .btn{display:flex;align-items:center;gap:10px;background:linear-gradient(#8fd16a,#5fae3d);border:3px solid #fff;border-radius:99px;padding:5px 12px 5px 5px;color:#fff;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+  .btn .ic{width:38px;height:38px;border-radius:50%;background:#14532d;display:grid;place-items:center;font-size:18px;flex:none}
+  .btn .n{font-weight:700;font-size:14px;line-height:1.1}
+  .btn .d{font-size:12px;opacity:.9}
+  .btn.rom{background:linear-gradient(#e47bd1,#b04aa6)} .btn.rom .ic{background:#6b1d63}
+  .btn.bad{background:linear-gradient(#f28a7a,#d24a3b)} .btn.bad .ic{background:#7a1d14}
+  .btn.fun{background:linear-gradient(#7cc7f2,#3a8fd0)} .btn.fun .ic{background:#123f66}
+  .btn.lock{filter:grayscale(1);opacity:.6}
+
+  /* ---------- C: bottom sheet ---------- */
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);border-radius:20px 20px 0 0;padding:10px 14px 14px;z-index:3}
+  .grab{width:44px;height:5px;border-radius:9px;background:#475569;margin:0 auto 10px}
+  .sh-h{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .sh-h .av{width:34px;height:34px;border-radius:10px;background:#8b6a4f}
+  .sh-h b{flex:1}
+  .chips{display:flex;gap:6px;margin-bottom:10px}
+  .chip{padding:5px 11px;border-radius:99px;background:rgba(255,255,255,.07);font-size:13px}
+  .chip.on{background:var(--teal);color:#032}
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .tile{background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:14px;padding:9px 4px;text-align:center;font-size:12.5px;line-height:1.2}
+  .tile i{display:block;font-style:normal;font-size:22px;margin-bottom:4px}
+  .tile s{display:block;text-decoration:none;color:var(--muted);font-size:11px;margin-top:2px}
+
+  .notes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;font-size:13.5px;line-height:1.5}
+  .notes div{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .notes b{color:#a7f3d0}.notes .m b{color:#fca5a5}
+  .shared{max-width:1132px;margin:30px auto 50px;padding:16px 20px;border-radius:14px;background:rgba(45,212,191,.08);border:1px solid rgba(45,212,191,.35);line-height:1.6;font-size:14.5px}
+  .shared h3{margin:0 0 6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Меню взаємодій — 3 варіанти</h1>
+  <p>Ліворуч — дотик до предмета (ліжко), праворуч — дотик до іншого сіма. Кожен варіант показує не більше 4–6 коротких дій за раз, а рідкісні ховає в категорії або «Ще…». Меню завжди в межах екрана.</p>
+</header>
+
+<!-- A -->
+<section class="opt">
+  <h2><b>A</b>Кругові «пігулки» навколо предмета</h2>
+  <p class="why">Кнопки розлітаються колом навколо того, на що натиснули. Найближче до класичних Sims на ПК. Якщо дій більше 6, остання кнопка — «Ще…».</p>
+  <div class="row">
+    <div class="scene dim"><span class="cap">Ліжко</span>
+      <div class="obj"></div>
+      <div class="pill" style="left:50%;top:22%">Спати <span class="t">7.5 год</span></div>
+      <div class="pill" style="left:23%;top:42%">Подрімати <span class="t">1.5 год</span></div>
+      <div class="pill" style="left:77%;top:42%">Полежати <span class="t">30 хв</span></div>
+      <div class="pill" style="left:25%;top:76%">Застелити <span class="t">5 хв</span></div>
+      <div class="pill" style="left:75%;top:76%">Почитати <span class="t">45 хв</span></div>
+      <div class="pill more" style="left:50%;top:90%">Ще…</div>
+    </div>
+    <div class="scene dim"><span class="cap">Сім → категорії</span>
+      <div class="obj sim"></div>
+      <div class="pill cat" style="left:27%;top:32%"><i>😊</i>Дружба…</div>
+      <div class="pill cat" style="left:73%;top:32%"><i>💗</i>Романтика…</div>
+      <div class="pill cat" style="left:27%;top:76%"><i>🎉</i>Веселощі…</div>
+      <div class="pill cat" style="left:73%;top:76%"><i>⚡</i>Конфлікт…</div>
+    </div>
+  </div>
+  <div class="notes"><div><b>+</b> Компактно, видно сцену й предмет, дуже «сімсово».</div><div class="m"><b>−</b> На вузькому телефоні біля краю кола доводиться зсувати, а довгі назви туди не влазять.</div></div>
+</section>
+
+<!-- B -->
+<section class="opt">
+  <h2><b>B</b>Панель посередині екрана: назва + 2 колонки кнопок</h2>
+  <p class="why">Як у мобільних Sims на ваших скріншотах. Зверху назва предмета чи сіма з ✕, під нею великі кнопки з іконкою, короткою назвою й тривалістю. Для сіма спершу 4 категорії, потім дії категорії, і ✕ стає «Назад».</p>
+  <div class="row">
+    <div class="scene dim"><span class="cap">Ліжко</span>
+      <div class="obj" style="opacity:.5"></div>
+      <div class="card">
+        <div class="bar"><div class="x">✕</div><span>Подвійне ліжко</span><div style="width:36px"></div></div>
+        <div class="grid">
+          <div class="btn"><div class="ic">💤</div><div><div class="n">Спати</div><div class="d">7 год 30 хв</div></div></div>
+          <div class="btn"><div class="ic">😴</div><div><div class="n">Подрімати</div><div class="d">1 год 30 хв</div></div></div>
+          <div class="btn"><div class="ic">🛏️</div><div><div class="n">Полежати</div><div class="d">30 хв</div></div></div>
+          <div class="btn"><div class="ic">📖</div><div><div class="n">Почитати</div><div class="d">45 хв</div></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="scene dim"><span class="cap">Сім → «Романтика»</span>
+      <div class="card">
+        <div class="bar"><div class="x back">↩</div><span>Оля · Партнерка</span><div style="width:36px"></div></div>
+        <div class="grid">
+          <div class="btn rom"><div class="ic">😘</div><div><div class="n">Фліртувати</div><div class="d">10 хв</div></div></div>
+          <div class="btn rom"><div class="ic">🤝</div><div><div class="n">За руки</div><div class="d">15 хв</div></div></div>
+          <div class="btn rom"><div class="ic">💋</div><div><div class="n">Поцілувати</div><div class="d">5 хв</div></div></div>
+          <div class="btn rom lock"><div class="ic">💍</div><div><div class="n">Освідчитись</div><div class="d">🔒 романтика 80</div></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><div><b>+</b> Завжди по центру й ніколи не вилазить за екран. Великі кнопки зручні для пальця, а тривалість видно одразу.</div><div class="m"><b>−</b> Закриває частину сцени, і для соціальних дій потрібен зайвий дотик на категорію.</div></div>
+</section>
+
+<!-- C -->
+<section class="opt">
+  <h2><b>C</b>Нижня шторка з плитками-іконками</h2>
+  <p class="why">Знизу виїжджає панель: зверху назва, під нею фільтр-чипи категорій, далі сітка 4×N іконок з підписом в одне-два слова. Сцена над шторкою лишається видимою.</p>
+  <div class="row">
+    <div class="scene"><span class="cap">Ліжко</span>
+      <div class="obj" style="top:34%"></div>
+      <div class="sheet"><div class="grab"></div>
+        <div class="sh-h"><div class="av"></div><b>Подвійне ліжко</b><span style="color:#94a3b8">✕</span></div>
+        <div class="tiles">
+          <div class="tile"><i>💤</i>Спати<s>7.5 год</s></div>
+          <div class="tile"><i>😴</i>Подрімати<s>1.5 год</s></div>
+          <div class="tile"><i>🛏️</i>Полежати<s>30 хв</s></div>
+          <div class="tile"><i>📖</i>Почитати<s>45 хв</s></div>
+        </div>
+      </div>
+    </div>
+    <div class="scene"><span class="cap">Сім</span>
+      <div class="obj sim" style="top:28%"></div>
+      <div class="sheet"><div class="grab"></div>
+        <div class="sh-h"><div class="av" style="background:#3b4a63;border-radius:50%"></div><b>Оля <span style="color:#f0abfc;font-weight:500">· Партнерка</span></b><span style="color:#94a3b8">✕</span></div>
+        <div class="chips"><span class="chip on">😊 Дружба</span><span class="chip">💗 Романтика</span><span class="chip">🎉 Веселощі</span><span class="chip">⚡</span></div>
+        <div class="tiles">
+          <div class="tile"><i>💬</i>Поговорити<s>15 хв</s></div>
+          <div class="tile"><i>🌟</i>Комплімент<s>5 хв</s></div>
+          <div class="tile"><i>🤗</i>Обійняти<s>5 хв</s></div>
+          <div class="tile"><i>🤫</i>Секрет<s>10 хв</s></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><div><b>+</b> Найзручніше на телефоні: великий список вміщується, категорії перемикаються без «Назад», і видно, що сім робить.</div><div class="m"><b>−</b> Найменше схоже на Sims, а на широкому ПК-екрані шторка дуже широка (там можна звузити до ~520 px по центру).</div></div>
+</section>
+
+<div class="shared">
+  <h3>Що буде в будь-якому варіанті</h3>
+  • Короткі назви: «Поговорити про день» → «Поговорити», «Освідчитись та одружитись» → «Освідчитись», «Відпочити на дивані» → «Відпочити».<br>
+  • Тривалість в ігровому часі на кожній кнопці, а деталі (потреби, досвід) — у підказці при утриманні або наведенні.<br>
+  • Недоступні дії показуються сірими із замком і причиною, а не зникають.<br>
+  • Соціальні дії поділені на 4 категорії: Дружба, Романтика, Веселощі, Конфлікт.<br>
+  • Мольберт, грядка та інші предмети з «станом» показують прогрес (наприклад, «Картина 45 %») рядком над кнопками.<br>
+  • Закриття: ✕, тап поза меню або Esc.
+</div>
+</body>
+</html>

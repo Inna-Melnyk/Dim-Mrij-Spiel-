@@ -1,30 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ChefHat,
-  Code2,
-  Droplets,
-  Flag,
-  Flame,
-  Hammer,
-  Heart,
-  Home,
-  ListChecks,
-  Lock,
-  Palette,
-  Settings,
-  Shirt,
-  Smile,
-  Sparkles,
-  Sprout,
-  Tag,
-  Trash2,
-  Utensils,
-  X,
-} from 'lucide-react';
+import { Flag, Home, Settings } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
 import { BuildPanel } from './ui/build/BuildPanel';
-import { MAX_CATCHUP_REAL_SEC, MAX_REAL_STEP_SEC, WORK_SHIFT_MINUTES } from './engine/gameTime';
+import { applyTimeRules, MAX_CATCHUP_REAL_SEC, MAX_REAL_STEP_SEC, MEAL_TOTAL_MINUTES, WORK_SHIFT_MINUTES } from './engine/gameTime';
+import PieMenu, { PieNode, PieTone } from './ui/hud/PieMenu';
+import { describeEffects, formatGameMinutes, interactionGroup, SOCIAL_CATEGORIES } from './ui/hud/interactionMenu';
 import { CasDrawer } from './components/CasDrawer';
 import { CommunityDrawer } from './components/CommunityDrawer';
 import { OfflineBanner, PWAInstallButton } from './components/PWAControls';
@@ -114,7 +95,6 @@ import {
   SimAction,
   SimCharacter,
   SocialInteractionDef,
-  SocialTone,
   WallDisplayMode,
   WeatherType,
 } from './types/game';
@@ -219,13 +199,6 @@ const SELF_INTERACTIONS: SelfInteractionDef[] = [
   },
 ];
 
-const SOCIAL_TONE_TABS: Array<{ id: SocialTone; label: string }> = [
-  { id: 'friendly', label: 'Дружні' },
-  { id: 'funny', label: 'Веселі' },
-  { id: 'romantic', label: 'Романтика' },
-  { id: 'conflict', label: 'Суперечка' },
-];
-
 /** Furniture with a mirror where a Sim can change appearance. */
 const MIRROR_ITEM_IDS = ['vanity_sink', 'dresser_vanity', 'bath_mirror', 'wardrobe_oak'];
 
@@ -254,7 +227,7 @@ export default function App() {
   });
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
-  const [socialToneTab, setSocialToneTab] = useState<SocialTone>('friendly');
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const [toasts, setToasts] = useState<NotificationToast[]>([]);
   const [notifLog, setNotifLog] = useState<LoggedNotification[]>([]);
   const [notifUnread, setNotifUnread] = useState(0);
@@ -1956,7 +1929,6 @@ export default function App() {
       });
       return;
     }
-    setSocialToneTab('friendly');
     setContextMenu({
       kind: 'sim',
       title: target.name,
@@ -2638,7 +2610,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Contextual Action Popover over clicked 3D Furniture or Sim */}
+      {/* Round Sims-style interaction menu over the clicked furniture or Sim */}
       {contextMenu && (() => {
         const liveFurn =
           contextMenu.kind === 'furniture' && contextMenu.furnitureId
@@ -2656,743 +2628,276 @@ export default function App() {
         const liveRelStatus = liveRel
           ? getRelationshipStatus(liveRel.friendship, liveRel.romance)
           : undefined;
-        const popW = 308;
+        const visiting = !!state.visitingFriendId;
+
+        const nodes: PieNode[] = [];
+        let info: string | undefined;
+        let infoColor: string | undefined;
+
+        const furnNode = (furnId: string, ia: FurnitureInteraction): PieNode => ({
+          id: ia.id,
+          label: ia.label,
+          hint: formatGameMinutes(
+            applyTimeRules(
+              {
+                id: `${ia.id}_0`,
+                label: ia.label,
+                furnitureId: furnId,
+                targetX: 0,
+                targetZ: 0,
+                durationSec: ia.durationSec,
+                elapsedSec: 0,
+                needEffects: ia.needEffects,
+                skillGain: ia.skillGain,
+                animation: ia.animation,
+              } as SimAction,
+              activeHouse
+            ).durationSec
+          ),
+          title: describeEffects(ia.needEffects, ia.skillGain?.skill, ia.moneyDelta),
+          tone: ia.skillGain ? 'skill' : 'default',
+          onSelect: () => handleRunInteraction(furnId, ia),
+        });
+        const sortedInteractions = (list: FurnitureInteraction[]) =>
+          [...list].sort((a, b) => interactionGroup(a) - interactionGroup(b));
+
+        if (contextMenu.kind === 'furniture' && liveFurn && liveItem && activeSim) {
+          const fid = liveFurn.instanceId;
+          const skills = activeSim.skills;
+
+          // A served plate goes first: the Sim is probably here to eat
+          if (liveFurn.servedMeal && liveFurn.servedMeal.servingsLeft > 0) {
+            nodes.push({
+              id: 'eat_served',
+              label: `Поїсти: ${liveFurn.servedMeal.dishName}`,
+              hint: `${liveFurn.servedMeal.servingsLeft} порц.`,
+              icon: '🍽️',
+              title: `Якість: ${getMealQualityLabel(liveFurn.servedMeal.quality)}`,
+              onSelect: () => handleEatServedMeal(fid),
+            });
+            nodes.push({ id: 'clear_served', label: 'Прибрати посуд', tone: 'danger', onSelect: () => handleClearServedMeal(fid) });
+          }
+
+          if (liveItem.isEasel) {
+            const es = liveFurn.easelState;
+            info = `Творчість р.${skills.creativity.level}`;
+            if (!es) {
+              nodes.push({
+                id: 'paint',
+                label: 'Малювати…',
+                icon: '🎨',
+                children: PAINTING_STYLES.map((ps) => {
+                  const est = calculatePaintingDetails(ps.id, skills.creativity.level);
+                  return {
+                    id: ps.id,
+                    label: ps.label,
+                    hint: `≈ §${est.value}`,
+                    title: est.qualityLabel,
+                    locked: skills.creativity.level < ps.minSkill ? `Творчість ${ps.minSkill}` : visiting ? 'У гостях' : undefined,
+                    onSelect: () => handleStartPainting(fid, ps.id),
+                  };
+                }),
+              });
+            } else if (es.progress < 100) {
+              info = `«${es.title}» · ${Math.round(es.progress)}% · ${getPaintingQualityLabel(es.quality)}`;
+              nodes.push({ id: 'paint_more', label: 'Малювати далі', hint: `${Math.round(es.progress)}%`, icon: '🎨', onSelect: () => handleStartPainting(fid, es.style) });
+              nodes.push({ id: 'paint_clear', label: 'Зняти полотно', tone: 'danger', onSelect: () => handleClearEasel(fid) });
+            } else {
+              info = `Готово: «${es.title}» · ${getPaintingQualityLabel(es.quality)}`;
+              infoColor = '#6ee7b7';
+              if (!visiting) nodes.push({ id: 'paint_sell', label: 'Продати', hint: `+§${es.value}`, icon: '💰', tone: 'money', onSelect: () => handleSellPainting(fid) });
+            }
+            if (es && es.progress >= 100) nodes.push(...sortedInteractions(liveItem.interactions).map((ia) => furnNode(fid, ia)));
+          } else if (liveItem.isGardenBed) {
+            const gs = liveFurn.gardenState;
+            info = `Садівництво р.${skills.gardening.level}`;
+            if (!gs) {
+              nodes.push({
+                id: 'plant',
+                label: 'Посадити…',
+                icon: '🌱',
+                children: GARDEN_CROPS.map((cr) => {
+                  const est = calculateCropDetails(cr.id, skills.gardening.level);
+                  return {
+                    id: cr.id,
+                    label: cr.plantLabel,
+                    hint: `≈ §${est.value}`,
+                    title: est.qualityLabel,
+                    locked: skills.gardening.level < cr.minSkill ? `Садівництво ${cr.minSkill}` : visiting ? 'У гостях' : undefined,
+                    onSelect: () => handlePlantGarden(fid, cr.id),
+                  };
+                }),
+              });
+            } else if (gs.progress < 100) {
+              info = `${gs.cropName} · ${Math.round(gs.progress)}% · ${gs.watered ? 'полито' : 'треба полити'}`;
+              infoColor = gs.watered ? '#bef264' : '#fcd34d';
+              nodes.push({ id: 'tend', label: 'Полити й доглянути', hint: '15 хв', icon: '💧', tone: 'skill', onSelect: () => handleTendGarden(fid) });
+              nodes.push({ id: 'garden_clear', label: 'Очистити грядку', tone: 'danger', onSelect: () => handleClearGarden(fid) });
+            } else {
+              info = `Дозріло: ${gs.cropName} · ${getCropQualityLabel(gs.quality)}`;
+              infoColor = '#bef264';
+              if (!visiting) nodes.push({ id: 'harvest', label: 'Зібрати', hint: `+§${gs.value}`, icon: '🧺', tone: 'money', onSelect: () => handleHarvestGarden(fid) });
+            }
+          } else if (liveItem.isComputer) {
+            const cs = liveFurn.computerState;
+            info = `Програмування р.${skills.programming.level}`;
+            if (!cs) {
+              nodes.push({
+                id: 'project',
+                label: 'Проєкт…',
+                icon: '💻',
+                tone: 'skill',
+                children: PROGRAMMING_PROJECTS.map((proj) => {
+                  const est = calculateComputerProjectDetails(proj.id, skills.programming.level);
+                  return {
+                    id: proj.id,
+                    label: proj.label,
+                    hint: `≈ §${est.value}`,
+                    title: est.qualityLabel,
+                    locked: skills.programming.level < proj.minSkill ? `Програмування ${proj.minSkill}` : visiting ? 'У гостях' : undefined,
+                    onSelect: () => handleStartCodingProject(fid, proj.id),
+                  };
+                }),
+              });
+            } else if (cs.progress < 100) {
+              info = `«${cs.title}» · ${Math.round(cs.progress)}% · ${getProjectQualityLabel(cs.quality)}`;
+              nodes.push({ id: 'code_more', label: 'Програмувати далі', hint: `${Math.round(cs.progress)}%`, icon: '💻', tone: 'skill', onSelect: () => handleStartCodingProject(fid, cs.projectType) });
+            } else {
+              info = `Готово: «${cs.title}» · ${getProjectQualityLabel(cs.quality)}`;
+              infoColor = '#7dd3fc';
+              if (!visiting) nodes.push({ id: 'code_sell', label: 'Продати проєкт', hint: `+§${cs.value}`, icon: '💰', tone: 'money', onSelect: () => handleSellCodingProject(fid) });
+            }
+            nodes.push(...sortedInteractions(liveItem.interactions.filter((ia) => ia.id !== 'work')).map((ia) => furnNode(fid, ia)));
+            if (cs && cs.progress < 100) nodes.push({ id: 'code_clear', label: 'Видалити проєкт', tone: 'danger', onSelect: () => handleClearCodingProject(fid) });
+          } else if (liveItem.isFridge || liveItem.isStove) {
+            info = `Кулінарія р.${skills.cooking.level}`;
+            nodes.push({
+              id: 'cook',
+              label: 'Приготувати…',
+              icon: '🍳',
+              children: MEAL_RECIPES.map((rec) => ({
+                id: rec.id,
+                label: rec.label,
+                hint: `${MEAL_TOTAL_MINUTES} хв`,
+                title: `Голод +${rec.hungerRestore} · ${rec.servings} порц.`,
+                locked: skills.cooking.level < rec.minSkill ? `Кулінарія ${rec.minSkill}` : undefined,
+                onSelect: () =>
+                  handleCookAndEatRecipe(rec.id, {
+                    preferredFridgeId: liveItem.isFridge ? fid : undefined,
+                    preferredStoveId: liveItem.isStove ? fid : undefined,
+                  }),
+              })),
+            });
+            if (liveItem.isFridge) nodes.push(...sortedInteractions(liveItem.interactions).map((ia) => furnNode(fid, ia)));
+          } else {
+            nodes.push(...sortedInteractions(liveItem.interactions).map((ia) => furnNode(fid, ia)));
+          }
+
+          if (MIRROR_ITEM_IDS.includes(liveFurn.catalogId) && !visiting) {
+            nodes.push({
+              id: 'change_look',
+              label: liveFurn.catalogId === 'wardrobe_oak' ? 'Переодягнутися' : 'Змінити вигляд',
+              icon: '👗',
+              tone: 'romantic',
+              onSelect: () => handleChangeLookAt(fid),
+            });
+          }
+        }
+
+        if (contextMenu.kind === 'self' && activeSim) {
+          const isNight = state.timeOfDay >= 19 || state.timeOfDay < 6;
+          info = 'Дії для себе';
+          nodes.push(
+            ...SELF_INTERACTIONS.map((def) => ({
+              id: def.id,
+              label: isNight && def.nightLabel ? def.nightLabel : def.label,
+              hint: formatGameMinutes(
+                applyTimeRules(
+                  { id: `${def.id}_0`, label: def.label, targetX: 0, targetZ: 0, durationSec: def.durationSec, elapsedSec: 0, needEffects: def.needEffects, animation: def.animation } as SimAction,
+                  activeHouse
+                ).durationSec
+              ),
+              title: def.hint,
+              tone: (def.skillGain ? 'skill' : 'default') as PieTone,
+              onSelect: () => handleRunSelfInteraction(def),
+            }))
+          );
+          if (!activeSim.isVisitor) {
+            nodes.push({
+              id: 'cas',
+              label: 'Змінити вигляд',
+              icon: '👗',
+              tone: 'romantic',
+              onSelect: () => {
+                soundEngine.playTap();
+                setContextMenu(null);
+                setActiveDrawer('cas');
+              },
+            });
+          }
+        }
+
+        if (contextMenu.kind === 'sim' && liveTargetSim && liveRel && liveRelStatus) {
+          const role = getFamilyRoleLabel(liveRel.familyRole);
+          info = [
+            liveRelStatus.label + (role ? ` · ${role}` : ''),
+            `Дружба ${liveRel.friendship > 0 ? '+' : ''}${liveRel.friendship}`,
+            `♥ ${liveRel.romance}%`,
+          ].join(' · ');
+          infoColor = liveRelStatus.color;
+          for (const cat of SOCIAL_CATEGORIES) {
+            nodes.push({
+              id: `tone_${cat.id}`,
+              label: `${cat.label}…`,
+              icon: cat.icon,
+              tone: cat.tone,
+              children: SOCIAL_INTERACTIONS.filter((ia) => ia.tone === cat.id).map((ia) => {
+                const lockedFriend = ia.minFriendship !== undefined && liveRel.friendship < ia.minFriendship;
+                const lockedRomance = ia.minRomance !== undefined && liveRel.romance < ia.minRomance;
+                return {
+                  id: ia.id,
+                  label: ia.label,
+                  tone: cat.tone,
+                  title: [
+                    ia.friendshipDelta ? `${ia.friendshipDelta > 0 ? '+' : ''}${ia.friendshipDelta} дружба` : '',
+                    ia.romanceDelta > 0 ? `+${ia.romanceDelta} ♥` : '',
+                  ].filter(Boolean).join(' · '),
+                  locked: lockedRomance
+                    ? `♥ ${ia.minRomance}%`
+                    : lockedFriend
+                    ? `Дружба ${ia.minFriendship}`
+                    : undefined,
+                  onSelect: () => handleRunSocialInteraction(liveTargetSim.id, ia),
+                };
+              }).sort((a, b) => Number(!!a.locked) - Number(!!b.locked)),
+            });
+          }
+          if (!liveTargetSim.isVisitor) {
+            nodes.push({
+              id: 'switch_sim',
+              label: 'Керувати',
+              icon: '🎮',
+              tone: 'build',
+              title: 'Переключитися на цього персонажа',
+              onSelect: () => {
+                setState((p) => ({ ...p, selectedSimId: liveTargetSim.id }));
+                setContextMenu(null);
+              },
+            });
+          }
+        }
 
         return (
-          <div
-            className="fixed z-30 w-[308px] max-h-[70vh] overflow-y-auto thin-scroll rounded-2xl bg-[#101b1a]/98 border border-white/15 p-3.5 text-slate-100 shadow-2xl"
-            style={{
-              left: Math.min(Math.max(12, contextMenu.screenX - popW / 2), window.innerWidth - popW - 12),
-              top: Math.min(Math.max(68, contextMenu.screenY - 24), window.innerHeight - 340),
-            }}
-          >
-            <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/10">
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-white leading-tight truncate">
-                  {contextMenu.title}
-                </h3>
-                <p className="mt-0.5 text-[11px] text-slate-400 leading-snug">
-                  {contextMenu.subtitle}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setContextMenu(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
-                aria-label="Закрити меню"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="mt-2.5 space-y-2">
-              {/* 1. PROGRESSIVE EASEL PAINTING MENU */}
-              {contextMenu.kind === 'furniture' && liveFurn && liveItem?.isEasel && activeSim && (
-                <>
-                  <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/8 text-[11px]">
-                    <span className="text-slate-300 flex items-center gap-1.5">
-                      <Palette className="w-3.5 h-3.5 text-violet-400" />
-                      Творчість
-                    </span>
-                    <span className="font-mono-num font-bold text-violet-300">
-                      Рівень {activeSim.skills.creativity.level}
-                    </span>
-                  </div>
-
-                  {!liveFurn.easelState ? (
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] text-slate-400">
-                        Мольберт порожній — оберіть картину:
-                      </div>
-                      {PAINTING_STYLES.map((ps) => {
-                        const locked = activeSim.skills.creativity.level < ps.minSkill;
-                        const est = calculatePaintingDetails(ps.id, activeSim.skills.creativity.level);
-                        return (
-                          <button
-                            key={ps.id}
-                            type="button"
-                            disabled={locked || !!state.visitingFriendId}
-                            onClick={() => handleStartPainting(liveFurn.instanceId, ps.id)}
-                            className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors ${
-                              locked || state.visitingFriendId
-                                ? 'bg-white/[0.03] text-slate-500 cursor-not-allowed'
-                                : 'bg-white/6 hover:bg-violet-600 text-white cursor-pointer'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold truncate">{ps.label}</div>
-                              <div className="text-[10px] opacity-75">
-                                {locked ? `Потрібна Творчість р.${ps.minSkill}` : `≈ §${est.value} · ${est.qualityLabel}`}
-                              </div>
-                            </div>
-                            {locked ? (
-                              <Lock className="w-3.5 h-3.5 shrink-0" />
-                            ) : (
-                              <Sparkles className="w-3.5 h-3.5 text-violet-300 shrink-0" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : liveFurn.easelState.progress < 100 ? (
-                    <div className="space-y-2">
-                      <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/10 space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-white truncate">
-                            «{liveFurn.easelState.title}»
-                          </span>
-                          <span className="font-mono-num text-violet-300 font-bold">
-                            {Math.round(liveFurn.easelState.progress)}%
-                          </span>
-                        </div>
-                        <div className="h-2 rounded-full bg-white/10 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-violet-400 transition-all duration-200"
-                            style={{ width: `${Math.round(liveFurn.easelState.progress)}%` }}
-                          />
-                        </div>
-                        <div className="text-[11px] text-slate-400">
-                          Якість: {getPaintingQualityLabel(liveFurn.easelState.quality)} · Оцінка ≈ §{liveFurn.easelState.value}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleStartPainting(liveFurn.instanceId, liveFurn.easelState!.style)}
-                        className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-bold text-white cursor-pointer"
-                      >
-                        Продовжити малювати ({Math.round(liveFurn.easelState.progress)}%)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleClearEasel(liveFurn.instanceId)}
-                        className="w-full min-h-[36px] px-3 py-1.5 rounded-xl bg-white/6 hover:bg-rose-600/80 text-xs font-semibold text-slate-300 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Зняти незавершену картину
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="p-2.5 rounded-xl bg-emerald-950/50 border border-emerald-400/35 space-y-1">
-                        <div className="text-xs font-bold text-emerald-200">
-                          Картина завершена: «{liveFurn.easelState.title}»
-                        </div>
-                        <div className="text-[11px] text-slate-300">
-                          Якість: <span className="text-white font-semibold">{getPaintingQualityLabel(liveFurn.easelState.quality)}</span> · Творчість р.{liveFurn.easelState.skillLevel}
-                        </div>
-                      </div>
-                      {!state.visitingFriendId && (
-                        <button
-                          type="button"
-                          onClick={() => handleSellPainting(liveFurn.instanceId)}
-                          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                          <Tag className="w-4 h-4" />
-                          Продати картину (+§{liveFurn.easelState.value})
-                        </button>
-                      )}
-                      {liveItem.interactions.map((ia) => (
-                        <button
-                          key={ia.id}
-                          type="button"
-                          onClick={() => handleRunInteraction(liveFurn.instanceId, ia)}
-                          className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-white/6 hover:bg-white/14 text-left text-xs font-semibold text-white cursor-pointer"
-                        >
-                          {ia.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-
-              {/* 2. PROGRESSIVE GARDENING MENU */}
-              {contextMenu.kind === 'furniture' && liveFurn && liveItem?.isGardenBed && activeSim && (
-                <>
-                  <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/8 text-[11px]">
-                    <span className="text-slate-300 flex items-center gap-1.5">
-                      <Sprout className="w-3.5 h-3.5 text-lime-400" />
-                      Садівництво
-                    </span>
-                    <span className="font-mono-num font-bold text-lime-300">
-                      Рівень {activeSim.skills.gardening.level}
-                    </span>
-                  </div>
-
-                  {!liveFurn.gardenState ? (
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] text-slate-400">
-                        Грядка порожня — оберіть, що посадити:
-                      </div>
-                      {GARDEN_CROPS.map((cr) => {
-                        const locked = activeSim.skills.gardening.level < cr.minSkill;
-                        const est = calculateCropDetails(cr.id, activeSim.skills.gardening.level);
-                        return (
-                          <button
-                            key={cr.id}
-                            type="button"
-                            disabled={locked || !!state.visitingFriendId}
-                            onClick={() => handlePlantGarden(liveFurn.instanceId, cr.id)}
-                            className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors ${
-                              locked || state.visitingFriendId
-                                ? 'bg-white/[0.03] text-slate-500 cursor-not-allowed'
-                                : 'bg-white/6 hover:bg-lime-700 text-white cursor-pointer'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold truncate">{cr.plantLabel}</div>
-                              <div className="text-[10px] opacity-75">
-                                {locked
-                                  ? `Потрібне Садівництво р.${cr.minSkill}`
-                                  : `Врожай ≈ §${est.value} · ${est.qualityLabel}`}
-                              </div>
-                            </div>
-                            {locked ? (
-                              <Lock className="w-3.5 h-3.5 shrink-0" />
-                            ) : (
-                              <Sprout className="w-3.5 h-3.5 text-lime-300 shrink-0" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : liveFurn.gardenState.progress < 100 ? (
-                    <div className="space-y-2">
-                      <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/10 space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-white truncate">
-                            {liveFurn.gardenState.cropName}
-                          </span>
-                          <span className="font-mono-num text-lime-300 font-bold">
-                            {Math.round(liveFurn.gardenState.progress)}%
-                          </span>
-                        </div>
-                        <div className="h-2 rounded-full bg-white/10 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-lime-400 transition-all duration-200"
-                            style={{ width: `${Math.round(liveFurn.gardenState.progress)}%` }}
-                          />
-                        </div>
-                        <div className="text-[11px] text-slate-400">
-                          {liveFurn.gardenState.watered ? 'Полито · Росте швидше' : 'Потребує поливу'} · Очік. §{liveFurn.gardenState.value}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleTendGarden(liveFurn.instanceId)}
-                        className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-lime-600 hover:bg-lime-500 text-xs font-bold text-slate-950 flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Droplets className="w-4 h-4" />
-                        Полити та доглянути (+Садівництво)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleClearGarden(liveFurn.instanceId)}
-                        className="w-full min-h-[36px] px-3 py-1.5 rounded-xl bg-white/6 hover:bg-rose-600/80 text-xs font-semibold text-slate-300 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Очистити грядку
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="p-2.5 rounded-xl bg-lime-950/50 border border-lime-400/40 space-y-1">
-                        <div className="text-xs font-bold text-lime-200">
-                          Врожай дозрів: {liveFurn.gardenState.cropName}!
-                        </div>
-                        <div className="text-[11px] text-slate-300">
-                          Якість: <span className="text-white font-semibold">{getCropQualityLabel(liveFurn.gardenState.quality)}</span> · Садівництво р.{liveFurn.gardenState.skillLevel}
-                        </div>
-                      </div>
-                      {!state.visitingFriendId && (
-                        <button
-                          type="button"
-                          onClick={() => handleHarvestGarden(liveFurn.instanceId)}
-                          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                          <Tag className="w-4 h-4" />
-                          Зібрати та продати (+§{liveFurn.gardenState.value})
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
-
-              {/* 2B. PROGRESSIVE COMPUTER PROGRAMMING PROJECTS MENU */}
-              {contextMenu.kind === 'furniture' && liveFurn && liveItem?.isComputer && activeSim && (
-                <>
-                  <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/8 text-[11px]">
-                    <span className="text-slate-300 flex items-center gap-1.5">
-                      <Code2 className="w-3.5 h-3.5 text-sky-400" />
-                      Програмування
-                    </span>
-                    <span className="font-mono-num font-bold text-sky-300">
-                      Рівень {activeSim.skills.programming.level}
-                    </span>
-                  </div>
-
-                  {!liveFurn.computerState ? (
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] text-slate-400">
-                        Оберіть ІТ-проєкт для розробки:
-                      </div>
-                      {PROGRAMMING_PROJECTS.map((proj) => {
-                        const locked = activeSim.skills.programming.level < proj.minSkill;
-                        const est = calculateComputerProjectDetails(proj.id, activeSim.skills.programming.level);
-                        return (
-                          <button
-                            key={proj.id}
-                            type="button"
-                            disabled={locked || !!state.visitingFriendId}
-                            onClick={() => handleStartCodingProject(liveFurn.instanceId, proj.id)}
-                            className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors ${
-                              locked || state.visitingFriendId
-                                ? 'bg-white/[0.03] text-slate-500 cursor-not-allowed'
-                                : 'bg-white/6 hover:bg-sky-600 text-white cursor-pointer'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold truncate">{proj.label}</div>
-                              <div className="text-[10px] opacity-75">
-                                {locked
-                                  ? `Потрібне Програмування р.${proj.minSkill}`
-                                  : `≈ §${est.value} · ${est.qualityLabel}`}
-                              </div>
-                            </div>
-                            {locked ? (
-                              <Lock className="w-3.5 h-3.5 shrink-0" />
-                            ) : (
-                              <Code2 className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : liveFurn.computerState.progress < 100 ? (
-                    <div className="space-y-2">
-                      <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/10 space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-white truncate">
-                            «{liveFurn.computerState.title}»
-                          </span>
-                          <span className="font-mono-num text-sky-300 font-bold">
-                            {Math.round(liveFurn.computerState.progress)}%
-                          </span>
-                        </div>
-                        <div className="h-2 rounded-full bg-white/10 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-sky-400 transition-all duration-200"
-                            style={{ width: `${Math.round(liveFurn.computerState.progress)}%` }}
-                          />
-                        </div>
-                        <div className="text-[11px] text-slate-400">
-                          Якість: {getProjectQualityLabel(liveFurn.computerState.quality)} · Оцінка ≈ §{liveFurn.computerState.value}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleStartCodingProject(liveFurn.instanceId, liveFurn.computerState!.projectType)
-                        }
-                        className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-bold text-white cursor-pointer"
-                      >
-                        Продовжити програмувати ({Math.round(liveFurn.computerState.progress)}%)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleClearCodingProject(liveFurn.instanceId)}
-                        className="w-full min-h-[36px] px-3 py-1.5 rounded-xl bg-white/6 hover:bg-rose-600/80 text-xs font-semibold text-slate-300 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Видалити незавершений проєкт
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="p-2.5 rounded-xl bg-sky-950/60 border border-sky-400/40 space-y-1">
-                        <div className="text-xs font-bold text-sky-200">
-                          Проєкт готовий: «{liveFurn.computerState.title}» (100%)
-                        </div>
-                        <div className="text-[11px] text-slate-300">
-                          Якість:{' '}
-                          <span className="text-white font-semibold">
-                            {getProjectQualityLabel(liveFurn.computerState.quality)}
-                          </span>{' '}
-                          · Програмування р.{liveFurn.computerState.skillLevel}
-                        </div>
-                      </div>
-                      {!state.visitingFriendId && (
-                        <button
-                          type="button"
-                          onClick={() => handleSellCodingProject(liveFurn.instanceId)}
-                          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                          <Tag className="w-4 h-4" />
-                          Продати проєкт (+§{liveFurn.computerState.value})
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Other PC actions (study, play, chat) */}
-                  <div className="pt-1.5 border-t border-white/8 space-y-1.5">
-                    {liveItem.interactions
-                      .filter((ia) => ia.id !== 'work')
-                      .map((ia) => (
-                        <button
-                          key={ia.id}
-                          type="button"
-                          onClick={() => handleRunInteraction(liveFurn.instanceId, ia)}
-                          className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-white/6 hover:bg-emerald-600 text-left text-xs font-semibold text-white transition-colors cursor-pointer"
-                        >
-                          {ia.label}
-                        </button>
-                      ))}
-                  </div>
-                </>
-              )}
-
-              {/* 2C. REAL MULTI-STEP COOKING MENU (FRIDGE & STOVE) */}
-              {contextMenu.kind === 'furniture' &&
-                liveFurn &&
-                (liveItem?.isFridge || liveItem?.isStove) &&
-                activeSim && (
-                  <>
-                    <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/8 text-[11px]">
-                      <span className="text-slate-300 flex items-center gap-1.5">
-                        <ChefHat className="w-3.5 h-3.5 text-amber-400" />
-                        Кулінарія
-                      </span>
-                      <span className="font-mono-num font-bold text-amber-300">
-                        Рівень {activeSim.skills.cooking.level}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-400">
-                      Оберіть страву (холодильник → плита → стіл):
-                    </div>
-                    <div className="space-y-1.5">
-                      {MEAL_RECIPES.map((rec) => {
-                        const locked = activeSim.skills.cooking.level < rec.minSkill;
-                        return (
-                          <button
-                            key={rec.id}
-                            type="button"
-                            disabled={locked}
-                            onClick={() =>
-                              handleCookAndEatRecipe(rec.id, {
-                                preferredFridgeId: liveItem.isFridge ? liveFurn.instanceId : undefined,
-                                preferredStoveId: liveItem.isStove ? liveFurn.instanceId : undefined,
-                              })
-                            }
-                            className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors ${
-                              locked
-                                ? 'bg-white/[0.03] text-slate-500 cursor-not-allowed'
-                                : 'bg-white/6 hover:bg-amber-600 text-white cursor-pointer'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold truncate">{rec.label}</div>
-                              <div className="text-[10px] opacity-80">
-                                {locked
-                                  ? `Потрібна Кулінарія р.${rec.minSkill}`
-                                  : `Голод +${rec.hungerRestore} · ${rec.servings} порц.`}
-                              </div>
-                            </div>
-                            {locked ? (
-                              <Lock className="w-3.5 h-3.5 shrink-0" />
-                            ) : (
-                              <Utensils className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
-
-              {/* 2D. SERVED MEAL ON DINING TABLE / COUNTER */}
-              {contextMenu.kind === 'furniture' &&
-                liveFurn?.servedMeal &&
-                liveFurn.servedMeal.servingsLeft > 0 && (
-                  <div className="p-2.5 rounded-xl bg-amber-950/50 border border-amber-400/35 space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-bold text-amber-200 truncate">
-                        Страва: {liveFurn.servedMeal.dishName}
-                      </span>
-                      <span className="font-mono-num text-[11px] font-bold text-white shrink-0">
-                        Порцій: {liveFurn.servedMeal.servingsLeft}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-300">
-                      Якість:{' '}
-                      <span className="font-semibold text-white">
-                        {getMealQualityLabel(liveFurn.servedMeal.quality)}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleEatServedMeal(liveFurn.instanceId)}
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Utensils className="w-4 h-4" />
-                      Взяти тарілку та поїсти
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleClearServedMeal(liveFurn.instanceId)}
-                      className="w-full min-h-[34px] px-3 py-1.5 rounded-xl bg-white/8 hover:bg-rose-600/80 text-xs font-semibold text-slate-300 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Прибрати посуд
-                    </button>
-                  </div>
-                )}
-
-              {/* 3. STANDARD FURNITURE INTERACTIONS */}
-              {contextMenu.kind === 'furniture' &&
-                liveFurn &&
-                liveItem &&
-                !liveItem.isEasel &&
-                !liveItem.isGardenBed &&
-                !liveItem.isComputer &&
-                !liveItem.isFridge &&
-                !liveItem.isStove && (
-                  <>
-                    {liveItem.interactions.map((ia) => (
-                      <button
-                        key={ia.id}
-                        type="button"
-                        onClick={() => handleRunInteraction(liveFurn.instanceId, ia)}
-                        className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-white/6 hover:bg-emerald-600 text-left text-xs font-semibold text-white transition-colors cursor-pointer"
-                      >
-                        {ia.label}
-                      </button>
-                    ))}
-                    {MIRROR_ITEM_IDS.includes(liveFurn.catalogId) && !state.visitingFriendId && (
-                      <button
-                        type="button"
-                        onClick={() => handleChangeLookAt(liveFurn.instanceId)}
-                        className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-600 border border-violet-400/30 text-left text-xs font-semibold text-white flex items-center gap-2 transition-colors cursor-pointer"
-                      >
-                        <Shirt className="w-3.5 h-3.5 text-violet-200" />
-                        {liveFurn.catalogId === 'wardrobe_oak' ? 'Змінити одяг' : 'Змінити зовнішність'}
-                      </button>
-                    )}
-                  </>
-                )}
-
-              {/* Quick Move / Delete button for ALL furniture in Live Mode */}
-              {contextMenu.kind === 'furniture' && liveFurn && !state.visitingFriendId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playTap();
-                    setMode('build');
-                    setBuildTool({ kind: 'select', rotation: 0 });
-                    setSelectedFurnitureId(liveFurn.instanceId);
-                    setContextMenu(null);
-                  }}
-                  className="w-full min-h-[38px] mt-1 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-left text-xs font-semibold text-amber-200 flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <Hammer className="w-3.5 h-3.5" />
-                  Перемістити або видалити
-                </button>
-              )}
-
-              {/* 3b. SOLO SELF-INTERACTIONS MENU (when clicking the currently controlled Sim) */}
-              {contextMenu.kind === 'self' && activeSim && (
-                <div className="space-y-1.5">
-                  {!activeSim.isVisitor && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playTap();
-                        setContextMenu(null);
-                        setActiveDrawer('cas');
-                      }}
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/30 text-left transition-colors cursor-pointer flex items-center gap-2"
-                    >
-                      <Shirt className="w-4 h-4 text-violet-200 shrink-0" />
-                      <span>
-                        <span className="block text-xs font-semibold text-white">Змінити зовнішність</span>
-                        <span className="block mt-0.5 text-[10px] text-violet-200/90">Обличчя, зачіска, одяг</span>
-                      </span>
-                    </button>
-                  )}
-                  {SELF_INTERACTIONS.map((def) => {
-                    const isNight = state.timeOfDay >= 19 || state.timeOfDay < 6;
-                    const displayLabel = isNight && def.nightLabel ? def.nightLabel : def.label;
-                    return (
-                      <button
-                        key={def.id}
-                        type="button"
-                        onClick={() => handleRunSelfInteraction(def)}
-                        className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-emerald-500/20 border border-white/10 hover:border-emerald-400/35 text-left transition-colors cursor-pointer"
-                      >
-                        <div className="text-xs font-semibold text-white">{displayLabel}</div>
-                        <div className="mt-0.5 text-[10px] text-emerald-300/90">{def.hint}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* 4. RICH SIM-TO-SIM SOCIAL & LIVE RELATIONSHIP MENU */}
-              {contextMenu.kind === 'sim' && liveTargetSim && liveRel && liveRelStatus && (
-                <>
-                  {/* Live Relationship Status Box */}
-                  <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/10 space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-bold" style={{ color: liveRelStatus.color }}>
-                        {liveRelStatus.label}
-                        {getFamilyRoleLabel(liveRel.familyRole) && (
-                          <span className="ml-1 text-amber-300">
-                            · {getFamilyRoleLabel(liveRel.familyRole)}
-                          </span>
-                        )}
-                      </span>
-                      {liveRelStatus.romanceLabel && (
-                        <span className="text-[11px] font-bold text-rose-300">
-                          ♥ {liveRelStatus.romanceLabel}
-                        </span>
-                      )}
-                    </div>
-                    <div className="space-y-1.5">
-                      <div>
-                        <div className="flex justify-between text-[11px]">
-                          <span className="text-slate-300">Дружба</span>
-                          <span className="font-mono-num text-emerald-300">
-                            {liveRel.friendship > 0 ? `+${liveRel.friendship}` : liveRel.friendship}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 h-1.5 rounded-full bg-white/10 overflow-hidden">
-                          <div
-                            className="h-full rounded-full transition-all duration-300"
-                            style={{
-                              width: `${Math.round(((liveRel.friendship + 100) / 200) * 100)}%`,
-                              backgroundColor: liveRel.friendship < 0 ? '#f97316' : '#34d399',
-                            }}
-                          />
-                        </div>
-                      </div>
-                      <div>
-                        <div className="flex justify-between text-[11px]">
-                          <span className="text-slate-300">Романтика</span>
-                          <span className="font-mono-num text-rose-300">{liveRel.romance}%</span>
-                        </div>
-                        <div className="mt-0.5 h-1.5 rounded-full bg-white/10 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-rose-400 transition-all duration-300"
-                            style={{ width: `${liveRel.romance}%` }}
-                          />
-                        </div>
-                      </div>
-                      <div className="flex justify-between text-[10px] text-slate-400">
-                        <span>Довіра</span>
-                        <span className="font-mono-num text-sky-300">{liveRel.trust ?? 50}%</span>
-                      </div>
-                    </div>
-                    {liveRel.lastDeltaText && (
-                      <div className="text-[10px] text-slate-400 truncate">
-                        Останнє: {liveRel.lastInteractionLabel} ({liveRel.lastDeltaText})
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Tone Category Tabs */}
-                  <div className="grid grid-cols-4 gap-1">
-                    {SOCIAL_TONE_TABS.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setSocialToneTab(t.id)}
-                        className={`min-h-[30px] px-1 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
-                          socialToneTab === t.id
-                            ? t.id === 'romantic'
-                              ? 'bg-rose-600 text-white'
-                              : t.id === 'conflict'
-                              ? 'bg-orange-600 text-white'
-                              : 'bg-emerald-600 text-white'
-                            : 'bg-white/6 text-slate-300 hover:bg-white/12'
-                        }`}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Filtered Social Actions */}
-                  <div className="space-y-1.5">
-                    {SOCIAL_INTERACTIONS.filter((ia) => ia.tone === socialToneTab).map((ia) => {
-                      const lockedFriend =
-                        ia.minFriendship !== undefined && liveRel.friendship < ia.minFriendship;
-                      const lockedRomance =
-                        ia.minRomance !== undefined && liveRel.romance < ia.minRomance;
-                      const locked = lockedFriend || lockedRomance;
-                      return (
-                        <button
-                          key={ia.id}
-                          type="button"
-                          disabled={locked}
-                          onClick={() => handleRunSocialInteraction(liveTargetSim.id, ia)}
-                          className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors ${
-                            locked
-                              ? 'bg-white/[0.03] text-slate-500 cursor-not-allowed'
-                              : ia.tone === 'romantic'
-                              ? 'bg-rose-500/15 hover:bg-rose-600 text-white cursor-pointer'
-                              : ia.tone === 'conflict'
-                              ? 'bg-orange-500/15 hover:bg-orange-600 text-white cursor-pointer'
-                              : 'bg-white/6 hover:bg-emerald-600 text-white cursor-pointer'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold truncate">{ia.label}</div>
-                            <div className="text-[10px] opacity-80">
-                              {locked
-                                ? lockedRomance
-                                  ? `Потрібна Романтика ${ia.minRomance}%`
-                                  : `Потрібна Дружба ${ia.minFriendship}`
-                                : [
-                                    ia.friendshipDelta !== 0
-                                      ? `${ia.friendshipDelta > 0 ? '+' : ''}${ia.friendshipDelta} Дружба`
-                                      : null,
-                                    ia.romanceDelta > 0 ? `+${ia.romanceDelta} ♥` : null,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                            </div>
-                          </div>
-                          {locked ? (
-                            <Lock className="w-3.5 h-3.5 shrink-0" />
-                          ) : ia.tone === 'romantic' ? (
-                            <Heart className="w-3.5 h-3.5 text-rose-300 shrink-0" />
-                          ) : ia.tone === 'conflict' ? (
-                            <Flame className="w-3.5 h-3.5 text-orange-300 shrink-0" />
-                          ) : (
-                            <Smile className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {!liveTargetSim.isVisitor && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setState((p) => ({ ...p, selectedSimId: liveTargetSim.id }));
-                        setContextMenu(null);
-                      }}
-                      className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/18 text-left text-xs font-semibold text-emerald-300 transition-colors cursor-pointer"
-                    >
-                      Переключитись на цього персонажа
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
+          <PieMenu
+            key={`${contextMenu.kind}-${contextMenu.furnitureId ?? contextMenu.targetSimId ?? ''}-${contextMenu.screenX}-${contextMenu.screenY}`}
+            x={contextMenu.screenX}
+            y={contextMenu.screenY}
+            title={contextMenu.title}
+            info={info}
+            infoColor={infoColor}
+            nodes={nodes}
+            onClose={closeContextMenu}
+          />
         );
       })()}
 
