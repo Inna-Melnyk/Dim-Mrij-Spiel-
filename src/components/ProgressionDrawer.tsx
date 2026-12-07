@@ -280,14 +280,14 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
                           <div
                             className="h-full rounded-full transition-all duration-300"
                             style={{
-                              width: `${prog.level >= 10 ? 100 : prog.xp}%`,
+                              width: `${prog.level >= 10 ? 100 : Math.floor(prog.xp)}%`,
                               backgroundColor: meta.color,
                             }}
                           />
                         </div>
                         <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
                           <span>
-                            {prog.level >= 10 ? 'Максимальний рівень' : `Досвід ${prog.xp}/100`}
+                            {prog.level >= 10 ? 'Максимальний рівень' : `Досвід ${Math.floor(prog.xp)}/100`}
                           </span>
                           {boosted && <span className="text-emerald-300">Бонус риси +35%</span>}
                         </div>

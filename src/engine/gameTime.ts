@@ -1,4 +1,4 @@
-import { HouseLayout, SimAction, SimNeeds } from '../types/game';
+import { HouseLayout, SimAction, SimNeeds, SkillKey } from '../types/game';
 
 /**
  * One clock for the whole game.
@@ -264,3 +264,35 @@ export const CROP_PROGRESS_PER_MINUTE = { dry: 100 / (22 * MINUTES_PER_HOUR), wa
 
 /** The action is running right now (not still walking to it). */
 export const isActionRunning = (a: SimAction | null | undefined): a is SimAction => !!a && a.elapsedSec > 0;
+
+// ---------------------------------------------------------------------------------------------
+// Skills: practice time, like in life-simulation games
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Game hours of practice to go from `level` to `level + 1`: 1 h for 1->2, 2 h for 2->3 ... 9 h for 9->10.
+ * About 45 game hours from level 1 to 10. Each level is still shown as 0..100 XP.
+ */
+export const practiceHoursForLevel = (level: number): number => Math.max(1, level);
+
+/** XP (out of 100 per level) earned by one game minute of practice at this level. */
+export const xpPerPracticeMinute = (level: number): number => 100 / (practiceHoursForLevel(level) * MINUTES_PER_HOUR);
+
+/** A work shift trains the career skill at a quarter pace: an 8-hour shift counts as 2 hours of practice. */
+export const WORK_PRACTICE_EFFICIENCY = 0.25;
+
+const HOBBY_SKILL: Partial<Record<NonNullable<SimAction['hobbyKind']>, SkillKey>> = {
+  paint_easel: 'creativity',
+  code_project: 'programming',
+  plant_garden: 'gardening',
+  tend_garden: 'gardening',
+  harvest_garden: 'gardening',
+  cook_prep: 'cooking',
+  cook_stove: 'cooking',
+};
+
+/** The skill a running action trains (the career skill for work is resolved by the caller). */
+export function practicedSkill(action: SimAction): SkillKey | null {
+  if (action.skillGain) return action.skillGain.skill;
+  return (action.hobbyKind && HOBBY_SKILL[action.hobbyKind]) ?? null;
+}
