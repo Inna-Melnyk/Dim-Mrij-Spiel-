@@ -1,5 +1,29 @@
 import React, { useState } from 'react';
 import {
+  Archive,
+  Armchair,
+  BedDouble,
+  BedSingle,
+  Coffee,
+  Droplets,
+  Dumbbell,
+  Flame,
+  Frame,
+  Lamp,
+  LampFloor,
+  LayoutGrid,
+  Library,
+  Mailbox,
+  Monitor,
+  Puzzle,
+  Refrigerator,
+  Shirt,
+  ShowerHead,
+  Sparkles,
+  Sprout,
+  Sun,
+  Tv,
+  Utensils,
   AppWindow,
   Baby,
   Bed,
@@ -68,56 +92,61 @@ const CAT_LABEL: Record<Cat, string> = Object.fromEntries(
 interface Sub {
   id: string;
   label: string;
+  icon: LucideIcon;
   items: string[];
 }
 
 /** Room catalogs split the way a player looks for things. One item may live in several rooms. */
 const ROOM_SUBS: Record<RoomCat, Sub[]> = {
   living: [
-    { id: 'seats', label: 'Дивани й крісла', items: ['sofa_modern', 'sofa_lshape', 'armchair_fjord'] },
-    { id: 'tables', label: 'Столики', items: ['coffee_table'] },
-    { id: 'media', label: 'ТВ і музика', items: ['tv_console', 'music_speaker'] },
-    { id: 'fire', label: 'Каміни', items: ['living_fireplace', 'fireplace_hygge'] },
-    { id: 'light', label: 'Світло', items: ['floor_lamp'] },
-    { id: 'decor', label: 'Декор', items: ['rug_woven', 'art_stand', 'plant_monstera', 'festive_tree', 'golden_trophy'] },
+    { id: 'seats', label: 'Дивани й крісла', icon: Sofa, items: ['sofa_modern', 'sofa_lshape', 'loveseat', 'armchair_fjord', 'armchair_classic', 'pouf_round'] },
+    { id: 'tables', label: 'Столики', icon: Coffee, items: ['coffee_table', 'side_table'] },
+    { id: 'media', label: 'ТВ і музика', icon: Tv, items: ['tv_console', 'music_speaker'] },
+    { id: 'fire', label: 'Каміни', icon: Flame, items: ['living_fireplace', 'fireplace_hygge'] },
+    { id: 'storage', label: 'Стелажі', icon: Library, items: ['wall_shelf_books', 'bookshelf_tall'] },
+    { id: 'light', label: 'Світло', icon: LampFloor, items: ['floor_lamp', 'table_lamp'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['rug_woven', 'art_stand', 'vase_flowers', 'plant_monstera', 'festive_tree', 'golden_trophy'] },
   ],
   kitchen: [
-    { id: 'cabinets', label: 'Шафки', items: ['kitchen_counter', 'kitchen_island', 'kitchen_sink'] },
-    { id: 'appliances', label: 'Техніка', items: ['kitchen_stove', 'fridge_smart', 'kitchen_dishwasher', 'coffee_bar'] },
-    { id: 'dining', label: 'Столи й стільці', items: ['dining_table'] },
-    { id: 'decor', label: 'Декор', items: ['garden_pot_herb', 'plant_monstera', 'art_stand'] },
+    { id: 'cabinets', label: 'Шафки', icon: Archive, items: ['kitchen_counter', 'kitchen_island', 'kitchen_sink', 'kitchen_tall_cabinet'] },
+    { id: 'appliances', label: 'Техніка', icon: Refrigerator, items: ['kitchen_stove', 'fridge_smart', 'kitchen_dishwasher', 'microwave_cabinet', 'coffee_bar'] },
+    { id: 'tables', label: 'Столи', icon: Utensils, items: ['dining_table', 'dining_table_long', 'cafe_table'] },
+    { id: 'chairs', label: 'Стільці', icon: Armchair, items: ['dining_chair', 'bar_stool'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['fruit_bowl', 'vase_flowers', 'garden_pot_herb', 'plant_monstera', 'art_stand'] },
   ],
   bedroom: [
-    { id: 'beds', label: 'Ліжка', items: ['bed_double', 'bed_single'] },
-    { id: 'nightstands', label: 'Тумбочки', items: ['nightstand_lamp'] },
-    { id: 'storage', label: 'Шафи й комоди', items: ['wardrobe_oak', 'dresser_vanity'] },
-    { id: 'light', label: 'Світло', items: ['floor_lamp', 'nightstand_lamp'] },
-    { id: 'decor', label: 'Декор', items: ['rug_woven', 'art_stand', 'plant_monstera'] },
+    { id: 'beds', label: 'Ліжка', icon: BedDouble, items: ['bed_double', 'bed_queen', 'bed_single'] },
+    { id: 'nightstands', label: 'Тумбочки', icon: Archive, items: ['nightstand_lamp', 'nightstand_simple'] },
+    { id: 'storage', label: 'Шафи й комоди', icon: Shirt, items: ['wardrobe_oak', 'dresser_chest', 'dresser_vanity'] },
+    { id: 'mirrors', label: 'Дзеркала', icon: Frame, items: ['mirror_floor'] },
+    { id: 'light', label: 'Світло', icon: Lamp, items: ['table_lamp', 'floor_lamp'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['rug_woven', 'art_stand', 'vase_flowers', 'plant_monstera'] },
   ],
   kids: [
-    { id: 'beds', label: 'Ліжка', items: ['bed_kids', 'bed_single'] },
-    { id: 'play', label: 'Ігри й творчість', items: ['kids_play_table', 'easel_art', 'chess_table'] },
-    { id: 'storage', label: 'Шафи', items: ['wardrobe_oak', 'bookshelf_tall'] },
-    { id: 'decor', label: 'Декор', items: ['rug_woven', 'floor_lamp', 'plant_monstera'] },
+    { id: 'beds', label: 'Ліжка', icon: BedSingle, items: ['bed_kids', 'bed_single'] },
+    { id: 'play', label: 'Ігри й творчість', icon: Puzzle, items: ['toy_box', 'rocking_horse', 'kids_play_table', 'easel_art', 'chess_table'] },
+    { id: 'storage', label: 'Шафи', icon: Shirt, items: ['kids_wardrobe', 'bookshelf_tall'] },
+    { id: 'light', label: 'Світло', icon: Lamp, items: ['table_lamp', 'floor_lamp'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['teddy_bear', 'rug_woven', 'plant_monstera'] },
   ],
   bath: [
-    { id: 'bath', label: 'Ванни й душ', items: ['bathtub_spa', 'shower_cabin'] },
-    { id: 'toilet', label: 'Туалет', items: ['toilet_modern'] },
-    { id: 'sinks', label: 'Умивальники', items: ['vanity_sink', 'bath_mirror'] },
-    { id: 'decor', label: 'Декор', items: ['plant_monstera', 'rug_woven'] },
+    { id: 'bath', label: 'Ванни й душ', icon: ShowerHead, items: ['bathtub_spa', 'shower_cabin'] },
+    { id: 'toilet', label: 'Туалет', icon: Toilet, items: ['toilet_modern', 'toilet_classic'] },
+    { id: 'sinks', label: 'Умивальники', icon: Droplets, items: ['vanity_sink', 'double_sink', 'bath_mirror'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['towel_rack', 'laundry_basket', 'plant_monstera', 'vase_flowers'] },
   ],
   office: [
-    { id: 'desk', label: 'Робоче місце', items: ['desk_computer', 'office_shelf', 'bookshelf_tall'] },
-    { id: 'hobby', label: 'Хобі', items: ['easel_art', 'guitar_stand', 'piano_grand', 'chess_table'] },
-    { id: 'sport', label: 'Спорт', items: ['treadmill_pro', 'yoga_mat'] },
-    { id: 'decor', label: 'Декор', items: ['plant_monstera', 'art_stand', 'floor_lamp', 'rug_woven'] },
+    { id: 'desk', label: 'Робоче місце', icon: Monitor, items: ['desk_computer', 'desk_simple', 'office_shelf', 'bookshelf_tall'] },
+    { id: 'hobby', label: 'Хобі', icon: Palette, items: ['easel_art', 'guitar_stand', 'drum_kit', 'piano_grand', 'chess_table'] },
+    { id: 'sport', label: 'Спорт', icon: Dumbbell, items: ['treadmill_pro', 'dumbbell_rack', 'yoga_mat'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['globe_stand', 'plant_monstera', 'art_stand', 'table_lamp', 'rug_woven'] },
   ],
   outdoor: [
-    { id: 'plants', label: 'Рослини', items: ['garden_tree', 'garden_planter', 'garden_pot_herb', 'garden_arch'] },
-    { id: 'relax', label: 'Відпочинок', items: ['outdoor_bench', 'sun_lounger', 'patio_table', 'bbq_grill', 'outdoor_pool'] },
-    { id: 'light', label: 'Світло', items: ['garden_lamp'] },
-    { id: 'decor', label: 'Декор', items: ['garden_fountain', 'garden_arch'] },
-    { id: 'useful', label: 'Корисне', items: ['mailbox', 'trash_container'] },
+    { id: 'plants', label: 'Рослини', icon: Sprout, items: ['garden_tree', 'garden_hedge', 'flower_bed', 'garden_planter', 'garden_pot_herb'] },
+    { id: 'relax', label: 'Відпочинок', icon: Sun, items: ['outdoor_bench', 'sun_lounger', 'garden_swing', 'picnic_table', 'patio_table', 'bbq_grill', 'outdoor_pool'] },
+    { id: 'light', label: 'Світло', icon: Lamp, items: ['garden_lamp'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['garden_gnome', 'birdhouse', 'garden_arch', 'garden_fountain'] },
+    { id: 'useful', label: 'Корисне', icon: Mailbox, items: ['mailbox', 'trash_container'] },
   ],
 };
 
@@ -132,6 +161,7 @@ const FALLBACK_ROOM: Record<string, RoomCat> = {
 };
 const MAPPED_IDS = new Set(Object.values(ROOM_SUBS).flatMap((subs) => subs.flatMap((sb) => sb.items)));
 
+/** Floor and wall families; their tab shows a little swatch of the family instead of an icon. */
 const FLOOR_SUBS: Array<{ id: string; label: string; patterns: string[] }> = [
   { id: 'wood', label: 'Паркет і ламінат', patterns: ['wood', 'herringbone', 'deck'] },
   { id: 'tile', label: 'Плитка', patterns: ['tile', 'checker'] },
@@ -146,6 +176,15 @@ const WALL_SUBS: Array<{ id: string; label: string; patterns: string[] }> = [
   { id: 'brick', label: 'Цегла й камінь', patterns: ['brick', 'stonewall'] },
   { id: 'tile', label: 'Плитка', patterns: ['subway', 'tile'] },
 ];
+
+const byPrice = <T extends { price: number }>(list: T[]): T[] => [...list].sort((a, b) => a.price - b.price);
+
+interface Tab {
+  id: string;
+  label: string;
+  icon?: LucideIcon;
+  swatch?: string;
+}
 
 const isRoom = (c: Cat): c is RoomCat => c in ROOM_SUBS;
 
@@ -230,35 +269,43 @@ export const BuildPanel: React.FC<BuildPanelProps> = (props) => {
     const subs = ROOM_SUBS[room];
     if (subId !== 'all') {
       const ids = subs.find((sb) => sb.id === subId)?.items ?? [];
-      return ids.map((id) => owned.find((i) => i.id === id)).filter((i): i is NonNullable<typeof i> => !!i);
+      return byPrice(ids.map((id) => owned.find((i) => i.id === id)).filter((i): i is NonNullable<typeof i> => !!i));
     }
     const ids = new Set(subs.flatMap((sb) => sb.items));
-    return owned.filter(
+    return byPrice(owned).filter(
       (i) =>
         ids.has(i.id) ||
         (!MAPPED_IDS.has(i.id) && !FENCE_IDS.includes(i.id) && FALLBACK_ROOM[i.category] === room)
     );
   };
   const furnitureIn = (c: Cat) =>
-    c === 'fence' ? owned.filter((i) => FENCE_IDS.includes(i.id)) : isRoom(c) ? roomItems(c, sub) : [];
-  const floorsAll = FLOOR_STYLES.filter((f) => !f.packId || state.installedPackIds.includes(f.packId));
-  const wallsAll = WALL_STYLES.filter((w) => !w.packId || state.installedPackIds.includes(w.packId));
+    c === 'fence' ? byPrice(owned.filter((i) => FENCE_IDS.includes(i.id))) : isRoom(c) ? roomItems(c, sub) : [];
+  const floorsAll = byPrice(FLOOR_STYLES).filter((f) => !f.packId || state.installedPackIds.includes(f.packId));
+  const wallsAll = byPrice(WALL_STYLES).filter((w) => !w.packId || state.installedPackIds.includes(w.packId));
   const floorSub = FLOOR_SUBS.find((f) => f.id === sub);
   const wallSub = WALL_SUBS.find((w) => w.id === sub);
   const floors = floorSub ? floorsAll.filter((f) => floorSub.patterns.includes(f.pattern)) : floorsAll;
   const walls = wallSub ? wallsAll.filter((w) => wallSub.patterns.includes(w.pattern)) : wallsAll;
 
-  // Tabs that stick out above the catalog card
-  let subTabs: Array<{ id: string; label: string }> = [];
+  // Tabs that stick out above the catalog card: icons (or a small swatch) instead of words
+  const swatchOf = (st?: { pattern: string; color: string; accentColor?: string; trimColor?: string }) =>
+    st ? surfaceBackground(st.pattern as never, st.color, st.accentColor ?? st.trimColor ?? st.color) : undefined;
+  let subTabs: Tab[] = [];
   if (isRoom(cat))
     subTabs = [
-      { id: 'all', label: 'Усе' },
-      ...ROOM_SUBS[cat].filter((sb) => roomItems(cat, sb.id).length > 0).map(({ id, label }) => ({ id, label })),
+      { id: 'all', label: 'Усе', icon: LayoutGrid },
+      ...ROOM_SUBS[cat].filter((sb) => roomItems(cat, sb.id).length > 0).map(({ id, label, icon }) => ({ id, label, icon })),
     ];
   else if (cat === 'floors')
-    subTabs = [{ id: 'all', label: 'Усе' }, ...FLOOR_SUBS.filter((f) => floorsAll.some((fl) => f.patterns.includes(fl.pattern)))];
+    subTabs = [
+      { id: 'all', label: 'Усе', icon: LayoutGrid },
+      ...FLOOR_SUBS.map((f) => ({ id: f.id, label: f.label, swatch: swatchOf(floorsAll.find((fl) => f.patterns.includes(fl.pattern) && fl.price > 0)) })).filter((t) => t.swatch),
+    ];
   else if (cat === 'walls')
-    subTabs = [{ id: 'all', label: 'Усе' }, ...WALL_SUBS.filter((w) => wallsAll.some((ws) => w.patterns.includes(ws.pattern)))];
+    subTabs = [
+      { id: 'all', label: 'Усе', icon: LayoutGrid },
+      ...WALL_SUBS.map((w) => ({ id: w.id, label: w.label, swatch: swatchOf(wallsAll.find((ws) => w.patterns.includes(ws.pattern))) })).filter((t) => t.swatch),
+    ];
 
   const pickCat = (c: Cat) => {
     setCat(c);
@@ -450,9 +497,9 @@ export const BuildPanel: React.FC<BuildPanelProps> = (props) => {
         ? props.onChangeDoorColor(hex)
         : props.onChangeWindowColor(hex);
     subTabs = [
-      { id: 'wall', label: 'Стіни' },
-      { id: 'door', label: 'Двері' },
-      { id: 'window', label: 'Вікна' },
+      { id: 'wall', label: 'Стіни', icon: BrickWall },
+      { id: 'door', label: 'Двері', icon: DoorOpen },
+      { id: 'window', label: 'Вікна', icon: AppWindow },
     ];
     tiles = (
       <>
@@ -624,25 +671,37 @@ export const BuildPanel: React.FC<BuildPanelProps> = (props) => {
         <div className="flex flex-col min-w-0">
           <div className="flex items-end justify-between gap-2 min-w-0">
             <div
-              className="hud-panel rounded-t-[18px] rounded-b-none border-b-0 h-10 pl-3 pr-1.5 flex items-center gap-1 shrink-0 max-w-full overflow-x-auto thin-scroll"
+              className="hud-panel rounded-t-[18px] rounded-b-none border-b-0 h-10 px-1.5 flex items-center gap-1 shrink-0 max-w-full overflow-x-auto thin-scroll"
               role="tablist"
               aria-label={CAT_LABEL[cat]}
             >
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 shrink-0 pr-1.5">{CAT_LABEL[cat]}</span>
+              {subTabs.length === 0 && (
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 shrink-0 pr-1.5">{CAT_LABEL[cat]}</span>
+              )}
               {subTabs.map((tab) => {
                 const on = activeTab === tab.id;
+                const Icon = tab.icon;
                 return (
                   <button
                     key={tab.id}
                     type="button"
                     role="tab"
                     aria-selected={on}
+                    aria-label={tab.label}
+                    title={tab.label}
                     onClick={() => onTab(tab.id)}
-                    className={`hud-press h-7 px-3 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    className={`hud-press w-10 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
                       on ? 'bg-amber-400 text-slate-950' : 'text-slate-200 hover:bg-white/10'
                     }`}
                   >
-                    {tab.label}
+                    {Icon ? (
+                      <Icon className="w-[18px] h-[18px]" />
+                    ) : (
+                      <span
+                        className={`w-5 h-5 rounded-md border ${on ? 'border-slate-950/60' : 'border-white/25'}`}
+                        style={{ background: tab.swatch }}
+                      />
+                    )}
                   </button>
                 );
               })}

@@ -1,3 +1,4 @@
+import { EXTRA_FURNITURE } from './catalogExtra';
 import {
   AgeGroupId,
   BodyBuildId,
@@ -2271,6 +2272,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     isYardStructure: true,
     interactions: [],
   },
+  ...EXTRA_FURNITURE,
 ];
 
 export const CATALOG_MAP: Record<string, FurnitureCatalogItem> = Object.fromEntries(

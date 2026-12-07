@@ -8,6 +8,7 @@ import {
   ServedMealState,
   SimAppearance,
 } from '../types/game';
+import { buildExtraFurniture } from './modelsExtra';
 import {
   getDynamicComputerScreenTexture,
   getDynamicPaintingTexture,
@@ -27,7 +28,7 @@ export interface FurnitureDynamicState {
   hasMail?: boolean;
 }
 
-function makeFabricMat(color: string | number, maxAniso: number): THREE.MeshPhysicalMaterial {
+export function makeFabricMat(color: string | number, maxAniso: number): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
     color,
     roughness: 0.86,
@@ -40,7 +41,7 @@ function makeFabricMat(color: string | number, maxAniso: number): THREE.MeshPhys
   });
 }
 
-function makeWoodMat(color: string | number, maxAniso: number, gloss = 0.3): THREE.MeshPhysicalMaterial {
+export function makeWoodMat(color: string | number, maxAniso: number, gloss = 0.3): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
     color,
     roughness: 0.52 - gloss * 0.2,
@@ -52,7 +53,7 @@ function makeWoodMat(color: string | number, maxAniso: number, gloss = 0.3): THR
   });
 }
 
-function makeCeramicMat(color: string | number): THREE.MeshPhysicalMaterial {
+export function makeCeramicMat(color: string | number): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
     color,
     roughness: 0.14,
@@ -62,7 +63,7 @@ function makeCeramicMat(color: string | number): THREE.MeshPhysicalMaterial {
   });
 }
 
-function makeMetalMat(color: string | number, roughness = 0.2): THREE.MeshPhysicalMaterial {
+export function makeMetalMat(color: string | number, roughness = 0.2): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
     color,
     roughness,
@@ -71,7 +72,7 @@ function makeMetalMat(color: string | number, roughness = 0.2): THREE.MeshPhysic
   });
 }
 
-function makeStandard(
+export function makeStandard(
   color: string | number,
   roughness = 0.7,
   metalness = 0.04,
@@ -85,7 +86,7 @@ function makeStandard(
   });
 }
 
-function addPart(
+export function addPart(
   parent: THREE.Group,
   geo: THREE.BufferGeometry,
   mat: THREE.Material,
@@ -102,7 +103,7 @@ function addPart(
   return m;
 }
 
-function addContactShadow(parent: THREE.Group, w: number, d: number) {
+export function addContactShadow(parent: THREE.Group, w: number, d: number) {
   const shadow = new THREE.Mesh(
     new THREE.PlaneGeometry(w, d),
     new THREE.MeshBasicMaterial({
@@ -1756,7 +1757,23 @@ export function buildFurnitureModel(
       break;
     }
 
+    case 'bed_queen': {
+      // Double bed frame with a tall upholstered, buttoned headboard
+      const base = buildFurnitureModel('bed_double', primaryColor, maxAniso, dynamicState, materialFinish);
+      const head = makeFabricMat(new THREE.Color(primaryColor).offsetHSL(0, -0.05, -0.08).getHex(), maxAniso);
+      addPart(base, new RoundedBoxGeometry(2.0, 1.36, 0.16, 4, 0.07), head, 0, 0.78, -0.92);
+      for (let i = 0; i < 4; i++)
+        for (let j = 0; j < 2; j++)
+          addPart(base, new THREE.SphereGeometry(0.022, 8, 6), brassMat, -0.6 + i * 0.4, 1.0 + j * 0.25, -0.835);
+      return base;
+    }
+
     default: {
+      const extra = buildExtraFurniture(g, catalogId, primaryColor, maxAniso);
+      if (extra) {
+        [hitW, hitH, hitD] = extra;
+        break;
+      }
       addContactShadow(g, 0.9, 0.9);
       addPart(g, new RoundedBoxGeometry(0.76, 0.5, 0.76, 3, 0.04), fabricMain, 0, 0.25, 0);
       break;

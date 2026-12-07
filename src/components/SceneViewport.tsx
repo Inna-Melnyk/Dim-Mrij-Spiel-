@@ -2401,7 +2401,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
         if (activeFurn) {
           const cid = activeFurn.catalogId;
-          if (anim === 'sleep' && cid === 'bed_double') {
+          if (anim === 'sleep' && (cid === 'bed_double' || cid === 'bed_queen')) {
             // Tucked cozily INSIDE bed on mattress sheet, head on pillow, body under duvet!
             sleepingBedIds.add(activeFurn.instanceId);
             mountLocal(slotSign * 0.42, 0.55, 0.88, 0);
@@ -2424,6 +2424,21 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             sitBodyY = -0.22;
           } else if (anim === 'sit' && cid === 'armchair_fjord') {
             mountLocal(0, 0, 0.06, 0);
+            sitBodyY = -0.22;
+          } else if (anim === 'sit' && (cid === 'armchair_classic' || cid === 'pouf_round' || cid === 'dining_chair' || cid === 'bar_stool')) {
+            mountLocal(0, 0, cid === 'armchair_classic' ? 0.06 : 0, 0);
+            sitBodyY = cid === 'pouf_round' ? -0.28 : -0.22;
+          } else if (anim === 'sit' && (cid === 'loveseat' || cid === 'garden_swing')) {
+            mountLocal(slotSign * 0.37, 0, 0.06, 0);
+            sitBodyY = -0.22;
+          } else if (anim === 'sit' && cid === 'picnic_table') {
+            mountLocal(slotSign * 0.4, 0, 0.45, Math.PI);
+            sitBodyY = -0.24;
+          } else if (anim === 'sit' && cid === 'toilet_classic') {
+            mountLocal(0, 0, 0.08, 0);
+            sitBodyY = -0.25;
+          } else if (anim === 'type' && cid === 'desk_simple') {
+            mountLocal(0, 0, 0.28, Math.PI);
             sitBodyY = -0.22;
           } else if (anim === 'sit' && cid === 'outdoor_bench') {
             mountLocal(slotSign * 0.4, 0, 0.06, 0);
@@ -2455,7 +2470,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             liePitch = Math.PI / 2 - 0.15;
           } else if (anim === 'workout' && cid === 'treadmill_pro') {
             mountLocal(0, 0.15, 0.06, Math.PI);
-          } else if (cid === 'bed_double' || cid === 'bed_single' || cid === 'bed_kids') {
+          } else if (cid === 'bed_double' || cid === 'bed_queen' || cid === 'bed_single' || cid === 'bed_kids') {
             // Sitting on edge of bed
             mountLocal(0, 0, 0.72, 0);
             sitBodyY = -0.2;
