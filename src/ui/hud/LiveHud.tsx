@@ -33,7 +33,7 @@ const GAP = 12;
  * Live-mode interface in the style of life-simulation games, all along the bottom edge:
  * family portraits on the left, clock / speed / money in the centre, and on the right the six
  * section icons as a tab row and the always-open, low info panel below it, in one card.
- * The top bar holds build, view and world tools. The build panel (BottomDock) is shown only in build mode.
+ * The top bar holds build, view and world tools. The build panel (ui/build/BuildPanel) is shown only in build mode.
  */
 export const LiveHud: React.FC<Props> = ({
   state,

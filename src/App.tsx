@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
-import { BottomDock } from './components/BottomDock';
+import { BuildPanel } from './ui/build/BuildPanel';
 import { CasDrawer } from './components/CasDrawer';
 import { CommunityDrawer } from './components/CommunityDrawer';
 import { OfflineBanner, PWAInstallButton } from './components/PWAControls';
@@ -1572,6 +1572,134 @@ export default function App() {
   };
 
   // Wall, Window & Door placement & relocation in Build Mode
+  /** Drag with the wall tool: builds (§30 each) or removes (+§20 each) all wall pieces along the line at once. */
+  const handleWallStroke = useCallback(
+    (edges: Array<{ x: number; z: number; orientation: 'h' | 'v' }>, strokeMode: 'build' | 'erase') => {
+      if (mode !== 'build' || stateRef.current.visitingFriendId) return;
+      const cur = stateRef.current;
+      const byId = new Map(cur.house.walls.map((w) => [w.id, w]));
+      if (strokeMode === 'erase') {
+        const ids = new Set(edges.map((e) => `${e.orientation}_${e.x}_${e.z}`).filter((id) => byId.has(id)));
+        if (ids.size === 0) return;
+        pushBuildSnapshot();
+        soundEngine.playSell();
+        setState((prev) => ({
+          ...prev,
+          money: prev.money + 20 * ids.size,
+          house: { ...prev.house, walls: prev.house.walls.filter((w) => !ids.has(w.id)) },
+        }));
+        return;
+      }
+      const fresh = edges.filter((e) => !byId.has(`${e.orientation}_${e.x}_${e.z}`));
+      if (fresh.length === 0) return;
+      const affordable = Math.min(fresh.length, Math.floor(cur.money / 30));
+      if (affordable === 0) {
+        pushToast('Недостатньо коштів', 'Потрібно §30 за кожен сегмент стіни', 'warning');
+        return;
+      }
+      const toBuild = fresh.slice(0, affordable);
+      pushBuildSnapshot();
+      soundEngine.playPlace();
+      setState((prev) => ({
+        ...prev,
+        money: prev.money - 30 * toBuild.length,
+        house: {
+          ...prev.house,
+          walls: [
+            ...prev.house.walls,
+            ...toBuild.map((e) => ({
+              id: `${e.orientation}_${e.x}_${e.z}`,
+              x: e.x,
+              z: e.z,
+              orientation: e.orientation,
+              opening: 'none' as const,
+            })),
+          ],
+        },
+      }));
+      if (affordable < fresh.length) {
+        pushToast('Не вистачило коштів', `Зведено ${affordable} з ${fresh.length} сегментів`, 'warning');
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mode]
+  );
+
+  /**
+   * Drag with a fence piece: one section per cell, turned along the drag. Where the line meets a
+   * fence running the other way, that piece becomes a corner automatically.
+   */
+  const handleFenceStroke = useCallback(
+    (cells: Array<{ x: number; z: number }>, rotation: 0 | 1 | 2 | 3) => {
+      if (mode !== 'build' || stateRef.current.visitingFriendId) return;
+      const cur = stateRef.current;
+      const color = buildTool.color ?? CATALOG_MAP.fence_wood?.defaultColor ?? '#b79772';
+      const cornerFor = (a: number, b: number): 0 | 1 | 2 | 3 | null => {
+        const set = new Set([a, b]);
+        if (set.has(0) && set.has(1)) return 0;
+        if (set.has(1) && set.has(2)) return 1;
+        if (set.has(2) && set.has(3)) return 2;
+        if (set.has(3) && set.has(0)) return 3;
+        return null;
+      };
+      let furniture = [...cur.house.furniture];
+      let spent = 0;
+      let placed = 0;
+      let skipped = 0;
+      const stamp = Date.now();
+      for (const c of cells) {
+        const here = furniture.find((f) => f.gridX === c.x && f.gridZ === c.z);
+        if (here) {
+          if (here.catalogId === 'fence_wood' && here.rotation !== rotation) {
+            const corner = cornerFor(here.rotation, rotation);
+            if (corner !== null && cur.money - spent >= 15) {
+              furniture = furniture.map((f) =>
+                f.instanceId === here.instanceId ? { ...f, catalogId: 'fence_corner', rotation: corner } : f
+              );
+              spent += 15;
+              placed++;
+              continue;
+            }
+          }
+          if (!(here.catalogId === 'fence_wood' && here.rotation === rotation)) skipped++;
+          continue;
+        }
+        if (cur.money - spent < 25) {
+          skipped++;
+          continue;
+        }
+        if (!canPlaceFurniture({ ...cur.house, furniture }, 'fence_wood', c.x, c.z, rotation)) {
+          skipped++;
+          continue;
+        }
+        furniture.push({
+          instanceId: `furn_${stamp}_${c.x}_${c.z}`,
+          catalogId: 'fence_wood',
+          gridX: c.x,
+          gridZ: c.z,
+          rotation,
+          color,
+        });
+        spent += 25;
+        placed++;
+      }
+      if (placed === 0) {
+        if (skipped > 0) pushToast('Паркан не поставлено', 'Тут уже щось стоїть або не вистачає коштів', 'warning');
+        return;
+      }
+      pushBuildSnapshot();
+      soundEngine.playPlace();
+      setState((prev) => ({
+        ...prev,
+        money: prev.money - spent,
+        stats: { ...prev.stats, furnitureBought: prev.stats.furnitureBought + placed },
+        house: { ...prev.house, furniture },
+      }));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mode, buildTool.color]
+  );
+
   const handleWallEdgeClick = useCallback(
     (x: number, z: number, orientation: 'h' | 'v') => {
       if (mode !== 'build' || stateRef.current.visitingFriendId) return;
@@ -2392,6 +2520,8 @@ export default function App() {
         selectedFurnitureId={selectedFurnitureId}
         floatingFeedbacks={floatingFeedbacks}
         onFloorClick={handleFloorClick}
+        onWallStroke={handleWallStroke}
+        onFenceStroke={handleFenceStroke}
         onFloorPaintCells={handleFloorPaintCells}
         onFurnitureClick={handleFurnitureClick}
         onSimClick={handleSimClick}
@@ -2431,13 +2561,6 @@ export default function App() {
         <PWAInstallButton />
       </header>
 
-      {/* Build mode: the clock strip is hidden, so keep money and the pause hint visible */}
-      {mode === 'build' && (
-        <div className="fixed top-3 left-3 z-20 flex items-center gap-2.5 h-10 px-3.5 rounded-xl bg-[#101a19]/95 border border-white/12 shadow-lg text-xs whitespace-nowrap">
-          <span className="font-mono-num font-extrabold text-emerald-300 text-sm">§{state.money.toLocaleString('uk-UA')}</span>
-          <span className="font-bold text-amber-200">Пауза · Будівництво</span>
-        </div>
-      )}
 
       {/* Compact action HUD: round pictogram with progress ring, queued actions underneath */}
       {mode === 'live' && activeSim && (
@@ -3273,7 +3396,7 @@ export default function App() {
       {/* Offline Status Banner */}
       <OfflineBanner />
 
-      {/* Live mode: Sims-style HUD. Build mode: separate build panel (BottomDock). */}
+      {/* Live mode: Sims-style HUD. Build mode: catalog build panel. */}
       {mode === 'live' ? (
         <LiveHud
           state={state}
@@ -3299,16 +3422,8 @@ export default function App() {
           onTap={() => soundEngine.playTap()}
         />
       ) : (
-      <BottomDock
+      <BuildPanel
         state={state}
-        mode={mode}
-        onSetMode={handleSetMode}
-        wallMode={wallMode}
-        onCycleWallMode={handleCycleWallMode}
-        cameraPreset={cameraPreset}
-        onCycleCamera={handleCycleCamera}
-        onSelectSim={handleSelectSim}
-        onOpenDrawer={handleOpenDrawer}
         buildTool={buildTool}
         onSetBuildTool={(tool) => {
           soundEngine.playTap();

@@ -1,0 +1,447 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {
+  addContactShadow,
+  addPart,
+  makeCeramicMat,
+  makeFabricMat,
+  makeMetalMat,
+  makeStandard,
+  makeWoodMat,
+} from './models';
+
+type Hit = [number, number, number];
+
+const rb = (w: number, h: number, d: number, r = 0.03) => new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
+const cyl = (rt: number, rb2: number, h: number, seg = 16) => new THREE.CylinderGeometry(rt, rb2, h, seg);
+
+/** Four thin legs under a rectangle centred at the origin. */
+function legs(g: THREE.Group, mat: THREE.Material, hx: number, hz: number, h: number, r = 0.025) {
+  for (const [x, z] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]]) addPart(g, cyl(r, r * 0.8, h, 8), mat, x, h / 2, z);
+}
+
+/**
+ * Procedural models for the extra catalog items. Returns the hit box size,
+ * or null when the id is not one of the extra items. Front of each item faces +Z.
+ */
+export function buildExtraFurniture(g: THREE.Group, id: string, color: string, maxAniso: number): Hit | null {
+  const main = makeWoodMat(color, maxAniso, 0.3);
+  const fabric = makeFabricMat(color, maxAniso);
+  const dark = makeWoodMat('#4a311e', maxAniso, 0.3);
+  const warm = makeWoodMat('#9f7247', maxAniso, 0.35);
+  const white = makeCeramicMat('#f8fafc');
+  const chrome = makeMetalMat('#e2e8f0', 0.16);
+  const brass = makeMetalMat('#d4a94e', 0.24);
+  const leaf = makeStandard('#3f8a4f', 0.6, 0.02);
+  const glow = (c: string) => makeStandard(c, 0.6, 0, { emissive: c, emissiveIntensity: 0.55 });
+
+  switch (id) {
+    case 'side_table': {
+      addContactShadow(g, 0.6, 0.6);
+      addPart(g, cyl(0.26, 0.26, 0.04, 24), main, 0, 0.52, 0);
+      addPart(g, cyl(0.03, 0.03, 0.5, 10), dark, 0, 0.26, 0);
+      addPart(g, cyl(0.16, 0.18, 0.03, 20), dark, 0, 0.015, 0);
+      addPart(g, cyl(0.045, 0.04, 0.08, 12), white, 0.08, 0.58, 0.04);
+      return [0.56, 0.6, 0.56];
+    }
+    case 'table_lamp': {
+      addContactShadow(g, 0.4, 0.4);
+      addPart(g, cyl(0.09, 0.11, 0.06, 18), brass, 0, 0.03, 0);
+      addPart(g, cyl(0.015, 0.015, 0.36, 8), brass, 0, 0.24, 0);
+      addPart(g, cyl(0.11, 0.17, 0.2, 20), glow(color), 0, 0.48, 0);
+      return [0.36, 0.6, 0.36];
+    }
+    case 'vase_flowers': {
+      addContactShadow(g, 0.34, 0.34);
+      addPart(g, cyl(0.07, 0.1, 0.3, 18), makeCeramicMat(color), 0, 0.15, 0);
+      const petals = ['#fda4af', '#fde68a', '#f8fafc', '#c4b5fd', '#fb7185'];
+      petals.forEach((p, i) => {
+        const a = (i / petals.length) * Math.PI * 2;
+        addPart(g, cyl(0.006, 0.006, 0.22, 6), leaf, Math.cos(a) * 0.03, 0.38, Math.sin(a) * 0.03);
+        addPart(g, new THREE.SphereGeometry(0.05, 12, 10), makeStandard(p, 0.6), Math.cos(a) * 0.07, 0.5, Math.sin(a) * 0.07);
+      });
+      return [0.3, 0.6, 0.3];
+    }
+    case 'pouf_round': {
+      addContactShadow(g, 0.6, 0.6);
+      addPart(g, cyl(0.27, 0.25, 0.36, 24), fabric, 0, 0.18, 0);
+      addPart(g, new THREE.TorusGeometry(0.255, 0.035, 8, 24), fabric, 0, 0.36, 0).rotation.x = Math.PI / 2;
+      return [0.56, 0.42, 0.56];
+    }
+    case 'armchair_classic': {
+      addContactShadow(g, 0.95, 0.9);
+      legs(g, dark, 0.32, 0.3, 0.14, 0.03);
+      addPart(g, rb(0.86, 0.22, 0.78, 0.06), fabric, 0, 0.25, 0);
+      addPart(g, rb(0.64, 0.16, 0.6, 0.06), fabric, 0, 0.42, 0.05);
+      addPart(g, rb(0.86, 0.6, 0.18, 0.06), fabric, 0, 0.6, -0.32);
+      addPart(g, rb(0.14, 0.34, 0.74, 0.06), fabric, -0.38, 0.46, 0);
+      addPart(g, rb(0.14, 0.34, 0.74, 0.06), fabric, 0.38, 0.46, 0);
+      addPart(g, rb(0.36, 0.3, 0.12, 0.05), makeFabricMat('#f3ead8', maxAniso), 0, 0.62, -0.2).rotation.x = -0.15;
+      return [0.9, 0.95, 0.86];
+    }
+    case 'loveseat': {
+      addContactShadow(g, 1.8, 0.95);
+      legs(g, dark, 0.72, 0.3, 0.14, 0.03);
+      addPart(g, rb(1.66, 0.12, 0.76, 0.03), dark, 0, 0.19, 0);
+      addPart(g, rb(0.72, 0.22, 0.68, 0.06), fabric, -0.37, 0.35, 0.04);
+      addPart(g, rb(0.72, 0.22, 0.68, 0.06), fabric, 0.37, 0.35, 0.04);
+      addPart(g, rb(1.68, 0.5, 0.18, 0.05), fabric, 0, 0.6, -0.3);
+      addPart(g, rb(0.16, 0.38, 0.78, 0.06), fabric, -0.78, 0.46, 0);
+      addPart(g, rb(0.16, 0.38, 0.78, 0.06), fabric, 0.78, 0.46, 0);
+      addPart(g, rb(0.3, 0.28, 0.12, 0.05), makeFabricMat('#f3ead8', maxAniso), -0.5, 0.58, -0.16).rotation.set(-0.15, 0.2, 0.15);
+      return [1.8, 0.92, 0.86];
+    }
+    case 'wall_shelf_books': {
+      addContactShadow(g, 0.9, 0.4);
+      addPart(g, rb(0.86, 1.1, 0.04, 0.01), main, 0, 0.55, -0.16);
+      addPart(g, rb(0.04, 1.1, 0.34, 0.01), main, -0.41, 0.55, 0);
+      addPart(g, rb(0.04, 1.1, 0.34, 0.01), main, 0.41, 0.55, 0);
+      const bookCols = ['#b5654d', '#2f6f5e', '#5b8db8', '#e2d4be', '#7f2f39', '#d4a94e'];
+      [0.03, 0.38, 0.73, 1.08].forEach((y, row) => {
+        addPart(g, rb(0.8, 0.03, 0.32, 0.01), main, 0, y, 0);
+        if (row === 3) return;
+        for (let i = 0; i < 6; i++) {
+          const h = 0.2 + ((i * 7 + row * 3) % 5) * 0.025;
+          addPart(g, new THREE.BoxGeometry(0.06, h, 0.22), makeStandard(bookCols[(i + row) % 6], 0.7), -0.3 + i * 0.075, y + 0.015 + h / 2, 0);
+        }
+        addPart(g, cyl(0.05, 0.05, 0.12, 14), makeCeramicMat('#e2e8f0'), 0.28, y + 0.075, 0);
+      });
+      return [0.88, 1.12, 0.38];
+    }
+    case 'fruit_bowl': {
+      addContactShadow(g, 0.36, 0.36);
+      addPart(g, cyl(0.15, 0.08, 0.1, 22), makeCeramicMat(color), 0, 0.05, 0);
+      [['#dc2626', -0.05, 0], ['#f97316', 0.05, 0.02], ['#84cc16', 0, -0.06], ['#dc2626', 0.02, 0.07]].forEach(([c, x, z]) =>
+        addPart(g, new THREE.SphereGeometry(0.05, 12, 10), makeStandard(c as string, 0.5), x as number, 0.12, z as number)
+      );
+      const banana = addPart(g, new THREE.TorusGeometry(0.08, 0.022, 8, 14, Math.PI * 0.8), makeStandard('#facc15', 0.5), 0, 0.14, 0);
+      banana.rotation.set(Math.PI / 2, 0, 0.4);
+      return [0.34, 0.25, 0.34];
+    }
+    case 'bar_stool': {
+      addContactShadow(g, 0.46, 0.46);
+      addPart(g, cyl(0.2, 0.2, 0.07, 22), fabric, 0, 0.47, 0);
+      addPart(g, cyl(0.025, 0.025, 0.42, 10), chrome, 0, 0.23, 0);
+      addPart(g, cyl(0.18, 0.2, 0.03, 22), chrome, 0, 0.015, 0);
+      addPart(g, new THREE.TorusGeometry(0.13, 0.012, 8, 20), chrome, 0, 0.18, 0).rotation.x = Math.PI / 2;
+      return [0.42, 0.52, 0.42];
+    }
+    case 'dining_chair': {
+      addContactShadow(g, 0.55, 0.55);
+      legs(g, main, 0.18, 0.18, 0.42, 0.022);
+      addPart(g, rb(0.46, 0.05, 0.44, 0.015), main, 0, 0.44, 0);
+      addPart(g, rb(0.42, 0.05, 0.4, 0.02), makeFabricMat('#e9e2d6', maxAniso), 0, 0.48, 0.01);
+      addPart(g, rb(0.46, 0.46, 0.04, 0.015), main, 0, 0.7, -0.2);
+      return [0.5, 0.95, 0.5];
+    }
+    case 'cafe_table': {
+      addContactShadow(g, 0.85, 0.85);
+      addPart(g, cyl(0.42, 0.42, 0.04, 32), main, 0, 0.74, 0);
+      addPart(g, cyl(0.035, 0.035, 0.72, 10), dark, 0, 0.37, 0);
+      addPart(g, cyl(0.24, 0.26, 0.03, 24), dark, 0, 0.015, 0);
+      addPart(g, cyl(0.045, 0.04, 0.08, 12), white, -0.12, 0.8, 0.06);
+      addPart(g, cyl(0.045, 0.04, 0.08, 12), white, 0.14, 0.8, -0.04);
+      addPart(g, cyl(0.05, 0.05, 0.1, 12), makeCeramicMat('#5b8db8'), 0, 0.81, -0.18);
+      return [0.86, 0.85, 0.86];
+    }
+    case 'kitchen_tall_cabinet': {
+      addContactShadow(g, 0.95, 0.66);
+      addPart(g, rb(0.88, 2.0, 0.6, 0.02), main, 0, 1.0, 0);
+      addPart(g, new THREE.BoxGeometry(0.004, 1.9, 0.01), dark, 0, 1.0, 0.3);
+      addPart(g, new THREE.BoxGeometry(0.84, 0.004, 0.01), dark, 0, 0.62, 0.3);
+      addPart(g, cyl(0.012, 0.012, 0.3, 8), chrome, -0.05, 1.25, 0.32);
+      addPart(g, cyl(0.012, 0.012, 0.3, 8), chrome, 0.05, 1.25, 0.32);
+      addPart(g, new THREE.BoxGeometry(0.2, 0.012, 0.012), chrome, 0, 0.5, 0.32);
+      return [0.9, 2.02, 0.64];
+    }
+    case 'microwave_cabinet': {
+      addContactShadow(g, 0.95, 0.66);
+      addPart(g, rb(0.88, 0.86, 0.6, 0.02), main, 0, 0.43, 0);
+      addPart(g, rb(0.92, 0.05, 0.64, 0.015), makeCeramicMat('#e7e5e4'), 0, 0.885, 0);
+      addPart(g, new THREE.BoxGeometry(0.2, 0.012, 0.012), chrome, 0, 0.7, 0.31);
+      addPart(g, new THREE.BoxGeometry(0.2, 0.012, 0.012), chrome, 0, 0.3, 0.31);
+      addPart(g, rb(0.56, 0.32, 0.4, 0.03), makeMetalMat('#334155', 0.3), -0.08, 1.07, -0.04);
+      addPart(g, new THREE.BoxGeometry(0.34, 0.22, 0.01), makeStandard('#0f172a', 0.1, 0.3, { emissive: '#1e3a5f', emissiveIntensity: 0.3 }), -0.14, 1.07, 0.165);
+      addPart(g, new THREE.BoxGeometry(0.1, 0.03, 0.01), glow('#34d399'), 0.14, 1.15, 0.165);
+      return [0.9, 1.25, 0.64];
+    }
+    case 'dining_table_long': {
+      addContactShadow(g, 1.9, 0.95);
+      addPart(g, rb(1.8, 0.06, 0.86, 0.02), main, 0, 0.74, 0);
+      legs(g, main, 0.8, 0.36, 0.72, 0.035);
+      addPart(g, rb(1.2, 0.01, 0.3, 0.005), makeFabricMat('#e9e2d6', maxAniso), 0, 0.775, 0);
+      addPart(g, cyl(0.06, 0.08, 0.14, 14), makeCeramicMat('#5b8db8'), 0, 0.85, 0);
+      [-0.55, 0, 0.55].forEach((x) => addPart(g, cyl(0.1, 0.1, 0.015, 20), white, x, 0.785, 0.26));
+      return [1.86, 0.9, 0.9];
+    }
+    case 'nightstand_simple': {
+      addContactShadow(g, 0.55, 0.5);
+      addPart(g, rb(0.48, 0.5, 0.42, 0.02), main, 0, 0.29, 0);
+      legs(g, dark, 0.2, 0.17, 0.05, 0.02);
+      addPart(g, new THREE.BoxGeometry(0.44, 0.004, 0.01), dark, 0, 0.36, 0.21);
+      addPart(g, cyl(0.02, 0.02, 0.02, 10), brass, 0, 0.45, 0.22).rotation.x = Math.PI / 2;
+      addPart(g, rb(0.14, 0.03, 0.2, 0.01), makeStandard('#7f2f39', 0.7), 0.08, 0.555, 0);
+      return [0.5, 0.6, 0.46];
+    }
+    case 'dresser_chest': {
+      addContactShadow(g, 1.0, 0.6);
+      addPart(g, rb(0.94, 0.86, 0.5, 0.02), main, 0, 0.49, 0);
+      legs(g, dark, 0.42, 0.2, 0.06, 0.025);
+      [0.25, 0.5, 0.75].forEach((y) => {
+        addPart(g, new THREE.BoxGeometry(0.9, 0.004, 0.01), dark, 0, y + 0.13, 0.25);
+        addPart(g, new THREE.BoxGeometry(0.16, 0.014, 0.014), brass, 0, y, 0.26);
+      });
+      addPart(g, cyl(0.05, 0.06, 0.16, 14), makeCeramicMat('#e2d4be'), 0.3, 1.0, 0);
+      return [0.96, 1.08, 0.54];
+    }
+    case 'mirror_floor': {
+      addContactShadow(g, 0.6, 0.4);
+      const frame = makeMetalMat(color, 0.25);
+      const mir = addPart(g, rb(0.54, 1.6, 0.04, 0.02), frame, 0, 0.84, -0.06);
+      mir.rotation.x = -0.12;
+      const glass = addPart(g, new THREE.BoxGeometry(0.46, 1.5, 0.01), makeMetalMat('#dceefa', 0.04), 0, 0.84, -0.035);
+      glass.rotation.x = -0.12;
+      addPart(g, cyl(0.015, 0.015, 0.7, 8), frame, 0, 0.35, -0.24).rotation.x = 0.5;
+      return [0.56, 1.66, 0.4];
+    }
+    case 'bed_queen': {
+      // Handled in models.ts (reuses the double bed with an upholstered headboard)
+      return null;
+    }
+    case 'teddy_bear': {
+      addContactShadow(g, 0.3, 0.3);
+      const fur = makeFabricMat(color, maxAniso);
+      addPart(g, new THREE.SphereGeometry(0.11, 16, 12), fur, 0, 0.12, 0).scale.set(1, 1.1, 0.9);
+      addPart(g, new THREE.SphereGeometry(0.085, 16, 12), fur, 0, 0.3, 0.01);
+      [-0.07, 0.07].forEach((x) => {
+        addPart(g, new THREE.SphereGeometry(0.035, 10, 8), fur, x, 0.38, 0);
+        addPart(g, new THREE.SphereGeometry(0.04, 10, 8), fur, x * 1.4, 0.14, 0.05);
+        addPart(g, new THREE.SphereGeometry(0.045, 10, 8), fur, x, 0.04, 0.08);
+        addPart(g, new THREE.SphereGeometry(0.012, 8, 6), makeStandard('#111827', 0.3), x * 0.45, 0.32, 0.085);
+      });
+      addPart(g, new THREE.SphereGeometry(0.035, 10, 8), makeFabricMat('#f3ead8', maxAniso), 0, 0.28, 0.08);
+      addPart(g, new THREE.SphereGeometry(0.012, 8, 6), makeStandard('#111827', 0.3), 0, 0.29, 0.11);
+      return [0.3, 0.42, 0.3];
+    }
+    case 'toy_box': {
+      addContactShadow(g, 0.8, 0.55);
+      addPart(g, rb(0.72, 0.42, 0.46, 0.03), main, 0, 0.21, 0);
+      const lid = addPart(g, rb(0.74, 0.05, 0.48, 0.02), makeWoodMat('#f1f5f9', maxAniso), 0, 0.47, -0.16);
+      lid.rotation.x = -0.9;
+      lid.position.set(0, 0.6, -0.3);
+      [['#ef4444', -0.18], ['#facc15', 0.02], ['#22c55e', 0.2]].forEach(([c, x]) =>
+        addPart(g, new THREE.BoxGeometry(0.12, 0.12, 0.12), makeStandard(c as string, 0.5), x as number, 0.45, 0.02).rotation.set(0.3, 0.5, 0)
+      );
+      addPart(g, new THREE.SphereGeometry(0.08, 14, 10), makeStandard('#3b82f6', 0.4), 0.12, 0.47, 0.1);
+      return [0.74, 0.7, 0.5];
+    }
+    case 'rocking_horse': {
+      addContactShadow(g, 0.8, 0.4);
+      [-0.13, 0.13].forEach((z) => {
+        const rocker = addPart(g, new THREE.TorusGeometry(0.7, 0.025, 8, 24, Math.PI * 0.42), dark, 0, 0.72, z);
+        rocker.rotation.z = Math.PI + Math.PI * 0.29;
+      });
+      const body = makeWoodMat(color, maxAniso, 0.4);
+      addPart(g, rb(0.5, 0.2, 0.18, 0.08), body, 0, 0.42, 0);
+      [[-0.16, -0.06], [0.16, -0.06], [-0.16, 0.06], [0.16, 0.06]].forEach(([x, z]) => addPart(g, cyl(0.025, 0.025, 0.26, 8), body, x, 0.22, z));
+      addPart(g, rb(0.14, 0.28, 0.14, 0.05), body, 0.24, 0.6, 0).rotation.z = -0.4;
+      addPart(g, rb(0.2, 0.1, 0.12, 0.04), body, 0.34, 0.7, 0);
+      addPart(g, rb(0.18, 0.04, 0.2, 0.015), makeStandard('#b91c1c', 0.6), -0.02, 0.54, 0);
+      addPart(g, rb(0.06, 0.24, 0.03, 0.01), makeStandard('#5c3a21', 0.8), 0.18, 0.66, 0).rotation.z = -0.4;
+      return [0.8, 0.8, 0.36];
+    }
+    case 'kids_wardrobe': {
+      addContactShadow(g, 0.9, 0.55);
+      addPart(g, rb(0.84, 1.3, 0.48, 0.03), makeWoodMat('#f8fafc', maxAniso), 0, 0.67, 0);
+      addPart(g, rb(0.39, 1.16, 0.02, 0.01), main, -0.205, 0.7, 0.245);
+      addPart(g, rb(0.39, 1.16, 0.02, 0.01), makeWoodMat('#fde68a', maxAniso), 0.205, 0.7, 0.245);
+      [-0.04, 0.04].forEach((x) => addPart(g, new THREE.SphereGeometry(0.025, 10, 8), makeStandard('#f97316', 0.5), x, 0.75, 0.27));
+      addPart(g, new THREE.SphereGeometry(0.07, 14, 10), makeStandard('#fde68a', 0.4), 0.2, 1.4, 0);
+      return [0.86, 1.48, 0.5];
+    }
+    case 'laundry_basket': {
+      addContactShadow(g, 0.45, 0.45);
+      addPart(g, cyl(0.18, 0.15, 0.42, 18, ), makeFabricMat(color, maxAniso), 0, 0.21, 0);
+      addPart(g, new THREE.TorusGeometry(0.18, 0.018, 8, 20), makeWoodMat('#c4a77d', maxAniso), 0, 0.42, 0).rotation.x = Math.PI / 2;
+      addPart(g, rb(0.22, 0.08, 0.16, 0.04), makeFabricMat('#5b8db8', maxAniso), 0.04, 0.44, 0).rotation.z = 0.3;
+      return [0.4, 0.5, 0.4];
+    }
+    case 'towel_rack': {
+      addContactShadow(g, 0.6, 0.35);
+      const metal = makeMetalMat(color, 0.2);
+      [-0.24, 0.24].forEach((x) => addPart(g, cyl(0.015, 0.015, 1.0, 8), metal, x, 0.5, 0));
+      addPart(g, cyl(0.15, 0.17, 0.02, 18), metal, 0, 0.01, 0);
+      [0.55, 0.78].forEach((y) => addPart(g, cyl(0.012, 0.012, 0.5, 8), metal, 0, y, 0).rotation.z = Math.PI / 2);
+      addPart(g, rb(0.36, 0.32, 0.04, 0.02), makeFabricMat('#f8fafc', maxAniso), 0, 0.66, 0.02);
+      addPart(g, rb(0.3, 0.26, 0.04, 0.02), makeFabricMat('#7dd3fc', maxAniso), 0, 0.88, -0.02);
+      return [0.56, 1.02, 0.3];
+    }
+    case 'toilet_classic': {
+      addContactShadow(g, 0.55, 0.75);
+      const cer = makeCeramicMat(color);
+      addPart(g, cyl(0.15, 0.12, 0.38, 20), cer, 0, 0.19, 0.06);
+      addPart(g, cyl(0.2, 0.18, 0.06, 24), cer, 0, 0.41, 0.08).scale.set(1, 1, 1.15);
+      addPart(g, new THREE.TorusGeometry(0.17, 0.025, 8, 24), makeCeramicMat('#e2e8f0'), 0, 0.45, 0.08).rotation.x = Math.PI / 2;
+      addPart(g, rb(0.42, 0.36, 0.18, 0.03), cer, 0, 0.62, -0.22);
+      addPart(g, rb(0.46, 0.04, 0.22, 0.015), cer, 0, 0.82, -0.22);
+      addPart(g, rb(0.06, 0.02, 0.03, 0.008), chrome, 0.12, 0.76, -0.12);
+      return [0.5, 0.86, 0.7];
+    }
+    case 'double_sink': {
+      addContactShadow(g, 1.8, 0.62);
+      addPart(g, rb(1.7, 0.78, 0.52, 0.02), main, 0, 0.39, 0);
+      addPart(g, rb(1.74, 0.05, 0.56, 0.015), makeCeramicMat('#f1f5f9'), 0, 0.8, 0);
+      [-0.42, 0.42].forEach((x) => {
+        addPart(g, cyl(0.17, 0.13, 0.1, 22), white, x, 0.87, 0.02);
+        addPart(g, cyl(0.012, 0.012, 0.18, 8), chrome, x, 0.92, -0.18);
+        addPart(g, cyl(0.01, 0.01, 0.1, 8), chrome, x, 1.0, -0.13).rotation.x = Math.PI / 2;
+        addPart(g, new THREE.BoxGeometry(0.004, 0.6, 0.01), dark, x < 0 ? -0.425 : 0.425, 0.4, 0.26);
+      });
+      addPart(g, rb(1.5, 0.8, 0.04, 0.02), makeMetalMat('#dceefa', 0.05), 0, 1.5, -0.24);
+      addPart(g, rb(1.56, 0.86, 0.03, 0.02), brass, 0, 1.5, -0.265);
+      return [1.76, 1.95, 0.56];
+    }
+    case 'globe_stand': {
+      addContactShadow(g, 0.5, 0.5);
+      [0, 1, 2].forEach((i) => {
+        const a = (i / 3) * Math.PI * 2;
+        const l = addPart(g, cyl(0.015, 0.015, 0.55, 8), dark, Math.cos(a) * 0.12, 0.27, Math.sin(a) * 0.12);
+        l.rotation.set(Math.sin(a) * 0.2, 0, -Math.cos(a) * 0.2);
+      });
+      addPart(g, new THREE.SphereGeometry(0.22, 24, 18), makeStandard(color, 0.55), 0, 0.82, 0);
+      addPart(g, new THREE.SphereGeometry(0.223, 12, 8, 0, Math.PI * 0.7, 0.6, 1.2), makeStandard('#84cc16', 0.7), 0, 0.82, 0);
+      const ring = addPart(g, new THREE.TorusGeometry(0.25, 0.012, 8, 32), brass, 0, 0.82, 0);
+      ring.rotation.y = Math.PI / 2;
+      ring.rotation.x = 0.4;
+      return [0.5, 1.08, 0.5];
+    }
+    case 'desk_simple': {
+      addContactShadow(g, 0.95, 0.9);
+      addPart(g, rb(0.9, 0.04, 0.55, 0.015), main, 0, 0.74, -0.18);
+      legs(g, main, 0.41, 0.22, 0.72, 0.022);
+      g.children.slice(-4).forEach((c) => (c.position.z -= 0.18));
+      addPart(g, rb(0.3, 0.02, 0.22, 0.005), makeStandard('#f8fafc', 0.8), -0.12, 0.77, -0.14);
+      addPart(g, cyl(0.04, 0.04, 0.1, 12), makeCeramicMat('#5b8db8'), 0.3, 0.81, -0.32);
+      addPart(g, cyl(0.06, 0.07, 0.03, 14), dark, 0.3, 0.77, -0.32 + 0.12);
+      // Chair
+      addPart(g, rb(0.42, 0.05, 0.4, 0.015), warm, 0, 0.45, 0.28);
+      legs(g, warm, 0.17, 0.16, 0.43, 0.018);
+      g.children.slice(-4).forEach((c) => (c.position.z += 0.28));
+      addPart(g, rb(0.42, 0.36, 0.04, 0.015), warm, 0, 0.66, 0.47);
+      return [0.92, 0.9, 0.92];
+    }
+    case 'dumbbell_rack': {
+      addContactShadow(g, 0.85, 0.5);
+      const frame = makeMetalMat('#1f2937', 0.3);
+      [-0.36, 0.36].forEach((x) => addPart(g, rb(0.05, 0.7, 0.36, 0.01), frame, x, 0.35, 0));
+      [0.28, 0.56].forEach((y, row) => {
+        addPart(g, rb(0.76, 0.03, 0.3, 0.01), frame, 0, y, 0);
+        for (let i = 0; i < 4; i++) {
+          const x = -0.24 + i * 0.16;
+          const r = 0.045 + (row === 0 ? 0.015 : 0) + i * 0.004;
+          addPart(g, cyl(0.012, 0.012, 0.16, 8), chrome, x, y + 0.06, 0).rotation.x = Math.PI / 2;
+          [-0.07, 0.07].forEach((z) => addPart(g, cyl(r, r, 0.035, 14), makeMetalMat(color, 0.35), x, y + 0.06, z).rotation.x = Math.PI / 2);
+        }
+      });
+      return [0.8, 0.72, 0.4];
+    }
+    case 'drum_kit': {
+      addContactShadow(g, 0.95, 0.9);
+      const shell = makeStandard(color, 0.3, 0.2, { clearcoat: 1 } as never);
+      const head = makeStandard('#f8fafc', 0.6);
+      const bass = addPart(g, cyl(0.25, 0.25, 0.3, 24), shell, 0, 0.27, 0.05);
+      bass.rotation.x = Math.PI / 2;
+      addPart(g, cyl(0.24, 0.24, 0.01, 24), head, 0, 0.27, 0.205).rotation.x = Math.PI / 2;
+      [[-0.18, 0.62, 0.0], [0.18, 0.62, 0.0]].forEach(([x, y, z]) => {
+        addPart(g, cyl(0.11, 0.11, 0.12, 18), shell, x, y, z);
+        addPart(g, cyl(0.105, 0.105, 0.01, 18), head, x, y + 0.065, z);
+      });
+      addPart(g, cyl(0.14, 0.14, 0.22, 20), shell, 0.34, 0.36, 0.2);
+      addPart(g, cyl(0.135, 0.135, 0.01, 20), head, 0.34, 0.475, 0.2);
+      [[-0.38, 0.95, -0.1], [0.4, 0.85, -0.15]].forEach(([x, y, z]) => {
+        addPart(g, cyl(0.01, 0.01, y, 8), chrome, x, y / 2, z);
+        addPart(g, cyl(0.17, 0.17, 0.008, 24), makeMetalMat('#d4a94e', 0.22), x, y, z);
+      });
+      addPart(g, cyl(0.13, 0.13, 0.06, 16), makeFabricMat('#111827', maxAniso), -0.05, 0.46, 0.42);
+      addPart(g, cyl(0.015, 0.015, 0.44, 8), chrome, -0.05, 0.22, 0.42);
+      return [0.95, 1.0, 0.9];
+    }
+    case 'garden_gnome': {
+      addContactShadow(g, 0.3, 0.3);
+      addPart(g, cyl(0.09, 0.11, 0.18, 14), makeStandard('#2563eb', 0.6), 0, 0.09, 0);
+      addPart(g, new THREE.SphereGeometry(0.07, 14, 10), makeStandard('#fcd9b6', 0.6), 0, 0.25, 0);
+      addPart(g, new THREE.ConeGeometry(0.075, 0.2, 14), makeStandard(color, 0.6), 0, 0.39, 0);
+      addPart(g, new THREE.ConeGeometry(0.06, 0.12, 12), makeStandard('#f8fafc', 0.8), 0, 0.19, 0.05).rotation.x = Math.PI;
+      return [0.26, 0.5, 0.26];
+    }
+    case 'garden_hedge': {
+      addContactShadow(g, 0.95, 0.95);
+      const hedge = makeStandard(color, 0.85, 0.01);
+      addPart(g, rb(0.88, 0.7, 0.88, 0.14), hedge, 0, 0.36, 0);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        addPart(g, new THREE.SphereGeometry(0.2, 10, 8), makeStandard(new THREE.Color(color).offsetHSL(0, 0.05, 0.05).getHex(), 0.85), Math.cos(a) * 0.3, 0.62, Math.sin(a) * 0.3);
+      }
+      return [0.92, 0.8, 0.92];
+    }
+    case 'birdhouse': {
+      addContactShadow(g, 0.4, 0.4);
+      addPart(g, cyl(0.03, 0.035, 1.2, 8), dark, 0, 0.6, 0);
+      addPart(g, rb(0.26, 0.26, 0.24, 0.015), main, 0, 1.33, 0);
+      const roofMat = makeStandard('#b5654d', 0.7);
+      const r1 = addPart(g, rb(0.18, 0.02, 0.3, 0.005), roofMat, -0.08, 1.5, 0);
+      r1.rotation.z = 0.7;
+      const r2 = addPart(g, rb(0.18, 0.02, 0.3, 0.005), roofMat, 0.08, 1.5, 0);
+      r2.rotation.z = -0.7;
+      addPart(g, cyl(0.04, 0.04, 0.01, 16), makeStandard('#111827', 0.9), 0, 1.36, 0.121).rotation.x = Math.PI / 2;
+      addPart(g, cyl(0.008, 0.008, 0.06, 6), dark, 0, 1.28, 0.15).rotation.x = Math.PI / 2;
+      return [0.32, 1.6, 0.32];
+    }
+    case 'flower_bed': {
+      addContactShadow(g, 0.95, 0.95);
+      addPart(g, rb(0.86, 0.16, 0.86, 0.03), makeStandard('#a8a29e', 0.9), 0, 0.08, 0);
+      addPart(g, rb(0.78, 0.06, 0.78, 0.02), makeStandard('#4a3424', 0.95), 0, 0.15, 0);
+      const cols = [color, '#fde68a', '#f8fafc', color, '#c4b5fd'];
+      for (let i = 0; i < 9; i++) {
+        const x = -0.26 + (i % 3) * 0.26;
+        const z = -0.26 + Math.floor(i / 3) * 0.26;
+        addPart(g, new THREE.SphereGeometry(0.09, 10, 8), leaf, x, 0.24, z);
+        addPart(g, new THREE.SphereGeometry(0.05, 10, 8), makeStandard(cols[i % cols.length], 0.6), x, 0.32, z);
+      }
+      return [0.9, 0.4, 0.9];
+    }
+    case 'garden_swing': {
+      addContactShadow(g, 1.9, 0.95);
+      const frame = makeWoodMat(color, maxAniso, 0.3);
+      [-0.88, 0.88].forEach((x) => {
+        const a = addPart(g, rb(0.06, 1.85, 0.06, 0.015), frame, x, 0.9, -0.3);
+        a.rotation.x = 0.28;
+        const b = addPart(g, rb(0.06, 1.85, 0.06, 0.015), frame, x, 0.9, 0.3);
+        b.rotation.x = -0.28;
+      });
+      addPart(g, rb(1.86, 0.08, 0.08, 0.02), frame, 0, 1.78, 0);
+      addPart(g, rb(1.9, 0.04, 0.9, 0.01), makeFabricMat('#2f6f5e', maxAniso), 0, 1.84, 0);
+      [-0.5, 0.5].forEach((x) => addPart(g, cyl(0.008, 0.008, 1.2, 6), chrome, x, 1.18, 0));
+      addPart(g, rb(1.2, 0.06, 0.5, 0.02), frame, 0, 0.56, 0.04);
+      addPart(g, rb(1.2, 0.4, 0.05, 0.02), frame, 0, 0.8, -0.2).rotation.x = -0.15;
+      addPart(g, rb(1.1, 0.08, 0.44, 0.03), makeFabricMat('#f3ead8', maxAniso), 0, 0.62, 0.04);
+      return [1.9, 1.9, 0.9];
+    }
+    case 'picnic_table': {
+      addContactShadow(g, 1.9, 0.95);
+      const wood = makeWoodMat(color, maxAniso, 0.2);
+      for (let i = 0; i < 4; i++) addPart(g, rb(1.7, 0.04, 0.13, 0.01), wood, 0, 0.72, -0.21 + i * 0.14);
+      [-0.36, 0.36].forEach((z) => addPart(g, rb(1.7, 0.04, 0.22, 0.01), wood, 0, 0.44, z * 1.25));
+      [-0.62, 0.62].forEach((x) => {
+        const l1 = addPart(g, rb(0.05, 0.86, 0.06, 0.01), wood, x, 0.38, 0);
+        l1.rotation.x = 0.55;
+        const l2 = addPart(g, rb(0.05, 0.86, 0.06, 0.01), wood, x, 0.38, 0);
+        l2.rotation.x = -0.55;
+        addPart(g, rb(0.05, 0.05, 1.0, 0.01), wood, x, 0.4, 0);
+      });
+      return [1.8, 0.8, 0.94];
+    }
+    default:
+      return null;
+  }
+}

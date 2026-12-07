@@ -11,7 +11,7 @@ interface Props {
 }
 
 /**
- * Top-bar group: walls and camera view (live mode) plus the build-mode button.
+ * Top-bar group: walls and camera view plus the build-mode button.
  * In build mode the same button brings the player back to live mode.
  * Placeholder position until the top bar gets its own redesign.
  */
@@ -19,7 +19,7 @@ export const TopViewControls: React.FC<Props> = ({ isBuild, buildDisabled, onTog
   const { t } = useT();
   return (
     <div className="flex items-center gap-1.5">
-      {!isBuild && (
+      {(
         <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-[#101a19]/95 border border-white/12 shadow-lg">
           <button
             type="button"
