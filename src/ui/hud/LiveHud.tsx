@@ -13,7 +13,7 @@ interface Props {
   onOpenDrawer: (d: ActiveDrawer) => void;
   onGoToWork: (simId: string) => void;
   onTogglePause: () => void;
-  onToggleFast: () => void;
+  onSetSpeed: (speed: 1 | 2 | 3) => void;
   onCycleWeather: () => void;
   onTap?: () => void;
 }
@@ -26,7 +26,7 @@ const useViewportWidth = () =>
   useSyncExternalStore(subscribeResize, () => window.innerWidth, () => 1024);
 
 // Approximate widths (unscaled px) of the fixed parts of the bottom row
-const CLOCK_W = 306;
+const CLOCK_W = 370;
 const GAP = 12;
 
 /**
@@ -42,7 +42,7 @@ export const LiveHud: React.FC<Props> = ({
   onOpenDrawer,
   onGoToWork,
   onTogglePause,
-  onToggleFast,
+  onSetSpeed,
   onCycleWeather,
   onTap,
 }) => {
@@ -69,7 +69,9 @@ export const LiveHud: React.FC<Props> = ({
   const leftNeed = Math.min(400, 30 + 68 * ps + others * (48 * ps + 18) + (household.length < 6 ? 46 : 0));
   const rowW = (vw - 24) / scale;
   const clockInRow = rowW - leftNeed - CLOCK_W - GAP * 3 >= 330;
-  const free = rowW - leftNeed - GAP * 2 - (clockInRow ? CLOCK_W + GAP : 0);
+  // When the clock sits above the portraits, the left column is at least as wide as the clock
+  const leftCol = clockInRow ? leftNeed : Math.max(leftNeed, CLOCK_W);
+  const free = rowW - leftCol - GAP * 2 - (clockInRow ? CLOCK_W + GAP : 0);
   const panelW = Math.round(Math.max(300, Math.min(460, free)));
   const leftMax = rowW - panelW - GAP * 2 - (clockInRow ? CLOCK_W + GAP : 0);
 
@@ -81,7 +83,7 @@ export const LiveHud: React.FC<Props> = ({
       money={state.money}
       weather={state.weather ?? 'sunny'}
       onTogglePause={onTogglePause}
-      onToggleFast={onToggleFast}
+      onSetSpeed={onSetSpeed}
       onCycleWeather={onCycleWeather}
     />
   );
