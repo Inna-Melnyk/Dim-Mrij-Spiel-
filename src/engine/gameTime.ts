@@ -127,8 +127,8 @@ export const WORK_SHIFT_MINUTES = 8 * MINUTES_PER_HOUR;
  */
 export const AT_WORK_DECAY: Partial<Record<keyof SimNeeds, number>> = { bladder: 0, social: 0, hunger: 0.5, fun: 0.5 };
 
-/** Bladder empties at half speed while asleep, so a full night does not end in an emergency. */
-export const SLEEP_BLADDER_DECAY = 0.5;
+/** While asleep bladder and hunger drop at half speed, so a Sim wakes up neither desperate nor starving. */
+export const SLEEP_DECAY: Partial<Record<keyof SimNeeds, number>> = { bladder: 0.5, hunger: 0.5 };
 
 /** Exact lengths for single interactions, by interaction id (prefix before the timestamp). */
 const MINUTES_BY_ID: Record<string, number> = {

@@ -8,7 +8,7 @@ import {
   AT_WORK_DECAY,
   CROP_PROGRESS_PER_MINUTE,
   isActionRunning,
-  SLEEP_BLADDER_DECAY,
+  SLEEP_DECAY,
 } from './gameTime';
 import {
   CAREERS,
@@ -1323,7 +1323,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
         perNeed: {
           energy: hasActive ? 0.75 : 1,
           hygiene: hasNeat ? 0.65 : 1,
-          ...(asleep ? { bladder: SLEEP_BLADDER_DECAY } : {}),
+          ...(asleep ? SLEEP_DECAY : {}),
           ...(atWork ? AT_WORK_DECAY : {}),
         },
         paused: running ? needsRestoredBy(running) : undefined,
