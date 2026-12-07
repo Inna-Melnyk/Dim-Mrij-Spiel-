@@ -24,6 +24,7 @@ import {
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
 import { BuildPanel } from './ui/build/BuildPanel';
+import { MAX_CATCHUP_REAL_SEC, MAX_REAL_STEP_SEC } from './engine/gameTime';
 import { CasDrawer } from './components/CasDrawer';
 import { CommunityDrawer } from './components/CommunityDrawer';
 import { OfflineBanner, PWAInstallButton } from './components/PWAControls';
@@ -344,7 +345,10 @@ export default function App() {
     ]);
   }, []);
 
-  // Deterministic real-time simulation loop (auto-pauses cleanly in Build Mode!)
+  // The one game clock driver: every 100 ms the real time since the last tick is handed to
+  // stepSimulation, which turns it into game minutes (1 s = 1 game minute at 1x) and moves
+  // the clock, needs and actions together. Nothing else keeps its own timer for game time.
+  // Auto-pauses in Build Mode.
   useEffect(() => {
     let lastTime = performance.now();
     const timer = window.setInterval(() => {
@@ -361,16 +365,31 @@ export default function App() {
 
       if (stateRef.current.speed === 0 || modeRef.current === 'build') return;
 
-      const res = stepSimulation(stateRef.current, dt);
-      stateRef.current = res.state;
-      setState(res.state);
-
-      if (res.celebrated) soundEngine.playCelebrate();
-      if (res.events.length > 0) {
-        res.events.forEach((ev) => pushToast(ev.title, ev.subtitle, ev.kind));
+      // A busy frame can delay this tick; cover the whole real gap in sub-steps so the game clock
+      // never falls behind real time (capped, so a sleeping tab does not fast-forward the day).
+      let remaining = Math.min(dt, MAX_CATCHUP_REAL_SEC);
+      let next = stateRef.current;
+      let celebrated = false;
+      const events: ReturnType<typeof stepSimulation>['events'] = [];
+      const feedbacks: FloatingFeedback[] = [];
+      while (remaining > 1e-6) {
+        const slice = Math.min(remaining, MAX_REAL_STEP_SEC);
+        remaining -= slice;
+        const res = stepSimulation(next, slice);
+        next = res.state;
+        celebrated = celebrated || res.celebrated;
+        events.push(...res.events);
+        feedbacks.push(...res.feedbacks);
       }
-      if (res.feedbacks.length > 0) {
-        pushFeedbacks(res.feedbacks);
+      stateRef.current = next;
+      setState(next);
+
+      if (celebrated) soundEngine.playCelebrate();
+      if (events.length > 0) {
+        events.forEach((ev) => pushToast(ev.title, ev.subtitle, ev.kind));
+      }
+      if (feedbacks.length > 0) {
+        pushFeedbacks(feedbacks);
       }
     }, 100);
 
@@ -3407,7 +3426,8 @@ export default function App() {
           }}
           onToggleFast={() => {
             soundEngine.playTap();
-            setState((p) => ({ ...p, speed: p.speed === 3 ? 1 : 3 }));
+            // 1x -> 2x -> 3x -> 1x (from pause it resumes at 1x)
+            setState((p) => ({ ...p, speed: p.speed === 0 || p.speed === 3 ? 1 : ((p.speed + 1) as 2 | 3) }));
           }}
           onCycleWeather={() => {
             soundEngine.playTap();
