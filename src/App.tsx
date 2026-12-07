@@ -2802,27 +2802,6 @@ export default function App() {
               onSelect: () => handleChangeLookAt(fid),
             });
           }
-          if (!visiting) {
-            nodes.push({
-              id: 'move_furniture',
-              label: 'Перемістити',
-              icon: '🔨',
-              tone: 'build',
-              title: 'Режим будівництва: перемістити, повернути або продати',
-              onSelect: () => {
-                soundEngine.playTap();
-                setMode('build');
-                setBuildTool({ kind: 'select', rotation: 0 });
-                setSelectedFurnitureId(fid);
-                setContextMenu(null);
-              },
-            });
-          }
-          // Build stays last even when the list is paged behind "Ще…"
-          if (nodes.length > 6) {
-            const build = nodes.pop()!;
-            nodes.splice(4, 0, build);
-          }
         }
 
         if (contextMenu.kind === 'self' && activeSim) {
