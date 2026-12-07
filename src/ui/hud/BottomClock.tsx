@@ -29,7 +29,7 @@ export const BottomClock: React.FC<Props> = ({
   const WeatherIcon = weather === 'rain' ? CloudRain : weather === 'cloudy' ? Cloud : Sun;
   const weatherColor = weather === 'rain' ? '#7dd3fc' : weather === 'cloudy' ? '#cbd5e1' : '#fcd34d';
   const paused = speed === 0;
-  const fast = speed === 3;
+  const fast = speed > 1;
   return (
     <div className="hud-panel rounded-full flex items-center gap-1 p-1 pl-1.5 whitespace-nowrap">
       <button
@@ -71,7 +71,7 @@ export const BottomClock: React.FC<Props> = ({
           }`}
         >
           <FastForward className="w-3.5 h-3.5" />
-          {fast ? '3×' : '1×'}
+          {`${Math.max(1, speed)}×`}
         </button>
       </div>
       <div

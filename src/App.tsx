@@ -24,12 +24,13 @@ import {
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
 import { BuildPanel } from './ui/build/BuildPanel';
+import { MAX_CATCHUP_REAL_SEC, MAX_REAL_STEP_SEC, WORK_SHIFT_MINUTES } from './engine/gameTime';
 import { CasDrawer } from './components/CasDrawer';
 import { CommunityDrawer } from './components/CommunityDrawer';
 import { OfflineBanner, PWAInstallButton } from './components/PWAControls';
 import { ProgressionDrawer } from './components/ProgressionDrawer';
 import { BuildToolState, SceneViewport } from './components/SceneViewport';
-import { clampLotX, clampLotZ } from './engine/lot';
+import { clampLotX, clampLotZ, LOT_GATE_CELL } from './engine/lot';
 import { ActionQueueHud } from './components/ActionQueueHud';
 import {
   LoggedNotification,
@@ -344,7 +345,10 @@ export default function App() {
     ]);
   }, []);
 
-  // Deterministic real-time simulation loop (auto-pauses cleanly in Build Mode!)
+  // The one game clock driver: every 100 ms the real time since the last tick is handed to
+  // stepSimulation, which turns it into game minutes (1 s = 1 game minute at 1x) and moves
+  // the clock, needs and actions together. Nothing else keeps its own timer for game time.
+  // Auto-pauses in Build Mode.
   useEffect(() => {
     let lastTime = performance.now();
     const timer = window.setInterval(() => {
@@ -361,16 +365,31 @@ export default function App() {
 
       if (stateRef.current.speed === 0 || modeRef.current === 'build') return;
 
-      const res = stepSimulation(stateRef.current, dt);
-      stateRef.current = res.state;
-      setState(res.state);
-
-      if (res.celebrated) soundEngine.playCelebrate();
-      if (res.events.length > 0) {
-        res.events.forEach((ev) => pushToast(ev.title, ev.subtitle, ev.kind));
+      // A busy frame can delay this tick; cover the whole real gap in sub-steps so the game clock
+      // never falls behind real time (capped, so a sleeping tab does not fast-forward the day).
+      let remaining = Math.min(dt, MAX_CATCHUP_REAL_SEC);
+      let next = stateRef.current;
+      let celebrated = false;
+      const events: ReturnType<typeof stepSimulation>['events'] = [];
+      const feedbacks: FloatingFeedback[] = [];
+      while (remaining > 1e-6) {
+        const slice = Math.min(remaining, MAX_REAL_STEP_SEC);
+        remaining -= slice;
+        const res = stepSimulation(next, slice);
+        next = res.state;
+        celebrated = celebrated || res.celebrated;
+        events.push(...res.events);
+        feedbacks.push(...res.feedbacks);
       }
-      if (res.feedbacks.length > 0) {
-        pushFeedbacks(res.feedbacks);
+      stateRef.current = next;
+      setState(next);
+
+      if (celebrated) soundEngine.playCelebrate();
+      if (events.length > 0) {
+        events.forEach((ev) => pushToast(ev.title, ev.subtitle, ev.kind));
+      }
+      if (feedbacks.length > 0) {
+        pushFeedbacks(feedbacks);
       }
     }, 100);
 
@@ -2181,30 +2200,28 @@ export default function App() {
     if (!sim) return;
     const career = getCareerDef(sim.careerId);
     const tier = getCareerLevelDef(sim.careerId, sim.careerLevel);
-    const desk = activeHouse.furniture.find((f) => f.catalogId === 'desk_computer');
-    const spot = desk ? getInteractionSpot(desk, activeHouse, sim.x, sim.z) : { x: 4.5, z: 9.6 };
     soundEngine.playTap();
     const label = `Робота: ${tier.title}`;
+    // The Sim walks out through the front gate and is away for an 8-hour shift (see engine/gameTime.ts)
     enqueueForSim(
       simId,
       [
         {
           id: `work_${Date.now()}`,
           label,
-          furnitureId: desk?.instanceId,
-          targetX: spot.x,
-          targetZ: spot.z,
-          durationSec: 6.5,
+          targetX: LOT_GATE_CELL.x + 0.5,
+          targetZ: LOT_GATE_CELL.z + 0.5,
+          durationSec: WORK_SHIFT_MINUTES,
           elapsedSec: 0,
-          needEffects: { energy: -16, hunger: -10, fun: -6, social: 14 },
-          animation: desk ? 'type' : 'talk',
+          needEffects: {},
+          animation: 'idle',
           hobbyKind: 'work_shift',
         },
       ],
       label
     );
     setActiveDrawer(null);
-    pushToast(`${sim.name.split(' ')[0]}: ${label}`, `${career.name} · +§${tier.salary}`, 'info');
+    pushToast(`${sim.name.split(' ')[0]}: ${label}`, `${career.name} · 8 год · +§${tier.salary}`, 'info');
   };
 
   const handleSetMode = (nextMode: GameMode) => {
@@ -3407,7 +3424,8 @@ export default function App() {
           }}
           onToggleFast={() => {
             soundEngine.playTap();
-            setState((p) => ({ ...p, speed: p.speed === 3 ? 1 : 3 }));
+            // 1x -> 2x -> 3x -> 1x (from pause it resumes at 1x)
+            setState((p) => ({ ...p, speed: p.speed === 0 || p.speed === 3 ? 1 : ((p.speed + 1) as 2 | 3) }));
           }}
           onCycleWeather={() => {
             soundEngine.playTap();

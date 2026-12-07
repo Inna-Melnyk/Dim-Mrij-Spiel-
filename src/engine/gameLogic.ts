@@ -1,4 +1,16 @@
 import {
+  advanceClock,
+  applyTimeRules,
+  decayNeeds,
+  fitMealChain,
+  gameMinutesFor,
+  needsRestoredBy,
+  AT_WORK_DECAY,
+  CROP_PROGRESS_PER_MINUTE,
+  isActionRunning,
+  SLEEP_DECAY,
+} from './gameTime';
+import {
   CAREERS,
   CATALOG_MAP,
   EMOTION_META,
@@ -799,7 +811,7 @@ function prepareActionStart(
   const path = findPathWorld(house, sim.x, sim.z, tx, tz);
   const finalPt = path.length > 0 ? path[path.length - 1] : { x: tx, z: tz };
   return {
-    action: { ...action, targetX: finalPt.x, targetZ: finalPt.z },
+    action: { ...applyTimeRules(action, house), targetX: finalPt.x, targetZ: finalPt.z },
     targetX: finalPt.x,
     targetZ: finalPt.z,
     path,
@@ -1044,7 +1056,8 @@ export function buildCookAndEatActions(
     });
   }
 
-  return actions;
+  // Cooking + eating always takes MEAL_TOTAL_MINUTES game minutes and gives +60 hunger
+  return fitMealChain(actions);
 }
 
 export function getAllScenarios(state: GameState): GameScenario[] {
@@ -1181,7 +1194,9 @@ function awardSkillXp(
 
 export function stepSimulation(prev: GameState, realDtSec: number): SimulationStepResult {
   if (prev.speed === 0) return { state: prev, events: [], feedbacks: [], celebrated: false };
-  const dt = Math.min(realDtSec, 0.25) * prev.speed;
+  // Single source of truth: dt is GAME MINUTES (1 real second = 1 game minute at 1x)
+  const dt = gameMinutesFor(realDtSec, prev.speed);
+  if (dt <= 0) return { state: prev, events: [], feedbacks: [], celebrated: false };
   const activeScenario = getActiveScenario(prev);
   const decayMult = activeScenario?.rules.fastDecay ? 1.55 : 1.0;
   const xpMult = activeScenario?.rules.doubleXp ? 2.0 : 1.0;
@@ -1192,12 +1207,13 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
   let celebrated = false;
 
   // Advance clock & dynamic daily weather
-  let timeOfDay = prev.timeOfDay + dt * 0.22;
-  let day = prev.day;
+  const clock = advanceClock(prev.day, prev.timeOfDay, dt);
+  const timeOfDay = clock.timeOfDay;
+  const day = clock.day;
+  /** Needs only change when a whole game minute switches over */
+  const minutesTicked = clock.minutesTicked;
   let weather: WeatherType = prev.weather ?? 'sunny';
-  if (timeOfDay >= 24) {
-    timeOfDay -= 24;
-    day += 1;
+  if (clock.newDay) {
     const roll = Math.random();
     weather = roll < 0.58 ? 'sunny' : roll < 0.84 ? 'cloudy' : 'rain';
   }
@@ -1226,7 +1242,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     for (const pf of houseFurniture) {
       if (pf.gardenState && pf.gardenState.progress < 100) {
         if (weather === 'rain') pf.gardenState.watered = true;
-        const rate = pf.gardenState.watered ? 2.6 : 1.0;
+        const rate = pf.gardenState.watered ? CROP_PROGRESS_PER_MINUTE.watered : CROP_PROGRESS_PER_MINUTE.dry;
         const prevProg = pf.gardenState.progress;
         pf.gardenState.progress = Math.min(100, pf.gardenState.progress + dt * rate);
         if (prevProg < 100 && pf.gardenState.progress >= 100) {
@@ -1295,14 +1311,24 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     const hasNeat = sim.traits.includes('neat');
     const hasActive = sim.traits.includes('active');
 
-    // Passive need decay (all 7 realistic daily needs)
-    needs.energy = Math.max(0, needs.energy - dt * (hasActive ? 0.35 : 0.48) * decayMult);
-    needs.hunger = Math.max(0, needs.hunger - dt * 0.56 * decayMult);
-    needs.bladder = Math.max(0, needs.bladder - dt * 0.52 * decayMult);
-    needs.fun = Math.max(0, needs.fun - dt * 0.42 * decayMult);
-    needs.social = Math.max(0, needs.social - dt * 0.34 * decayMult);
-    needs.hygiene = Math.max(0, needs.hygiene - dt * (hasNeat ? 0.24 : 0.38) * decayMult);
-    needs.comfort = Math.max(0, needs.comfort - dt * 0.3 * decayMult);
+    // Passive need decay: per whole game minute, rates per game hour live in engine/gameTime.ts.
+    // A need that the running action is refilling (sleep -> energy, meal -> hunger) does not drop meanwhile.
+    const running = isActionRunning(currentAction) ? currentAction : null;
+    const atWork = running?.hobbyKind === 'work_shift';
+    const asleep = running?.animation === 'sleep';
+    Object.assign(
+      needs,
+      decayNeeds(needs, minutesTicked, {
+        global: decayMult,
+        perNeed: {
+          energy: hasActive ? 0.75 : 1,
+          hygiene: hasNeat ? 0.65 : 1,
+          ...(asleep ? SLEEP_DECAY : {}),
+          ...(atWork ? AT_WORK_DECAY : {}),
+        },
+        paused: running ? needsRestoredBy(running) : undefined,
+      })
+    );
 
     const navHouse: HouseLayout = isVisiting
       ? activeHouse

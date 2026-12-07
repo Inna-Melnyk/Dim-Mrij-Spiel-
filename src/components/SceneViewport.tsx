@@ -2353,6 +2353,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
 
         const { rig } = entry;
+        // Away at work: the Sim has left through the gate and is not on the lot for the shift
+        const awayAtWork = sim.currentAction?.hobbyKind === 'work_shift' && sim.currentAction.elapsedSec > 0;
+        rig.root.visible = !awayAtWork;
         const hasPath = (sim.path?.length ?? 0) > 0;
         const isMoving = hasPath || Math.hypot(sim.targetX - sim.x, sim.targetZ - sim.z) > 0.14;
         const anim = isMoving ? 'walk' : sim.currentAction?.animation ?? 'idle';
