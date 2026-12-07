@@ -34,6 +34,29 @@ interface PieMenuProps {
 }
 
 const PAGE_SIZE = 6;
+/** Pill height and one row step (pill + gap); the centre button is 44 px. */
+const PILL_H = 38;
+const ROW_STEP = PILL_H + 12;
+/** Gap from the centre to a side pill's inner edge. */
+const SIDE_GAP = 34;
+
+type Slot = { side: 'top' | 'bottom' | 'left' | 'right'; row: number };
+
+/** Slots clockwise from the top, symmetrical, rows one ROW_STEP apart. */
+function slotsFor(n: number): Slot[] {
+  const top = (row: number): Slot => ({ side: 'top', row });
+  const bottom = (row: number): Slot => ({ side: 'bottom', row });
+  const right = (row: number): Slot => ({ side: 'right', row });
+  const left = (row: number): Slot => ({ side: 'left', row });
+  switch (n) {
+    case 1: return [top(-1)];
+    case 2: return [right(0), left(0)];
+    case 3: return [top(-1), right(0), left(0)];
+    case 4: return [top(-1), right(0), bottom(1), left(0)];
+    case 5: return [top(-1.5), right(-0.5), right(0.5), left(0.5), left(-0.5)];
+    default: return [top(-1.5), right(-0.5), right(0.5), bottom(1.5), left(0.5), left(-0.5)];
+  }
+}
 const PILL_MAX_W = 220;
 
 /** More than 6 actions: show 5 and put the rest behind "Ще…" (recursively). */
@@ -92,20 +115,22 @@ export default function PieMenu({ x, y, title, info, infoColor, nodes, onClose }
 
   const ring = useMemo(() => paginate(level?.children ?? nodes), [level, nodes]);
 
-  // Geometry: an ellipse that always fits on screen
-  const narrow = vw < 560;
-  const pillMax = narrow ? Math.min(PILL_MAX_W, Math.floor(vw / 2) - 34) : PILL_MAX_W;
-  const rx = Math.max(92, Math.min(176, vw / 2 - pillMax / 2 - 10));
-  const ry = ring.length > 4 ? 100 : 82;
-  const titleH = 52;
-  const cx = Math.min(Math.max(x, rx + pillMax / 2 + 8), vw - rx - pillMax / 2 - 8);
-  const cy = Math.min(Math.max(y, 64 + titleH + ry + 22), vh - ry - 22 - 96);
-
-  const angleFor = (i: number, n: number) => {
-    if (n === 1) return -90;
-    if (n === 2) return i === 0 ? 180 : 0;
-    return -90 + (360 / n) * i;
-  };
+  // Geometry. Pills sit in rows of equal spacing; side pills are anchored by their inner edge,
+  // so every pill is the same distance from the centre button whatever its width, and
+  // rows never overlap: one row step is a pill's height plus a fixed gap.
+  const pillMax = Math.min(PILL_MAX_W, Math.floor(vw / 2) - SIDE_GAP - 8);
+  const wideMax = Math.min(vw - 24, 280);
+  const slots = slotsFor(ring.length);
+  const rows = slots.map((sl) => sl.row);
+  const minRow = Math.min(0, ...rows);
+  const maxRow = Math.max(0, ...rows);
+  const titleH = 50;
+  const half = ROW_STEP / 2;
+  const cx = Math.min(Math.max(x, pillMax + SIDE_GAP + 8, wideMax / 2 + 8), vw - Math.max(pillMax + SIDE_GAP + 8, wideMax / 2 + 8));
+  const cy = Math.min(
+    Math.max(y, 64 + titleH + 10 + half - minRow * ROW_STEP),
+    vh - 96 - half - maxRow * ROW_STEP
+  );
 
   const select = (node: PieNode) => {
     if (node.locked) return;
@@ -134,7 +159,7 @@ export default function PieMenu({ x, y, title, info, infoColor, nodes, onClose }
         className={`absolute -translate-x-1/2 px-3.5 py-1.5 rounded-2xl bg-[#101b1a]/92 border border-white/15 text-center shadow-xl pointer-events-none transition-opacity duration-150 ${
           shown ? 'opacity-100' : 'opacity-0'
         }`}
-        style={{ left: cx, top: cy - ry - titleH - 14, maxWidth: Math.min(320, vw - 24) }}
+        style={{ left: cx, top: cy + minRow * ROW_STEP - half - titleH - 6, maxWidth: Math.min(320, vw - 24) }}
       >
         <div className="text-[13px] font-bold text-white truncate">{headerTitle}</div>
         {info && (
@@ -158,9 +183,10 @@ export default function PieMenu({ x, y, title, info, infoColor, nodes, onClose }
 
       {/* Ring of pills */}
       {ring.map((node, i) => {
-        const a = (angleFor(i, ring.length) * Math.PI) / 180;
-        const px = cx + Math.cos(a) * rx;
-        const py = cy + Math.sin(a) * ry;
+        const slot = slots[i];
+        const px = slot.side === 'right' ? cx + SIDE_GAP : slot.side === 'left' ? cx - SIDE_GAP : cx;
+        const py = cy + slot.row * ROW_STEP;
+        const shiftX = slot.side === 'right' ? '0%' : slot.side === 'left' ? '-100%' : '-50%';
         const tone = node.tone ?? 'default';
         const isMore = node.id === '__more' || !!node.children;
         return (
@@ -169,7 +195,7 @@ export default function PieMenu({ x, y, title, info, infoColor, nodes, onClose }
             type="button"
             onClick={() => select(node)}
             title={node.locked ?? node.title}
-            className={`absolute flex items-center gap-1.5 px-3.5 py-2 rounded-full border-2 shadow-[0_4px_14px_rgba(0,0,0,0.35)] font-semibold text-[13px] leading-tight whitespace-nowrap transition-[transform,opacity,left,top] duration-200 ease-out ${
+            className={`absolute flex items-center gap-1.5 ${vw < 560 ? 'px-2.5 text-[12px]' : 'px-3.5 text-[13px]'} rounded-full border-2 shadow-[0_4px_14px_rgba(0,0,0,0.35)] font-semibold leading-tight whitespace-nowrap transition-[transform,opacity,left,top] duration-200 ease-out ${
               node.locked
                 ? 'bg-slate-200/90 text-slate-500 border-slate-300 cursor-not-allowed'
                 : isMore && tone === 'default'
@@ -179,10 +205,12 @@ export default function PieMenu({ x, y, title, info, infoColor, nodes, onClose }
             style={{
               left: shown ? px : cx,
               top: shown ? py : cy,
-              transform: `translate(-50%, -50%) scale(${shown ? 1 : 0.4})`,
+              transform: `translate(${shiftX}, -50%) scale(${shown ? 1 : 0.4})`,
+              transformOrigin: slot.side === 'right' ? 'left center' : slot.side === 'left' ? 'right center' : 'center',
               opacity: shown ? 1 : 0,
-              // top and bottom pills have the whole width; side pills must clear the centre
-              maxWidth: Math.abs(Math.cos(a)) < 0.35 ? Math.min(vw - 24, 260) : pillMax,
+              // top and bottom pills may use the width over the centre; side pills stay on their side
+              maxWidth: slot.side === 'top' || slot.side === 'bottom' ? wideMax : pillMax,
+              height: PILL_H,
               transitionDelay: shown ? `${i * 18}ms` : '0ms',
             }}
           >
@@ -194,7 +222,7 @@ export default function PieMenu({ x, y, title, info, infoColor, nodes, onClose }
                 {node.locked}
               </span>
             ) : (
-              node.hint && <span className="text-[11px] font-medium opacity-60 shrink-0">{node.hint}</span>
+              node.hint && !(vw < 560 && (slot.side === 'left' || slot.side === 'right')) && <span className="text-[11px] font-medium opacity-60 shrink-0">{node.hint}</span>
             )}
           </button>
         );
