@@ -3,8 +3,11 @@ import { HouseLayout, SimAction, SimNeeds } from '../types/game';
 /**
  * One clock for the whole game.
  *
- * At speed 1x one real second is exactly one game minute, so a full day lasts 24 real minutes.
- * At 2x a game minute takes 0.5 s, at 3x 0.33 s, at 0x (pause) time stands still.
+ * The speed buttons are levels, like in life-simulation games (see SPEED_GAME_MINUTES_PER_SEC):
+ *   1x  - 1 game minute per real second (a day lasts 24 real minutes)
+ *   2x  - 3 game minutes per real second (a day lasts 8 real minutes)
+ *   3x  - 6 game minutes per real second (a day lasts 4 real minutes)
+ *   pause - time stands still.
  *
  * The simulation step receives real seconds and turns them into game minutes here; everything
  * else (needs, action durations, need effects) is expressed in game minutes.
@@ -20,10 +23,14 @@ export const MAX_REAL_STEP_SEC = 0.25;
 /** Longest real-time gap the loop catches up on at once (a sleeping tab must not fast-forward the day). */
 export const MAX_CATCHUP_REAL_SEC = 2;
 
-/** Game minutes that pass in `realSec` real seconds at the given speed (0 = paused). */
+/** Game minutes per real second for each speed level (state.speed 0..3). */
+export const SPEED_GAME_MINUTES_PER_SEC: Record<number, number> = { 0: 0, 1: 1, 2: 3, 3: 6 };
+
+/** Game minutes that pass in `realSec` real seconds at the given speed level (0 = paused). */
 export function gameMinutesFor(realSec: number, speed: number): number {
-  if (speed <= 0 || realSec <= 0) return 0;
-  return (Math.min(realSec, MAX_REAL_STEP_SEC) * speed) / REAL_SECONDS_PER_GAME_MINUTE;
+  const perSec = SPEED_GAME_MINUTES_PER_SEC[speed] ?? 0;
+  if (perSec <= 0 || realSec <= 0) return 0;
+  return (Math.min(realSec, MAX_REAL_STEP_SEC) * perSec) / REAL_SECONDS_PER_GAME_MINUTE;
 }
 
 /** Absolute game minute since day 0, 00:00. */

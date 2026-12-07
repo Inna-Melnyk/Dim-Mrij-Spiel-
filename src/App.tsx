@@ -3422,10 +3422,9 @@ export default function App() {
             soundEngine.playTap();
             setState((p) => ({ ...p, speed: p.speed === 0 ? 1 : 0 }));
           }}
-          onToggleFast={() => {
+          onSetSpeed={(n) => {
             soundEngine.playTap();
-            // 1x -> 2x -> 3x -> 1x (from pause it resumes at 1x)
-            setState((p) => ({ ...p, speed: p.speed === 0 || p.speed === 3 ? 1 : ((p.speed + 1) as 2 | 3) }));
+            setState((p) => ({ ...p, speed: n }));
           }}
           onCycleWeather={() => {
             soundEngine.playTap();
