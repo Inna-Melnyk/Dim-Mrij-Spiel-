@@ -168,6 +168,18 @@ const MINUTES_BY_ID: Record<string, number> = {
   // things a Sim does on their own (self menu)
   self_meditate: 30, self_jog_workout: 45, self_sky_gaze: 30, self_dance: 30, self_sing: 20,
   self_speech: 30, self_breathe: 10,
+  // more things to do (data/interactionsExtra.ts)
+  read_sofa: 45, phone_sofa: 30, watch_cartoons: 30, watch_sport: 60, watch_news: 30, play_solitaire: 30,
+  pushups_rug: 15, espresso: 5, roast_marsh: 20, read_poetry: 30, make_bed: 5, set_alarm: 2, makeup: 15,
+  tidy_wardrobe: 15, drink_juice: 5, make_sandwich: 10, wipe_counter: 5, chop_salad: 15, wash_dishes: 15,
+  do_puzzles: 45, grill_veggies: 30, picnic_snack: 15, read_patio: 30, bath_duck: 30, sing_shower: 15,
+  clean_toilet: 10, practice_guitar: 30, practice_scales: 30, drum_practice: 30, study_chess: 45,
+  stretch_mat: 20, walk_treadmill: 30, watch_videos: 30, browse_web: 30, write_blog: 60, study_desk: 60,
+  read_cookbook: 45, karaoke: 30, draw_crayons: 30, tidy_toys: 10, talk_plant: 10, feed_birds: 15,
+  toss_coin: 2, float_pool: 30, send_letter: 5,
+  // short social moments (the rest use their animation's length)
+  soc_wave_hi: 2, soc_silly_face: 3, soc_wink: 2, soc_tease: 5, soc_high_five: 2, soc_compliment: 5,
+  soc_tell_joke: 10, soc_prank: 10, soc_yell: 10,
 };
 
 /** Fallback by animation when an interaction id is not listed above. */
