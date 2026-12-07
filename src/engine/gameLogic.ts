@@ -9,6 +9,9 @@ import {
   CROP_PROGRESS_PER_MINUTE,
   isActionRunning,
   SLEEP_DECAY,
+  WORK_PRACTICE_EFFICIENCY,
+  practicedSkill,
+  xpPerPracticeMinute,
 } from './gameTime';
 import {
   CAREERS,
@@ -1163,13 +1166,13 @@ function awardSkillXp(
   feedbacks: FloatingFeedback[]
 ): boolean {
   const traitBoost = sim.traits.some((t) => TRAIT_META[t].boostedSkill === skill) ? 1.35 : 1.0;
-  const totalXp = Math.round(rawXp * traitBoost * xpMult);
+  const totalXp = rawXp * traitBoost * xpMult;
   const prog = skills[skill];
   let leveled = false;
   if (prog.level < 10) {
     prog.xp += totalXp;
-    while (prog.xp >= 100 && prog.level < 10) {
-      prog.xp -= 100;
+    while (prog.xp >= 100 - 1e-6 && prog.level < 10) {
+      prog.xp = Math.max(0, prog.xp - 100);
       prog.level += 1;
       stats.skillsLeveled += 1;
       leveled = true;
@@ -1477,6 +1480,20 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
         }
       }
 
+      // Skills grow with practice time: every game minute of a running activity adds XP,
+      // and each level needs longer practice (see practiceHoursForLevel in engine/gameTime.ts)
+      if (minutesTicked > 0 && !sim.isVisitor) {
+        const working = currentAction.hobbyKind === 'work_shift';
+        const practiced = working ? getCareerDef(sim.careerId).primarySkill : practicedSkill(currentAction);
+        if (practiced) {
+          const efficiency = working ? WORK_PRACTICE_EFFICIENCY : 1;
+          for (let m = 0; m < minutesTicked; m++) {
+            const gain = xpPerPracticeMinute(skills[practiced].level) * efficiency;
+            if (awardSkillXp(sim, skills, practiced, gain, xpMult * emotionXpMult, stats, events, feedbacks)) celebrated = true;
+          }
+        }
+      }
+
       const nextElapsed = currentAction.elapsedSec + dt;
       const frac = Math.min(dt, currentAction.durationSec - currentAction.elapsedSec) / currentAction.durationSec;
 
@@ -1554,17 +1571,6 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             stats.moneyEarned += salary;
             lastWorkedDay = day;
 
-            const leveled = awardSkillXp(
-              sim,
-              skills,
-              career.primarySkill,
-              44,
-              xpMult * emotionXpMult,
-              stats,
-              events,
-              feedbacks
-            );
-            if (leveled) celebrated = true;
 
             const perfBoost =
               currentEmotion.id === 'confident' ||
@@ -1632,17 +1638,6 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             const easel = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
             if (easel && easel.easelState) {
               easel.easelState.progress = 100;
-              const leveled = awardSkillXp(
-                sim,
-                skills,
-                'creativity',
-                55,
-                xpMult * emotionXpMult,
-                stats,
-                events,
-                feedbacks
-              );
-              if (leveled) celebrated = true;
               const updatedDetails = calculatePaintingDetails(easel.easelState.style, skills.creativity.level);
               easel.easelState.skillLevel = skills.creativity.level;
               easel.easelState.quality = updatedDetails.quality;
@@ -1676,8 +1671,6 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             const bed = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
             if (bed) {
               const crop: CropTypeId = currentAction.cropType ?? 'strawberries';
-              const leveled = awardSkillXp(sim, skills, 'gardening', 32, xpMult * emotionXpMult, stats, events, feedbacks);
-              if (leveled) celebrated = true;
               const details = calculateCropDetails(crop, skills.gardening.level);
               bed.gardenState = {
                 crop,
@@ -1703,8 +1696,6 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
           } else if (!isVisiting && currentAction.hobbyKind === 'tend_garden' && currentAction.furnitureId) {
             const bed = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
             if (bed && bed.gardenState) {
-              const leveled = awardSkillXp(sim, skills, 'gardening', 42, xpMult * emotionXpMult, stats, events, feedbacks);
-              if (leveled) celebrated = true;
               const details = calculateCropDetails(bed.gardenState.crop, skills.gardening.level);
               bed.gardenState.progress = Math.min(100, bed.gardenState.progress + 38);
               bed.gardenState.watered = true;
@@ -1729,8 +1720,6 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
           } else if (!isVisiting && currentAction.hobbyKind === 'harvest_garden' && currentAction.furnitureId) {
             const bed = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
             if (bed && bed.gardenState) {
-              const leveled = awardSkillXp(sim, skills, 'gardening', 50, xpMult * emotionXpMult, stats, events, feedbacks);
-              if (leveled) celebrated = true;
               const details = calculateCropDetails(bed.gardenState.crop, skills.gardening.level);
               const salePrice = Math.round(details.value * incomeMult);
               money += salePrice;
@@ -1766,17 +1755,6 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 desk.computerState.projectType,
                 skills.programming.level
               );
-              const leveled = awardSkillXp(
-                sim,
-                skills,
-                'programming',
-                details.xpReward,
-                xpMult * emotionXpMult,
-                stats,
-                events,
-                feedbacks
-              );
-              if (leveled) celebrated = true;
               const updatedDetails = calculateComputerProjectDetails(
                 desk.computerState.projectType,
                 skills.programming.level
@@ -1828,17 +1806,6 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             const recipe = MEAL_RECIPES.find((r) => r.id === currentAction!.recipeId) ?? MEAL_RECIPES[0];
             if (!recipe.needsStove) {
               // Cold dish like salad is ready right after counter prep!
-              const leveled = awardSkillXp(
-                sim,
-                skills,
-                'cooking',
-                recipe.xpReward,
-                xpMult * emotionXpMult,
-                stats,
-                events,
-                feedbacks
-              );
-              if (leveled) celebrated = true;
               stats.mealsCooked += 1;
               carryingProp = 'plate';
               carryingColor = recipe.dishColor;
@@ -1848,17 +1815,6 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             }
           } else if (!isVisiting && currentAction.hobbyKind === 'cook_stove') {
             const recipe = MEAL_RECIPES.find((r) => r.id === currentAction!.recipeId) ?? MEAL_RECIPES[0];
-            const leveled = awardSkillXp(
-              sim,
-              skills,
-              'cooking',
-              recipe.xpReward,
-              xpMult * emotionXpMult,
-              stats,
-              events,
-              feedbacks
-            );
-            if (leveled) celebrated = true;
             stats.mealsCooked += 1;
             carryingProp = 'plate';
             carryingColor = recipe.dishColor;
@@ -2061,19 +2017,6 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 });
               }
 
-              if (currentAction.skillGain) {
-                const leveled = awardSkillXp(
-                  sim,
-                  skills,
-                  currentAction.skillGain.skill,
-                  currentAction.skillGain.xp,
-                  xpMult * emotionXpMult,
-                  stats,
-                  events,
-                  feedbacks
-                );
-                if (leveled) celebrated = true;
-              }
               stats.socialChats += 1;
             }
           }
@@ -2097,19 +2040,6 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 color: '#34d399',
                 createdAt: performance.now(),
               });
-            }
-            if (currentAction.skillGain) {
-              const leveled = awardSkillXp(
-                sim,
-                skills,
-                currentAction.skillGain.skill,
-                currentAction.skillGain.xp,
-                xpMult * emotionXpMult,
-                stats,
-                events,
-                feedbacks
-              );
-              if (leveled) celebrated = true;
             }
 
             if (currentAction.animation === 'dance' || currentAction.animation === 'swim') {
