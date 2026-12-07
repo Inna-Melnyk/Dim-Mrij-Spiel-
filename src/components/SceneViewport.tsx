@@ -69,6 +69,10 @@ interface SceneViewportProps {
   floatingFeedbacks: FloatingFeedback[];
   onFloorClick: (gridX: number, gridZ: number, worldX: number, worldZ: number) => void;
   onFloorPaintCells: (cells: Array<{ x: number; z: number }>, isStrokeStart: boolean) => void;
+  /** Finger/mouse drag with the wall tool: every wall edge along the straight line (build or erase). */
+  onWallStroke?: (edges: Array<{ x: number; z: number; orientation: 'h' | 'v' }>, mode: 'build' | 'erase') => void;
+  /** Finger/mouse drag with a fence piece: cells along the line, rotation chosen from the drag direction. */
+  onFenceStroke?: (cells: Array<{ x: number; z: number }>, rotation: 0 | 1 | 2 | 3) => void;
   onFurnitureClick: (instanceId: string, screenX: number, screenY: number) => void;
   onSimClick: (simId: string, screenX: number, screenY: number) => void;
   onWallEdgeClick: (x: number, z: number, orientation: 'h' | 'v') => void;
@@ -76,15 +80,78 @@ interface SceneViewportProps {
 }
 
 /** Build-mode grid lines covering every cell of the lot. */
-function buildLotGrid(): THREE.LineSegments {
-  const pts: number[] = [];
-  for (let x = LOT.minX; x <= LOT.maxX; x++) pts.push(x, 0, LOT.minZ, x, 0, LOT.maxZ);
-  for (let z = LOT.minZ; z <= LOT.maxZ; z++) pts.push(LOT.minX, 0, z, LOT.maxX, 0, z);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: '#cbd5e1' }));
-  lines.position.y = 0.048;
-  return lines;
+/**
+ * Build-mode grid over the whole lot: a light tint, clearly visible cell lines (thin quads, so they
+ * stay visible on tablets where WebGL lines are 1px) and a brighter lot border.
+ */
+function buildLotGrid(): THREE.Group {
+  const g = new THREE.Group();
+  const w = LOT.maxX - LOT.minX;
+  const d = LOT.maxZ - LOT.minZ;
+  const tint = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, d),
+    new THREE.MeshBasicMaterial({ color: '#d1fae5', transparent: true, opacity: 0.14, depthWrite: false })
+  );
+  tint.rotation.x = -Math.PI / 2;
+  tint.position.set(LOT.minX + w / 2, 0.05, LOT.minZ + d / 2);
+  g.add(tint);
+
+  const addLines = (thickness: number, color: string, opacity: number, y: number, border: boolean) => {
+    const geos: THREE.BufferGeometry[] = [];
+    const quad = (cx: number, cz: number, sx: number, sz: number) => {
+      const q = new THREE.PlaneGeometry(sx, sz);
+      q.rotateX(-Math.PI / 2);
+      q.translate(cx, y, cz);
+      geos.push(q);
+    };
+    for (let x = LOT.minX; x <= LOT.maxX; x++) {
+      const edge = x === LOT.minX || x === LOT.maxX;
+      if (edge === border) quad(x, LOT.minZ + d / 2, thickness, d + thickness);
+    }
+    for (let z = LOT.minZ; z <= LOT.maxZ; z++) {
+      const edge = z === LOT.minZ || z === LOT.maxZ;
+      if (edge === border) quad(LOT.minX + w / 2, z, w + thickness, thickness);
+    }
+    const merged = mergeQuads(geos);
+    geos.forEach((q) => q.dispose());
+    const mesh = new THREE.Mesh(
+      merged,
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+    );
+    mesh.renderOrder = 2;
+    g.add(mesh);
+  };
+  addLines(0.035, '#ffffff', 0.78, 0.056, false);
+  addLines(0.09, '#34d399', 0.95, 0.058, true);
+  return g;
+}
+
+/** Merges simple non-indexed-compatible plane geometries into one buffer (positions only). */
+function mergeQuads(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const positions: number[] = [];
+  for (const geo of geos) {
+    const pos = geo.getAttribute('position');
+    const idx = geo.getIndex();
+    if (idx) {
+      for (let i = 0; i < idx.count; i++) {
+        const k = idx.getX(i);
+        positions.push(pos.getX(k), pos.getY(k), pos.getZ(k));
+      }
+    } else {
+      for (let k = 0; k < pos.count; k++) positions.push(pos.getX(k), pos.getY(k), pos.getZ(k));
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  return out;
 }
 
 const _vec3A = new THREE.Vector3();
@@ -161,7 +228,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     wallGroup?: THREE.Group;
     furnitureGroup?: THREE.Group;
     simGroup?: THREE.Group;
-    gridHelper?: THREE.LineSegments;
+    gridHelper?: THREE.Object3D;
     ghostGroup?: THREE.Group;
     wallGhost?: THREE.Mesh;
     floorBrushCursor?: THREE.Mesh;
@@ -562,14 +629,6 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
     // Build mode grid overlay
     const gridHelper = buildLotGrid();
-    const gridMats = Array.isArray(gridHelper.material) ? gridHelper.material : [gridHelper.material];
-    gridMats.forEach((m) => {
-      m.transparent = true;
-      m.opacity = 0.55;
-      m.polygonOffset = true;
-      m.polygonOffsetFactor = -1;
-      m.polygonOffsetUnits = -1;
-    });
     gridHelper.visible = false;
     scene.add(gridHelper);
 
@@ -696,6 +755,122 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       lastZ: number;
     } | null = null;
 
+    // Straight-line drag for walls (on grid lines) and fences (along cells), axis-locked like in classic builders
+    let lineStroke: {
+      pointerId: number;
+      kind: 'wall' | 'fence';
+      wallMode: 'build' | 'erase';
+      startX: number;
+      startZ: number;
+      fracX: number;
+      fracZ: number;
+      endX: number;
+      endZ: number;
+    } | null = null;
+
+    const strokePreview = new THREE.Group();
+    const strokePreviewGeo = new THREE.BoxGeometry(1, 1, 1);
+    const strokeMatBuild = new THREE.MeshBasicMaterial({ color: '#fbbf24', transparent: true, opacity: 0.6, depthWrite: false });
+    const strokeMatErase = new THREE.MeshBasicMaterial({ color: '#f43f5e', transparent: true, opacity: 0.6, depthWrite: false });
+    const strokeMatFence = new THREE.MeshBasicMaterial({ color: '#fde68a', transparent: true, opacity: 0.65, depthWrite: false });
+    scene.add(strokePreview);
+
+    const wallEdgesForStroke = (st: NonNullable<typeof lineStroke>) => {
+      const edges: Array<{ x: number; z: number; orientation: 'h' | 'v' }> = [];
+      const dxv = st.endX - st.startX;
+      const dzv = st.endZ - st.startZ;
+      if (dxv === 0 && dzv === 0) return edges;
+      if (Math.abs(dxv) >= Math.abs(dzv)) {
+        const z = st.startZ;
+        if (z < LOT.minZ + 1 || z > LOT.maxZ - 1) return edges;
+        for (let x = Math.min(st.startX, st.endX); x < Math.max(st.startX, st.endX); x++) {
+          if (x >= LOT.minX && x <= LOT.maxX - 1) edges.push({ x, z, orientation: 'h' });
+        }
+      } else {
+        const x = st.startX;
+        if (x < LOT.minX + 1 || x > LOT.maxX - 1) return edges;
+        for (let z = Math.min(st.startZ, st.endZ); z < Math.max(st.startZ, st.endZ); z++) {
+          if (z >= LOT.minZ && z <= LOT.maxZ - 1) edges.push({ x, z, orientation: 'v' });
+        }
+      }
+      return edges;
+    };
+
+    const fenceCellsForStroke = (st: NonNullable<typeof lineStroke>) => {
+      const dxv = st.endX - st.startX;
+      const dzv = st.endZ - st.startZ;
+      const cells: Array<{ x: number; z: number }> = [];
+      let rotation: 0 | 1 | 2 | 3;
+      if (Math.abs(dxv) >= Math.abs(dzv)) {
+        rotation = st.fracZ < 0.5 ? 0 : 2;
+        for (let x = Math.min(st.startX, st.endX); x <= Math.max(st.startX, st.endX); x++) {
+          if (isCellInLot(x, st.startZ)) cells.push({ x, z: st.startZ });
+        }
+      } else {
+        rotation = st.fracX < 0.5 ? 1 : 3;
+        for (let z = Math.min(st.startZ, st.endZ); z <= Math.max(st.startZ, st.endZ); z++) {
+          if (isCellInLot(st.startX, z)) cells.push({ x: st.startX, z });
+        }
+      }
+      return { cells, rotation };
+    };
+
+    const refreshStrokePreview = () => {
+      strokePreview.clear();
+      const st = lineStroke;
+      if (!st) return;
+      if (st.kind === 'wall') {
+        const mat = st.wallMode === 'erase' ? strokeMatErase : strokeMatBuild;
+        for (const e of wallEdgesForStroke(st)) {
+          const m = new THREE.Mesh(strokePreviewGeo, mat);
+          if (e.orientation === 'h') {
+            m.position.set(e.x + 0.5, 0.6, e.z);
+            m.scale.set(1, 1.2, 0.14);
+          } else {
+            m.position.set(e.x, 0.6, e.z + 0.5);
+            m.scale.set(0.14, 1.2, 1);
+          }
+          strokePreview.add(m);
+        }
+      } else {
+        const { cells, rotation } = fenceCellsForStroke(st);
+        for (const c of cells) {
+          const m = new THREE.Mesh(strokePreviewGeo, strokeMatFence);
+          const off = 0.05;
+          if (rotation === 0) m.position.set(c.x + 0.5, 0.5, c.z + off);
+          else if (rotation === 2) m.position.set(c.x + 0.5, 0.5, c.z + 1 - off);
+          else if (rotation === 1) m.position.set(c.x + off, 0.5, c.z + 0.5);
+          else m.position.set(c.x + 1 - off, 0.5, c.z + 0.5);
+          if (rotation === 0 || rotation === 2) m.scale.set(1, 1, 0.12);
+          else m.scale.set(0.12, 1, 1);
+          strokePreview.add(m);
+        }
+      }
+    };
+
+    const updateLineStrokeEnd = (ev: PointerEvent) => {
+      const st = lineStroke;
+      if (!st) return;
+      updatePointer(ev);
+      raycaster.setFromCamera(pointer, camera);
+      if (!raycaster.ray.intersectPlane(groundPlane, _vec3A)) return;
+      const nx = st.kind === 'wall' ? Math.round(_vec3A.x) : Math.floor(_vec3A.x);
+      const nz = st.kind === 'wall' ? Math.round(_vec3A.z) : Math.floor(_vec3A.z);
+      const cx = Math.max(LOT.minX, Math.min(st.kind === 'wall' ? LOT.maxX : LOT.maxX - 1, nx));
+      const cz = Math.max(LOT.minZ, Math.min(st.kind === 'wall' ? LOT.maxZ : LOT.maxZ - 1, nz));
+      if (cx !== st.endX || cz !== st.endZ) {
+        st.endX = cx;
+        st.endZ = cz;
+        refreshStrokePreview();
+      }
+    };
+
+    const endLineStroke = () => {
+      lineStroke = null;
+      strokePreview.clear();
+      if (touchPoints.size === 0) controls.enabled = true;
+    };
+
     const traceGridLine = (x0: number, z0: number, x1: number, z1: number): Array<{ x: number; z: number }> => {
       const pts: Array<{ x: number; z: number }> = [];
       let cx = x0;
@@ -768,6 +943,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           if (floorStroke) {
             floorStroke = null;
           }
+          if (lineStroke) {
+            lineStroke = null;
+            strokePreview.clear();
+          }
           const pair = readSortedTwoTouches();
           if (pair) {
             const [p1, p2] = pair;
@@ -811,6 +990,51 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               };
               p.onFloorPaintCells([{ x: gx, z: gz }], true);
             }
+
+            // Drag a straight fence line: one piece per cell, turned to follow the drag
+            if (
+              p.buildTool.kind === 'furniture' &&
+              p.buildTool.catalogId === 'fence_wood' &&
+              ev.button === 0 &&
+              p.onFenceStroke
+            ) {
+              controls.enabled = false;
+              lineStroke = {
+                pointerId: ev.pointerId,
+                kind: 'fence',
+                wallMode: 'build',
+                startX: gx,
+                startZ: gz,
+                fracX: _vec3A.x - gx,
+                fracZ: _vec3A.z - gz,
+                endX: gx,
+                endZ: gz,
+              };
+            }
+          }
+
+          // Drag walls along grid lines (build or erase)
+          const wMode = p.buildTool.wallOpeningMode ?? 'build';
+          if (
+            p.buildTool.kind === 'wall' &&
+            (wMode === 'build' || wMode === 'erase') &&
+            ev.button === 0 &&
+            p.onWallStroke
+          ) {
+            const vx = Math.max(LOT.minX, Math.min(LOT.maxX, Math.round(_vec3A.x)));
+            const vz = Math.max(LOT.minZ, Math.min(LOT.maxZ, Math.round(_vec3A.z)));
+            controls.enabled = false;
+            lineStroke = {
+              pointerId: ev.pointerId,
+              kind: 'wall',
+              wallMode: wMode,
+              startX: vx,
+              startZ: vz,
+              fracX: 0,
+              fracZ: 0,
+              endX: vx,
+              endZ: vz,
+            };
           }
           sceneObjectsRef.current.hoveredWallEdge = computeWallEdgeFromPoint(_vec3A.x, _vec3A.z);
         }
@@ -818,6 +1042,17 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     };
 
     const onPointerMove = (ev: PointerEvent) => {
+      if (lineStroke && ev.pointerId === lineStroke.pointerId) {
+        if (ev.pointerType === 'touch') {
+          touchPoints.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        }
+        if (propsRef.current.mode !== 'build') {
+          endLineStroke();
+          return;
+        }
+        updateLineStrokeEnd(ev);
+        return;
+      }
       // Live single-room swipe-to-paint floor stroke (unthrottled for crisp tablet response!)
       if (floorStroke && ev.pointerId === floorStroke.pointerId) {
         if (ev.pointerType === 'touch') {
@@ -1027,6 +1262,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const onPointerCancel = (ev: PointerEvent) => {
       activePointers.delete(ev.pointerId);
       releaseTouchPointer(ev);
+      if (lineStroke && ev.pointerId === lineStroke.pointerId) endLineStroke();
       if (floorStroke && ev.pointerId === floorStroke.pointerId) {
         floorStroke = null;
         if (touchPoints.size === 0) controls.enabled = true;
@@ -1035,6 +1271,27 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
     const onPointerUp = (ev: PointerEvent) => {
       activePointers.delete(ev.pointerId);
+      if (lineStroke && ev.pointerId === lineStroke.pointerId) {
+        const st = lineStroke;
+        updateLineStrokeEnd(ev);
+        const moved = st.endX !== st.startX || st.endZ !== st.startZ;
+        releaseTouchPointer(ev);
+        endLineStroke();
+        if (moved) {
+          const p = propsRef.current;
+          if (st.kind === 'wall') {
+            const edges = wallEdgesForStroke(st);
+            if (edges.length > 0) p.onWallStroke?.(edges, st.wallMode);
+          } else {
+            const { cells, rotation } = fenceCellsForStroke(st);
+            if (cells.length > 0) p.onFenceStroke?.(cells, rotation);
+          }
+          return;
+        }
+        // No movement: handle as a normal tap below
+        touchGestureMoved = false;
+        touchWasMulti = false;
+      }
       const wasTouchDragOrMulti =
         ev.pointerType === 'touch' && (touchWasMulti || touchGestureMoved);
       releaseTouchPointer(ev);
