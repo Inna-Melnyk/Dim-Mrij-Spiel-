@@ -1,5 +1,10 @@
 import { useSyncExternalStore } from 'react';
 
+/** Current preferences outside React (the 3D render loop reads them every frame). */
+export function getUiPrefs(): UiPrefs {
+  return current;
+}
+
 /** Player-adjustable interface preferences, kept on this device. */
 export type UiLang = 'uk' | 'en';
 export type HudSection = 'needs' | 'skills' | 'career' | 'relationships' | 'personality' | 'inventory';
@@ -11,6 +16,8 @@ export interface UiPrefs {
   openSection: HudSection;
   /** Height of the info panel in px (before HUD scale). The player can drag it taller. */
   panelHeight: number;
+  /** Soft shadows, ambient occlusion and smoothed edges. Costs some GPU time. */
+  enhancedGraphics: boolean;
 }
 
 const KEY = 'dim-mrij-ui-prefs-v1';
@@ -24,7 +31,7 @@ function defaultScale(): number {
   return w < 600 ? 0.9 : 1; // phones and small tablets start a little smaller
 }
 
-const DEFAULTS: UiPrefs = { hudScale: 1, portraitScale: 1, lang: 'uk', openSection: 'needs', panelHeight: PANEL_MIN_H };
+const DEFAULTS: UiPrefs = { hudScale: 1, portraitScale: 1, lang: 'uk', openSection: 'needs', panelHeight: PANEL_MIN_H, enhancedGraphics: true };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -39,6 +46,7 @@ function load(): UiPrefs {
         lang: p.lang === 'en' ? 'en' : 'uk',
         openSection: SECTIONS.includes(p.openSection as HudSection) ? (p.openSection as HudSection) : 'needs',
         panelHeight: clamp(Number(p.panelHeight) || PANEL_MIN_H, PANEL_MIN_H, PANEL_MAX_H),
+        enhancedGraphics: p.enhancedGraphics !== false,
       };
     }
   } catch {

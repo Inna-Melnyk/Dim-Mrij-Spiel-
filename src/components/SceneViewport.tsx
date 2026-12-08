@@ -2,7 +2,46 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
+
+/**
+ * Ambient occlusion must only see solid surfaces: glass, light shafts, the sky dome and other
+ * see-through meshes would otherwise darken or haze everything behind them. This pass hides them
+ * (hide=true) right before the AO pass and shows them again right after it.
+ */
+class AoVisibilityPass extends Pass {
+  private hidden: THREE.Object3D[];
+  constructor(private scene: THREE.Scene, private hide: boolean, shared: THREE.Object3D[]) {
+    super();
+    this.needsSwap = false;
+    this.hidden = shared;
+  }
+  render() {
+    if (this.hide) {
+      this.hidden.length = 0;
+      this.scene.traverseVisible((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        if (!m) return;
+        const mat = Array.isArray(m) ? m[0] : m;
+        const isPointsOrLines = (o as THREE.Points).isPoints || (o as THREE.Line).isLine;
+        if (isPointsOrLines || mat.transparent || !mat.depthWrite || mat.side === THREE.BackSide) {
+          o.visible = false;
+          this.hidden.push(o);
+        }
+      });
+    } else {
+      for (const o of this.hidden) o.visible = true;
+      this.hidden.length = 0;
+    }
+  }
+}
 import { soundEngine } from '../audio/soundEngine';
+import { getUiPrefs } from '../ui/uiPrefs';
 import { FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
 import {
   canPlaceDoorOnWall,
@@ -195,6 +234,95 @@ function furnLookup<F extends { instanceId: string; catalogId: string }>(list: F
   return lk;
 }
 
+/**
+ * Sunlight entering through one window: a light shaft from the window opening down to the floor
+ * and the sunlit patch where it lands. Both are rebuilt from the real sun direction each frame.
+ */
+interface WindowBeam {
+  /** The 4 corners of the opening on the inner face of the wall: bottom-left, bottom-right, top-right, top-left */
+  corners: THREE.Vector3[];
+  /** Horizontal direction pointing into the room */
+  inX: number;
+  inZ: number;
+  shaft: THREE.Mesh;
+  pool: THREE.Mesh;
+  shaftMat: THREE.MeshBasicMaterial;
+  poolMat: THREE.MeshBasicMaterial;
+  /** Soft daylight from the sky under every window, whatever side the sun is on */
+  skyMat: THREE.MeshBasicMaterial;
+}
+
+const BEAM_FLOOR_Y = 0.046;
+/** Beyond this horizontal reach (low sun) the patch would run through the room, so it fades out */
+const BEAM_FULL_REACH = 2.4;
+const BEAM_MAX_REACH = 3.6;
+
+let sunPatchTexture: THREE.CanvasTexture | null = null;
+/** Soft-edged window-shaped light patch with the shadow of the cross mullions */
+function getSunPatchTexture(): THREE.CanvasTexture {
+  if (sunPatchTexture) return sunPatchTexture;
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, size, size);
+  g.filter = 'blur(5px)';
+  g.fillStyle = '#fff';
+  g.fillRect(12, 12, size - 24, size - 24);
+  g.fillStyle = '#000';
+  g.fillRect(size / 2 - 3, 0, 6, size);
+  g.fillRect(0, size / 2 - 3, size, 6);
+  sunPatchTexture = new THREE.CanvasTexture(c);
+  sunPatchTexture.colorSpace = THREE.SRGBColorSpace;
+  return sunPatchTexture;
+}
+
+const _beamL = new THREE.Vector3();
+/**
+ * Projects every window opening along the sun direction onto the floor. `strength` is the global
+ * daylight factor (0 at night, lower when cloudy).
+ */
+function updateWindowBeams(beams: WindowBeam[], sunPos: THREE.Vector3, sunTarget: THREE.Vector3, strength: number) {
+  _beamL.copy(sunTarget).sub(sunPos).normalize();
+  for (const b of beams) {
+    b.skyMat.opacity = 0.22 * strength;
+    b.skyMat.visible = strength > 0.03;
+    const facing = _beamL.x * b.inX + _beamL.z * b.inZ;
+    if (strength < 0.03 || facing < 0.06 || _beamL.y > -0.08) {
+      b.shaft.visible = false;
+      b.pool.visible = false;
+      continue;
+    }
+    const sPos = b.shaft.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const pPos = b.pool.geometry.getAttribute('position') as THREE.BufferAttribute;
+    let reach = 0;
+    for (let i = 0; i < 4; i++) {
+      const c = b.corners[i];
+      const t = (c.y - BEAM_FLOOR_Y) / -_beamL.y;
+      const qx = c.x + _beamL.x * t;
+      const qz = c.z + _beamL.z * t;
+      reach = Math.max(reach, Math.hypot(qx - c.x, qz - c.z));
+      sPos.setXYZ(i, c.x, c.y, c.z);
+      sPos.setXYZ(i + 4, qx, BEAM_FLOOR_Y, qz);
+      pPos.setXYZ(i, qx, BEAM_FLOOR_Y, qz);
+    }
+    sPos.needsUpdate = true;
+    pPos.needsUpdate = true;
+    b.shaft.geometry.computeBoundingSphere();
+    b.pool.geometry.computeBoundingSphere();
+    // Grazing sun (almost parallel to the wall) and very long patches (low sun) fade out smoothly
+    const grazing = Math.min(1, (facing - 0.06) / 0.3);
+    const reachFade = Math.max(0, Math.min(1, 1 - (reach - BEAM_FULL_REACH) / (BEAM_MAX_REACH - BEAM_FULL_REACH)));
+    const k = strength * grazing * reachFade;
+    b.shaftMat.opacity = 0.13 * k;
+    b.poolMat.opacity = 0.34 * k;
+    b.shaft.visible = k > 0.02;
+    b.pool.visible = k > 0.02;
+  }
+}
+
 // Appearance objects are replaced, never mutated, so their JSON can be cached per object
 const appearanceSigCache = new WeakMap<object, string>();
 function appearanceSig(appearance: object): string {
@@ -330,7 +458,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         inited: boolean;
       }
     >;
-    windowBeamMats: THREE.MeshBasicMaterial[];
+    windowBeams: WindowBeam[];
     flowerTuftItems: Array<{ group: THREE.Group; cx: number; cz: number }>;
     doors: Array<{
       id: string;
@@ -360,7 +488,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     walkRippleAge: 99,
     furnitureMap: new Map(),
     simMap: new Map(),
-    windowBeamMats: [],
+    windowBeams: [],
     flowerTuftItems: [],
     doors: [],
     floorSig: '',
@@ -412,8 +540,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const isTouchDevice = window.matchMedia?.('(pointer: coarse)').matches ?? false;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2));
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    // ?shadows forces shadows on in software GL (used for screenshots on machines without a GPU)
+    renderer.shadowMap.enabled = !isSoftwareGl || new URLSearchParams(window.location.search).has('shadows');
+    let enhanced = getUiPrefs().enhancedGraphics;
+    renderer.shadowMap.type = enhanced ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     container.appendChild(renderer.domElement);
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -527,7 +657,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     sunLight.position.set(14, 20, 12);
     sunLight.target.position.set(6, 0, 6);
     scene.add(sunLight.target);
-    sunLight.castShadow = !isSoftwareGl;
+    sunLight.castShadow = renderer.shadowMap.enabled;
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
     sunLight.shadow.camera.near = 2;
@@ -2076,12 +2206,55 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
+    // Enhanced graphics: ambient occlusion (soft contact shadows in corners, under furniture and
+    // around Sims) and SMAA edge smoothing. Built and torn down when the player toggles the setting.
+    let composer: EffectComposer | null = null;
+    const buildComposer = () => {
+      const w0 = container.clientWidth || window.innerWidth;
+      const h0 = container.clientHeight || window.innerHeight;
+      const c = new EffectComposer(renderer);
+      c.addPass(new RenderPass(scene, camera));
+      const gtaoPass = new GTAOPass(scene, camera, w0, h0);
+      gtaoPass.blendIntensity = 0.85;
+      gtaoPass.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1, scale: 1 });
+      const aoHidden: THREE.Object3D[] = [];
+      c.addPass(new AoVisibilityPass(scene, true, aoHidden));
+      c.addPass(gtaoPass);
+      c.addPass(new AoVisibilityPass(scene, false, aoHidden));
+      c.addPass(new OutputPass());
+      c.addPass(new SMAAPass());
+      return c;
+    };
+    const disposeComposer = () => {
+      if (!composer) return;
+      for (const pass of composer.passes) pass.dispose();
+      composer.dispose();
+      composer = null;
+    };
+    const applyGraphicsMode = (on: boolean) => {
+      enhanced = on;
+      if (on && !composer) composer = buildComposer();
+      if (!on) disposeComposer();
+      const type = on ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      if (renderer.shadowMap.type !== type) {
+        renderer.shadowMap.type = type;
+        // Shadow sampling is compiled into the shaders: recompile them
+        scene.traverse((o) => {
+          const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+          if (!m) return;
+          for (const mat of Array.isArray(m) ? m : [m]) mat.needsUpdate = true;
+        });
+      }
+    };
+    if (enhanced) composer = buildComposer();
+
     const onResize = () => {
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      composer?.setSize(w, h);
     };
     window.addEventListener('resize', onResize);
 
@@ -2154,11 +2327,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       // Dynamically illuminate indoor window sunbeams & sunlit floor pools during daylight only
       const beamStrength = Math.max(0, dayFactor * (weather === 'rain' ? 0.0 : weather === 'cloudy' ? 0.25 : 1.0));
-      for (const bm of so.windowBeamMats) {
-        const baseOp = (bm.userData.baseOpacity as number) ?? 0.14;
-        bm.opacity = baseOp * beamStrength;
-        bm.visible = beamStrength > 0.03;
-      }
+      updateWindowBeams(so.windowBeams, sunLight.position, sunLight.target.position, beamStrength);
 
       // Animate falling 3D raindrops when weather === 'rain'
       rainLines.visible = weather === 'rain';
@@ -2311,7 +2480,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         so.wallSig = wallSig;
         disposeObject3D(wallGroup);
         wallGroup.clear();
-        so.windowBeamMats = [];
+        so.windowBeams = [];
         so.doors = [];
 
         const indoorCells = getEnclosedIndoorCells(p.house);
@@ -2724,34 +2893,59 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               : seg.x <= houseCx
               ? 1
               : -1;
+            // Light shaft (4 side faces between the opening and its floor projection) and the
+            // sunlit patch; their vertices follow the sun in updateWindowBeams()
+            const inX = isH ? 0 : indoorSign;
+            const inZ = isH ? indoorSign : 0;
+            const faceOff = thick / 2 + 0.01;
+            const ax = isH ? 1 : 0; // along the wall
+            const az = isH ? 0 : 1;
+            const lo = winBottom + 0.05;
+            const hi = winTop - 0.05;
+            const corners = [
+              [-0.36, lo],
+              [0.36, lo],
+              [0.36, hi],
+              [-0.36, hi],
+            ].map(
+              ([u, y]) => new THREE.Vector3(wx + ax * u + inX * faceOff, y, wz + az * u + inZ * faceOff)
+            );
+
+            const shaftGeo = new THREE.BufferGeometry();
+            shaftGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
+            // bright at the window, fading toward the floor (additive blending: darker = more transparent)
+            const shaftCol = new Float32Array(8 * 3);
+            for (let i = 0; i < 8; i++) {
+              const f = i < 4 ? 1 : 0.18;
+              shaftCol.set([1 * f, 0.93 * f, 0.74 * f], i * 3);
+            }
+            shaftGeo.setAttribute('color', new THREE.BufferAttribute(shaftCol, 3));
+            // bottom, right, top, left side faces
+            shaftGeo.setIndex([0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]);
             const shaftMat = new THREE.MeshBasicMaterial({
-              color: '#fff3c4',
+              vertexColors: true,
               transparent: true,
-              opacity: 0.13,
+              opacity: 0,
               side: THREE.DoubleSide,
               depthWrite: false,
               blending: THREE.AdditiveBlending,
             });
-            shaftMat.userData.baseOpacity = 0.13;
-            so.windowBeamMats.push(shaftMat);
-
-            const shaft = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 1.85), shaftMat);
-            if (isH) {
-              shaft.position.set(wx, 0.88, wz + indoorSign * 0.62);
-              shaft.rotation.x = indoorSign * -0.68;
-            } else {
-              shaft.position.set(wx + indoorSign * 0.62, 0.88, wz);
-              shaft.rotation.y = Math.PI / 2;
-              shaft.rotation.x = indoorSign * -0.68;
-            }
+            const shaft = new THREE.Mesh(shaftGeo, shaftMat);
+            shaft.frustumCulled = false;
             shaft.renderOrder = 3;
+            shaft.visible = false;
             shaft.userData.ignoreWallHit = true;
             wallGroup.add(shaft);
 
+            const poolGeo = new THREE.BufferGeometry();
+            poolGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(4 * 3), 3));
+            poolGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
+            poolGeo.setIndex([0, 1, 2, 0, 2, 3]);
             const poolMat = new THREE.MeshBasicMaterial({
-              color: '#fff5cc',
+              color: '#fff1c2',
+              map: getSunPatchTexture(),
               transparent: true,
-              opacity: 0.2,
+              opacity: 0,
               side: THREE.DoubleSide,
               depthWrite: false,
               blending: THREE.AdditiveBlending,
@@ -2759,20 +2953,30 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               polygonOffsetFactor: -2,
               polygonOffsetUnits: -2,
             });
-            poolMat.userData.baseOpacity = 0.2;
-            so.windowBeamMats.push(poolMat);
-
-            const floorPool = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 1.05), poolMat);
-            floorPool.rotation.x = -Math.PI / 2;
-            if (isH) {
-              floorPool.position.set(wx, 0.044, wz + indoorSign * 0.95);
-            } else {
-              floorPool.rotation.z = Math.PI / 2;
-              floorPool.position.set(wx + indoorSign * 0.95, 0.044, wz);
-            }
+            const floorPool = new THREE.Mesh(poolGeo, poolMat);
+            floorPool.frustumCulled = false;
             floorPool.renderOrder = 1;
+            floorPool.visible = false;
             floorPool.userData.ignoreWallHit = true;
             wallGroup.add(floorPool);
+
+            // Sky light: the opening projected steeply into the room, fixed (no direct sun needed)
+            const skyGeo = new THREE.BufferGeometry();
+            const skyPos = new Float32Array(4 * 3);
+            corners.forEach((c, i) => {
+              const t = c.y - BEAM_FLOOR_Y;
+              skyPos.set([c.x + inX * t * 0.42, BEAM_FLOOR_Y, c.z + inZ * t * 0.42], i * 3);
+            });
+            skyGeo.setAttribute('position', new THREE.BufferAttribute(skyPos, 3));
+            skyGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
+            skyGeo.setIndex([0, 1, 2, 0, 2, 3]);
+            const skyMat = poolMat.clone();
+            skyMat.color.set('#eaf3ff');
+            const skyPool = new THREE.Mesh(skyGeo, skyMat);
+            skyPool.renderOrder = 1;
+            skyPool.userData.ignoreWallHit = true;
+            wallGroup.add(skyPool);
+            so.windowBeams.push({ corners, inX, inZ, shaft, pool: floorPool, shaftMat, poolMat, skyMat });
             continue;
           }
 
@@ -4559,7 +4763,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           clampCameraTarget();
         }
       }
-      renderer.render(scene, camera);
+      const wantEnhanced = getUiPrefs().enhancedGraphics;
+      if (wantEnhanced !== enhanced) applyGraphicsMode(wantEnhanced);
+      if (composer) composer.render();
+      else renderer.render(scene, camera);
       updateFloatingFeedbacks();
       if (isSoftwareGl) {
         afterDraw(tick);
@@ -4582,6 +4789,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.dispose();
       envTex.dispose();
+      disposeComposer();
       disposeObject3D(scene);
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Languages, RotateCcw, ScanFace, SlidersHorizontal } from 'lucide-react';
+import { Languages, RotateCcw, ScanFace, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { setUiPrefs, UiLang, useUiPrefs } from '../uiPrefs';
 import { useT } from '../i18n';
 
@@ -69,6 +69,32 @@ export const InterfaceSettings: React.FC = () => {
         max={1.4}
         onChange={(v) => setUiPrefs({ portraitScale: v })}
       />
+      <button
+        type="button"
+        role="switch"
+        aria-checked={prefs.enhancedGraphics}
+        onClick={() => setUiPrefs({ enhancedGraphics: !prefs.enhancedGraphics })}
+        className="hud-press w-full flex items-center gap-3 text-left cursor-pointer"
+      >
+        <span className="flex-1 min-w-0">
+          <span className="flex items-center gap-1.5 text-xs text-slate-300">
+            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            {t('enhancedGraphics')}
+          </span>
+          <span className="block text-[11px] text-slate-500 mt-0.5">{t('enhancedGraphicsHint')}</span>
+        </span>
+        <span
+          className={`shrink-0 w-11 h-6 rounded-full p-0.5 transition-colors ${
+            prefs.enhancedGraphics ? 'bg-emerald-500' : 'bg-white/15'
+          }`}
+        >
+          <span
+            className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+              prefs.enhancedGraphics ? 'translate-x-5' : ''
+            }`}
+          />
+        </span>
+      </button>
       <div>
         <div className="flex items-center gap-1.5 text-xs text-slate-300 mb-1.5">
           <Languages className="w-3.5 h-3.5 text-violet-300" />
