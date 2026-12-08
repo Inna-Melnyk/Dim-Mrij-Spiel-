@@ -47,6 +47,7 @@ class AoVisibilityPass extends Pass {
 }
 import { soundEngine } from '../audio/soundEngine';
 import { getUiPrefs } from '../ui/uiPrefs';
+import { createRoomLightMask } from '../three/roomLightMask';
 import { FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
 import {
   canPlaceDoorOnWall,
@@ -693,6 +694,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       fixtureLights.push(pl);
     }
     const fixtureLightScratch: FixtureLightCandidate[] = [];
+    // Each lamp lights only its own room: walls stop the light
+    const roomLightMask = createRoomLightMask();
 
     // Rich sunlit spring meadow lawn with bump depth
     const grassSet = getGrassTextureSet(maxAniso);
@@ -4842,6 +4845,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           clampCameraTarget();
         }
       }
+      roomLightMask.update(propsRef.current.house.walls);
+      roomLightMask.patchScene(scene);
+      camera.updateMatrixWorld();
+      roomLightMask.setCamera(camera);
       const wantEnhanced = getUiPrefs().enhancedGraphics;
       if (wantEnhanced !== enhanced) applyGraphicsMode(wantEnhanced);
       if (composer) composer.render();
@@ -4869,6 +4876,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       controls.dispose();
       envTex.dispose();
       disposeComposer();
+      roomLightMask.dispose();
       disposeObject3D(scene);
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
