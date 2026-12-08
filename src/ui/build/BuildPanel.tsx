@@ -1,7 +1,27 @@
 import React, { useMemo, useState } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import {
+  Archive,
   Armchair,
   Baby,
+  BedDouble,
+  BedSingle,
+  BookOpen,
+  Coffee,
+  Droplets,
+  Dumbbell,
+  Frame,
+  LampFloor,
+  Library,
+  Mailbox,
+  Monitor,
+  Puzzle,
+  Refrigerator,
+  Shirt,
+  ShowerHead,
+  Sprout,
+  Sun,
+  Toilet,
   Bath,
   Bed,
   Briefcase,
@@ -83,7 +103,7 @@ type BuildSection =
   | 'paint'
   | 'fence';
 
-type SubFilter = 'all' | 'seating' | 'tables' | 'electronics' | 'fire' | 'storage' | 'lighting' | 'decor';
+type SubFilter = string;
 
 const ROOM_TABS: { id: RoomTabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'living', label: 'Вітальня', icon: Sofa },
@@ -104,16 +124,6 @@ const ARCH_TABS: { id: BuildSection; label: string; icon: React.ComponentType<{ 
   { id: 'fence', label: 'Паркан', icon: Fence },
 ];
 
-const SUB_FILTERS: { id: SubFilter; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'all', label: 'Усе', icon: LayoutGrid },
-  { id: 'seating', label: 'Сидіння', icon: Armchair },
-  { id: 'tables', label: 'Столи', icon: Utensils },
-  { id: 'electronics', label: 'Техніка', icon: Tv },
-  { id: 'fire', label: 'Каміни', icon: Flame },
-  { id: 'storage', label: 'Шафи', icon: BrickWall },
-  { id: 'lighting', label: 'Освітлення', icon: Lamp },
-  { id: 'decor', label: 'Декор', icon: Sparkles },
-];
 
 const QUICK_COLORS = [
   '#f8fafc',
@@ -146,16 +156,76 @@ const ROOF_SHAPES: { id: RoofShapeId; label: string }[] = [
   { id: 'none', label: 'Без даху' },
 ];
 
-function matchesSubFilter(catalogId: string, sub: SubFilter): boolean {
-  if (sub === 'all') return true;
-  if (sub === 'seating') return /sofa|armchair|loveseat|chair|stool|pouf|bench|swing|lounger/.test(catalogId);
-  if (sub === 'tables') return /table|desk|counter|bar|island/.test(catalogId);
-  if (sub === 'electronics') return /tv|computer|fridge|stove|stereo|console|piano/.test(catalogId);
-  if (sub === 'fire') return /fireplace|grill/.test(catalogId);
-  if (sub === 'storage') return /wardrobe|bookshelf|dresser|cabinet|shelf|toy_box|changing/.test(catalogId);
-  if (sub === 'lighting') return /lamp|lantern|tree/.test(catalogId);
-  return /rug|plant|vase|art|easel|mirror|clock|teddy|decor|pool|fountain|arch|planter|mailbox|trash/.test(catalogId);
+interface RoomSub {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  items: string[];
 }
+
+/**
+ * Room catalogs split the way a player looks for things (icons only in the UI, label in the tooltip).
+ * One item may live in several rooms; items no list names fall back to their catalog category.
+ */
+const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
+  living: [
+    { id: 'seats', label: 'Дивани й крісла', icon: Sofa, items: ['sofa_modern', 'sofa_lshape', 'loveseat', 'armchair_fjord', 'armchair_classic', 'pouf_round'] },
+    { id: 'tables', label: 'Столики', icon: Coffee, items: ['coffee_table', 'side_table'] },
+    { id: 'media', label: 'ТВ і музика', icon: Tv, items: ['tv_console', 'music_speaker'] },
+    { id: 'fire', label: 'Каміни', icon: Flame, items: ['living_fireplace', 'fireplace_hygge'] },
+    { id: 'storage', label: 'Стелажі', icon: Library, items: ['wall_shelf_books', 'bookshelf_tall'] },
+    { id: 'light', label: 'Світло', icon: LampFloor, items: ['floor_lamp', 'table_lamp'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['rug_woven', 'art_stand', 'vase_flowers', 'plant_monstera', 'festive_tree', 'golden_trophy'] },
+  ],
+  kitchen: [
+    { id: 'cabinets', label: 'Шафки', icon: Archive, items: ['kitchen_counter', 'kitchen_island', 'kitchen_sink', 'kitchen_tall_cabinet'] },
+    { id: 'appliances', label: 'Техніка', icon: Refrigerator, items: ['kitchen_stove', 'fridge_smart', 'kitchen_dishwasher', 'microwave_cabinet', 'coffee_bar'] },
+    { id: 'tables', label: 'Столи', icon: Utensils, items: ['dining_table', 'dining_table_long', 'cafe_table'] },
+    { id: 'chairs', label: 'Стільці', icon: Armchair, items: ['dining_chair', 'bar_stool'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['fruit_bowl', 'vase_flowers', 'garden_pot_herb', 'plant_monstera', 'art_stand'] },
+  ],
+  bedroom: [
+    { id: 'beds', label: 'Ліжка', icon: BedDouble, items: ['bed_double', 'bed_queen', 'bed_single'] },
+    { id: 'nightstands', label: 'Тумбочки', icon: Archive, items: ['nightstand_lamp', 'nightstand_simple'] },
+    { id: 'storage', label: 'Шафи й комоди', icon: Shirt, items: ['wardrobe_oak', 'dresser_chest', 'dresser_vanity'] },
+    { id: 'mirrors', label: 'Дзеркала', icon: Frame, items: ['mirror_floor'] },
+    { id: 'light', label: 'Світло', icon: Lamp, items: ['table_lamp', 'floor_lamp'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['rug_woven', 'art_stand', 'vase_flowers', 'plant_monstera'] },
+  ],
+  kids: [
+    { id: 'baby', label: 'Для малюків', icon: Baby, items: ['baby_bassinet', 'baby_crib', 'toddler_potty', 'toddler_blocks'] },
+    { id: 'beds', label: 'Ліжка', icon: BedSingle, items: ['bed_kids', 'bed_single'] },
+    { id: 'play', label: 'Ігри й творчість', icon: Puzzle, items: ['toy_box', 'rocking_horse', 'kids_play_table', 'easel_art', 'chess_table'] },
+    { id: 'study', label: 'Навчання', icon: BookOpen, items: ['school_desk', 'desk_simple'] },
+    { id: 'storage', label: 'Шафи', icon: Shirt, items: ['kids_wardrobe', 'bookshelf_tall'] },
+    { id: 'light', label: 'Світло', icon: Lamp, items: ['table_lamp', 'floor_lamp'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['teddy_bear', 'rug_woven', 'plant_monstera'] },
+  ],
+  bath: [
+    { id: 'bath', label: 'Ванни й душ', icon: ShowerHead, items: ['bathtub_spa', 'shower_cabin'] },
+    { id: 'toilet', label: 'Туалет', icon: Toilet, items: ['toilet_modern', 'toilet_classic', 'toddler_potty'] },
+    { id: 'sinks', label: 'Умивальники', icon: Droplets, items: ['vanity_sink', 'double_sink', 'bath_mirror'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['towel_rack', 'laundry_basket', 'plant_monstera', 'vase_flowers'] },
+  ],
+  skills: [
+    { id: 'desk', label: 'Робоче місце', icon: Monitor, items: ['desk_computer', 'desk_simple', 'school_desk', 'office_shelf', 'bookshelf_tall'] },
+    { id: 'hobby', label: 'Хобі', icon: Palette, items: ['easel_art', 'guitar_stand', 'drum_kit', 'piano_grand', 'chess_table'] },
+    { id: 'sport', label: 'Спорт', icon: Dumbbell, items: ['treadmill_pro', 'dumbbell_rack', 'yoga_mat'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['globe_stand', 'plant_monstera', 'art_stand', 'table_lamp', 'rug_woven'] },
+  ],
+  garden: [
+    { id: 'plants', label: 'Рослини', icon: Sprout, items: ['garden_tree', 'garden_hedge', 'flower_bed', 'garden_planter', 'garden_pot_herb'] },
+    { id: 'relax', label: 'Відпочинок', icon: Sun, items: ['outdoor_bench', 'sun_lounger', 'garden_swing', 'picnic_table', 'patio_table', 'bbq_grill', 'outdoor_pool'] },
+    { id: 'light', label: 'Світло', icon: Lamp, items: ['garden_lamp'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['garden_gnome', 'birdhouse', 'garden_arch', 'garden_fountain', 'memorial_urn'] },
+    { id: 'useful', label: 'Корисне', icon: Mailbox, items: ['mailbox', 'trash_container'] },
+  ],
+};
+
+const FENCE_IDS = ['fence_wood', 'fence_corner', 'fence_gate'];
+const MAPPED_IDS = new Set(Object.values(ROOM_SUBS).flatMap((subs) => subs.flatMap((sb) => sb.items)));
+
+const byPrice = <T extends { price: number }>(list: T[]): T[] => [...list].sort((a, b) => a.price - b.price);
 
 export const BuildPanel: React.FC<Props> = ({
   state,
@@ -201,16 +271,39 @@ export const BuildPanel: React.FC<Props> = ({
   const isMoveMode = buildTool.kind === 'move';
   const isPlacementMode = buildTool.kind === 'furniture';
 
-  const itemsInSection = useMemo(() => {
-    if (!isRoomSection) return [];
-    const base =
-      section === 'kids'
-        ? FURNITURE_CATALOG.filter((item) =>
-            /baby|kids|toddler|teddy|toy_box|rocking_horse|high_chair|changing/.test(item.id)
-          )
-        : FURNITURE_CATALOG.filter((item) => item.category === section);
-    return base.filter((item) => matchesSubFilter(item.id, subFilter));
-  }, [isRoomSection, section, subFilter]);
+  // Only what the player owns: installed packs and unlocked reward items
+  const ownedCatalog = useMemo(
+    () =>
+      FURNITURE_CATALOG.filter(
+        (item) =>
+          (!item.packId || state.installedPackIds.includes(item.packId)) &&
+          (!item.eventRewardId || state.unlockedRewardItemIds.includes(item.id))
+      ),
+    [state.installedPackIds, state.unlockedRewardItemIds]
+  );
+  const roomItems = (room: RoomTabId, sub: SubFilter) => {
+    const subs = ROOM_SUBS[room];
+    if (sub !== 'all') {
+      const ids = subs.find((sb) => sb.id === sub)?.items ?? [];
+      return byPrice(ownedCatalog.filter((i) => ids.includes(i.id)));
+    }
+    const ids = new Set(subs.flatMap((sb) => sb.items));
+    return byPrice(
+      ownedCatalog.filter(
+        (i) => ids.has(i.id) || (!MAPPED_IDS.has(i.id) && !FENCE_IDS.includes(i.id) && i.category === room)
+      )
+    );
+  };
+  const itemsInSection = isRoomSection ? roomItems(section as RoomTabId, subFilter) : [];
+  const roomSubTabs = isRoomSection
+    ? [
+        { id: 'all', label: 'Усе', icon: LayoutGrid as LucideIcon },
+        ...ROOM_SUBS[section as RoomTabId].filter((sb) => roomItems(section as RoomTabId, sb.id).length > 0),
+      ]
+    : [];
+  const fenceItems = byPrice(ownedCatalog.filter((i) => FENCE_IDS.includes(i.id)));
+  const floorsOwned = byPrice(FLOOR_STYLES).filter((f) => !f.packId || state.installedPackIds.includes(f.packId));
+  const wallsOwned = byPrice(WALL_STYLES).filter((w) => !w.packId || state.installedPackIds.includes(w.packId));
 
   const handleSelectSection = (next: BuildSection) => {
     setSection(next);
@@ -532,7 +625,7 @@ export const BuildPanel: React.FC<Props> = ({
             {isRoomSection && (
               <>
                 <div className="flex items-center gap-1 overflow-x-auto thin-scroll pb-0.5">
-                  {SUB_FILTERS.map(({ id, label, icon: Icon }) => {
+                  {roomSubTabs.map(({ id, label, icon: Icon }) => {
                     const active = subFilter === id;
                     return (
                       <button
@@ -547,7 +640,6 @@ export const BuildPanel: React.FC<Props> = ({
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5" />
-                        <span className="hidden md:inline">{label}</span>
                       </button>
                     );
                   })}
@@ -641,7 +733,7 @@ export const BuildPanel: React.FC<Props> = ({
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 overflow-x-auto thin-scroll pb-0.5">
-                  {FLOOR_STYLES.map((st) => {
+                  {floorsOwned.map((st) => {
                     const active = buildTool.kind === 'floor' && buildTool.floorStyleId === st.id;
                     return (
                       <div key={st.id} className="shrink-0">
@@ -975,7 +1067,7 @@ export const BuildPanel: React.FC<Props> = ({
                   </button>
                 </div>
                 <div className="flex items-center gap-1.5 overflow-x-auto thin-scroll pb-0.5">
-                  {WALL_STYLES.map((ws) => {
+                  {wallsOwned.map((ws) => {
                     const active =
                       buildTool.kind === 'wall_paint' &&
                       (buildTool.wallStyleId ?? state.house.wallStyleId) === ws.id;
@@ -1016,7 +1108,7 @@ export const BuildPanel: React.FC<Props> = ({
             {/* Yard & Fence items */}
             {section === 'fence' && (
               <div className="flex items-center gap-1.5 overflow-x-auto thin-scroll pb-0.5">
-                {FURNITURE_CATALOG.filter((item) => item.category === 'garden').map((item) => {
+                {fenceItems.map((item) => {
                   const active =
                     buildTool.kind === 'furniture' && buildTool.catalogId === item.id;
                   const canAfford = state.money >= item.price;
