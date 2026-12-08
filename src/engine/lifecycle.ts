@@ -264,6 +264,16 @@ export function getSimLifeProgress(
   return { stage, meta, ageDays, totalDays, remainingDays, percent, nextStage, isFinalDays };
 }
 
+/**
+ * The birthday is close enough for a cake to celebrate it: the last quarter of the stage
+ * (at least the last game day). Blowing candles any earlier is just a party, not an age-up.
+ */
+export function isBirthdayNear(sim: SimCharacter, lifespan: LifespanMode): boolean {
+  const p = getSimLifeProgress(sim, lifespan);
+  if (!p.nextStage) return false;
+  return p.remainingDays <= Math.max(1, p.totalDays * 0.25);
+}
+
 /** Formats remaining days cleanly for UI (supports 0.5-day newborn & sub-day countdowns). */
 export function formatDaysLeft(days: number, lang: 'uk' | 'en' = 'uk'): string {
   if (days <= 0.04) return lang === 'en' ? 'Today' : 'Сьогодні';

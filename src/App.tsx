@@ -3198,9 +3198,23 @@ export default function App() {
     pushToast(`Нова робота: ${career.name}`, `${tier.title} · §${tier.salary}/зміна`, 'success');
   };
 
+  /** Already doing or queued this kind of outing (school, shift, work, homework)? */
+  const hasQueuedKind = (sim: SimCharacter, kind: NonNullable<SimAction['hobbyKind']>) =>
+    sim.currentAction?.hobbyKind === kind || (sim.actionQueue ?? []).some((a) => a.hobbyKind === kind);
+
+  /** Refuses with a short toast; returns true when the action must not start. */
+  const refuse = (sim: SimCharacter, why: string, sub?: string) => {
+    pushToast(`${sim.name.split(' ')[0]}: ${why}`, sub, 'warning');
+    return true;
+  };
+
   const handleGoToWork = (simId: string) => {
     const sim = state.sims.find((s) => s.id === simId);
     if (!sim) return;
+    if (sim.lastWorkedDay === state.day || hasQueuedKind(sim, 'work_shift')) {
+      refuse(sim, 'сьогодні вже на роботі', 'Наступна зміна — завтра');
+      return;
+    }
     const career = getCareerDef(sim.careerId);
     const tier = getCareerLevelDef(sim.careerId, sim.careerLevel);
     soundEngine.playTap();
@@ -3235,6 +3249,15 @@ export default function App() {
     const stage = getSimAgeGroup(sim);
     if (stage !== 'child' && stage !== 'teen') return;
     const sched = stage === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
+    if (sim.school?.attendedDay === cur.day || hasQueuedKind(sim, 'school_day')) {
+      refuse(sim, 'сьогодні вже був(ла) у школі', 'Наступний урок — завтра');
+      return;
+    }
+    // Classes run on schedule: you can be late, but not after the last lesson has started
+    if (cur.timeOfDay < sched.startHour - 2 || cur.timeOfDay >= sched.endHour - 1) {
+      refuse(sim, 'зараз немає уроків', `${sched.title} · ${sched.scheduleLabel}`);
+      return;
+    }
     soundEngine.playTap();
     const label = sched.title;
     enqueueForSim(
@@ -3269,6 +3292,10 @@ export default function App() {
     if (!sim) return;
     const stage = getSimAgeGroup(sim);
     if (stage !== 'child' && stage !== 'teen') return;
+    if (sim.school?.homeworkDoneDay === cur.day || hasQueuedKind(sim, 'do_homework')) {
+      refuse(sim, 'домашнє завдання вже зроблено', 'Нове задають завтра');
+      return;
+    }
     const house = getActiveHouse(cur);
     const studyIds = ['school_desk', 'desk_simple', 'desk_computer', 'dining_table', 'dining_table_long', 'cafe_table'];
     const desk =
@@ -3403,6 +3430,15 @@ export default function App() {
     const job = getPartTimeJobDef(sim.partTimeJobId);
     if (!job) {
       setActiveDrawer('skills');
+      return;
+    }
+    if (sim.lastPartTimeDay === cur.day || hasQueuedKind(sim, 'part_time_shift')) {
+      refuse(sim, 'сьогодні вже відпрацював(ла) зміну', 'Наступна — завтра');
+      return;
+    }
+    // Shifts are 15:00–19:00: allow arriving up to an hour early or two hours late
+    if (cur.timeOfDay < 14 || cur.timeOfDay >= 17) {
+      refuse(sim, 'зараз не робочий час', `${job.name} · ${job.shiftLabel}`);
       return;
     }
     const lvl = Math.min(3, Math.max(1, sim.partTimeLevel ?? 1));
@@ -5381,6 +5417,7 @@ export default function App() {
               : undefined
           }
           onConfirmBirth={handleConfirmBirth}
+          onCancel={activeBirthMother.pregnancy?.readyForBirth ? undefined : () => setManualBirthSimId(null)}
         />
       )}
     </div>

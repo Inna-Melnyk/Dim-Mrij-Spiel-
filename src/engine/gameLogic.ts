@@ -33,6 +33,7 @@ import {
   getPregnancyProgress,
   getSchoolGradeLabel,
   getSimAgeGroup,
+  isBirthdayNear,
   getStageDurationDays,
   getToddlerSkillLevel,
   INFANT_MILESTONE_META,
@@ -547,7 +548,8 @@ export function hydrateGameState(parsed: GameState): GameState {
       ...fresh.stats,
       ...(parsed.stats ?? {}),
     },
-    agingEnabled: parsed.agingEnabled ?? DEFAULT_AGING_ENABLED,
+    // Saves from before the life cycle existed keep their Sims ageless until the player turns aging on
+    agingEnabled: parsed.agingEnabled ?? false,
     lifespan: parsed.lifespan ?? DEFAULT_LIFESPAN,
     deceasedSims: Array.isArray(parsed.deceasedSims) ? parsed.deceasedSims : [],
   };
@@ -1942,7 +1944,8 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
           }
 
           // 1B. Elementary & High School Day Completion (Grades F..A, Homework & Project Turn-in)
-          else if (currentAction.hobbyKind === 'school_day') {
+          // (rewarded once per game day; the UI also refuses a second visit)
+          else if (currentAction.hobbyKind === 'school_day' && school?.attendedDay !== day) {
             const curSchool = ensureSchoolProgress({ ...sim, school });
             const schedule = simStage === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
             const hwBonus = curSchool.homeworkDoneDay === day ? 18 : 0;
@@ -2020,7 +2023,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
           }
 
           // 1C. Teen Part-Time Job Shift Completion (15:00–19:00)
-          else if (currentAction.hobbyKind === 'part_time_shift') {
+          else if (currentAction.hobbyKind === 'part_time_shift' && lastPartTimeDay !== day) {
             const job = getPartTimeJobDef(partTimeJobId);
             if (job) {
               const curLvl = Math.min(3, Math.max(1, partTimeLevel ?? 1));
@@ -2066,7 +2069,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
           }
 
           // 1D. Daily Homework Completion
-          else if (currentAction.hobbyKind === 'do_homework') {
+          else if (currentAction.hobbyKind === 'do_homework' && school?.homeworkDoneDay !== day) {
             const curSchool = ensureSchoolProgress({ ...sim, school });
             const res = advanceSchoolGrade({ ...curSchool, homeworkDoneDay: day }, 20);
             school = res.school;
@@ -2746,12 +2749,18 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 }
               }
               const curLifespan = prev.lifespan ?? DEFAULT_LIFESPAN;
-              const grown = transitionSimToNextStage(
+              // A cake only ages a Sim up when their birthday is near; otherwise it is just a party
+              const birthdayNear = isBirthdayNear(sim, curLifespan);
+              const grown = birthdayNear && transitionSimToNextStage(
                 { ...sim, careerLevel, careerTitle, skills, moodlets, memories },
                 curLifespan
               );
               if (grown) {
                 sim = { ...sim, ...grown.updated };
+                // The Sim is written back with the local `skills` clone, so carry over any stage bonus
+                for (const [k, v] of Object.entries(grown.updated.skills ?? {})) {
+                  skills[k as SkillKey] = { ...v };
+                }
                 careerLevel = grown.updated.careerLevel ?? careerLevel;
                 careerTitle = grown.updated.careerTitle;
                 school = grown.updated.school;
@@ -2777,10 +2786,13 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 });
               } else {
                 celebrated = true;
-                moodlets = appendMoodlet(moodlets, 'happy', 'Золотий ювілей!', currentDayTime, 8);
+                const isElder = getSimAgeGroup(sim) === 'elder';
+                moodlets = appendMoodlet(moodlets, 'happy', isElder ? 'Золотий ювілей!' : 'Святкова вечірка', currentDayTime, 8);
                 events.push({
-                  title: `${sim.name.split(' ')[0]} святкує ювілей!`,
-                  subtitle: 'Свічки задуто з теплим побажанням для всієї родини',
+                  title: isElder ? `${sim.name.split(' ')[0]} святкує ювілей!` : `${sim.name.split(' ')[0]} задуває свічки`,
+                  subtitle: isElder
+                    ? 'Свічки задуто з теплим побажанням для всієї родини'
+                    : 'Чудове свято! Новий вік прийде, коли наблизиться день народження',
                   kind: 'reward',
                 });
               }
@@ -3497,23 +3509,6 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
       return { ...s, ageDays: nextAgeDays, birthdayWarnedStage };
     });
 
-    // Gentle morning school reminder (07:30–08:15) once per day for students not yet in class
-    if (timeOfDay >= 7.5 && timeOfDay <= 8.25) {
-      finalSims = finalSims.map((s) => {
-        if (s.isVisitor || s.schoolRemindedDay === day) return s;
-        const st = getSimAgeGroup(s);
-        if (st !== 'child' && st !== 'teen') return s;
-        if (s.school?.attendedDay === day || s.currentAction?.hobbyKind === 'school_day') return s;
-        const sched = st === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
-        events.push({
-          title: `Час до школи: ${s.name.split(' ')[0]}!`,
-          subtitle: `${sched.title} (${sched.scheduleLabel}) — відкрийте вкладку «Школа» або торкніться персонажа`,
-          kind: 'info',
-        });
-        return { ...s, schoolRemindedDay: day };
-      });
-    }
-
     if (passedIds.size > 0) {
       const survivors = finalSims.filter((s) => !passedIds.has(s.id));
       const joinedNames = passedNames.map((n) => n.split(' ')[0]).join(', ');
@@ -3538,6 +3533,23 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
         });
       }
     }
+  }
+
+  // Gentle morning school reminder (works with aging on or off)
+  if (timeOfDay >= 7.5 && timeOfDay <= 8.25) {
+    finalSims = finalSims.map((s) => {
+      if (s.isVisitor || s.schoolRemindedDay === day) return s;
+      const st = getSimAgeGroup(s);
+      if (st !== 'child' && st !== 'teen') return s;
+      if (s.school?.attendedDay === day || s.currentAction?.hobbyKind === 'school_day') return s;
+      const sched = st === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
+      events.push({
+        title: `Час до школи: ${s.name.split(' ')[0]}!`,
+        subtitle: `${sched.title} (${sched.scheduleLabel}) — відкрийте вкладку «Школа» або торкніться персонажа`,
+        kind: 'info',
+      });
+      return { ...s, schoolRemindedDay: day };
+    });
   }
 
   let nextState: GameState = {

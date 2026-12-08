@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Baby, Dices, Sparkles } from 'lucide-react';
 import {
   extractFamilySurname,
@@ -17,16 +17,33 @@ interface Props {
     gender: 'male' | 'female';
     seed: number;
   }) => void;
+  /** Present when the birth is not due yet (opened early from the HUD): lets the player back out. */
+  onCancel?: () => void;
 }
 
 /**
  * Celebratory birth & naming modal shown when a Sim's pregnancy reaches full term.
  * Previews the newborn's inherited genetics in 3D and lets the player choose gender and name.
  */
-export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirth }) => {
+export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirth, onCancel }) => {
   const [seed] = useState(() => Math.floor(Math.random() * 100000) + 1);
   const [gender, setGender] = useState<'male' | 'female'>(() => (seed % 2 === 0 ? 'female' : 'male'));
   const [firstName, setFirstName] = useState(() => pickRandomBabyName(seed % 2 === 0 ? 'female' : 'male'));
+
+  // One fallback name per gender, so the preview and the saved name are the same
+  const fallbackName = useMemo(() => pickRandomBabyName(gender), [gender]);
+
+  useEffect(() => {
+    if (!onCancel) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopImmediatePropagation();
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onCancel]);
 
   const surname = useMemo(() => extractFamilySurname(mother, partner), [mother, partner]);
   const previewAppearance = useMemo(
@@ -44,7 +61,7 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
     e.preventDefault();
     onConfirmBirth({
       motherId: mother.id,
-      firstName: firstName.trim() || pickRandomBabyName(gender),
+      firstName: firstName.trim() || fallbackName,
       gender,
       seed,
     });
@@ -54,7 +71,7 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
     ? firstName.trim().includes(' ')
       ? firstName.trim()
       : `${firstName.trim()} ${surname}`
-    : `${pickRandomBabyName(gender)} ${surname}`;
+    : `${fallbackName} ${surname}`;
 
   return (
     <div
@@ -162,6 +179,15 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
           >
             Зустріти малюка
           </button>
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="w-full min-h-[44px] rounded-2xl bg-white/6 hover:bg-white/12 text-slate-200 font-semibold text-sm cursor-pointer transition-colors"
+            >
+              Пізніше
+            </button>
+          )}
         </div>
       </form>
     </div>
