@@ -5,8 +5,6 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
@@ -43,6 +41,7 @@ class AoVisibilityPass extends Pass {
   }
 }
 import { soundEngine } from '../audio/soundEngine';
+import { getUiPrefs } from '../ui/uiPrefs';
 import { FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
 import {
   canPlaceDoorOnWall,
@@ -541,15 +540,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const isTouchDevice = window.matchMedia?.('(pointer: coarse)').matches ?? false;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2));
     renderer.setSize(width, height);
-    // PROTOTYPE graphics presets for comparison screenshots: ?gfx=0|1|2 (also forces shadows on)
-    const gfxParam = new URLSearchParams(window.location.search).get('gfx');
-    const gfxLevel = gfxParam === null ? 0 : Number(gfxParam) || 0;
-    renderer.shadowMap.enabled = !isSoftwareGl || gfxParam !== null;
-    renderer.shadowMap.type = gfxLevel >= 1 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    if (gfxLevel >= 2 && gfxLevel !== 9) {
-      renderer.toneMapping = THREE.AgXToneMapping;
-      renderer.toneMappingExposure = 1.05;
-    }
+    // ?shadows forces shadows on in software GL (used for screenshots on machines without a GPU)
+    renderer.shadowMap.enabled = !isSoftwareGl || new URLSearchParams(window.location.search).has('shadows');
+    let enhanced = getUiPrefs().enhancedGraphics;
+    renderer.shadowMap.type = enhanced ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     container.appendChild(renderer.domElement);
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -2212,50 +2206,47 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
+    // Enhanced graphics: ambient occlusion (soft contact shadows in corners, under furniture and
+    // around Sims) and SMAA edge smoothing. Built and torn down when the player toggles the setting.
     let composer: EffectComposer | null = null;
-    let gtaoPass: GTAOPass | null = null;
-    if (gfxLevel >= 1) {
+    const buildComposer = () => {
       const w0 = container.clientWidth || window.innerWidth;
       const h0 = container.clientHeight || window.innerHeight;
-      composer = new EffectComposer(renderer);
-      composer.addPass(new RenderPass(scene, camera));
-      // Ambient occlusion: soft contact shadows in corners, under furniture and around Sims
-      if (gfxLevel !== 9) gtaoPass = new GTAOPass(scene, camera, w0, h0);
-      if (gtaoPass) {
-        gtaoPass.blendIntensity = gfxLevel >= 2 ? 1.0 : 0.85;
-        gtaoPass.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1, scale: 1 });
-        const aoHidden: THREE.Object3D[] = [];
-        composer.addPass(new AoVisibilityPass(scene, true, aoHidden));
-        composer.addPass(gtaoPass);
-        composer.addPass(new AoVisibilityPass(scene, false, aoHidden));
+      const c = new EffectComposer(renderer);
+      c.addPass(new RenderPass(scene, camera));
+      const gtaoPass = new GTAOPass(scene, camera, w0, h0);
+      gtaoPass.blendIntensity = 0.85;
+      gtaoPass.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1, scale: 1 });
+      const aoHidden: THREE.Object3D[] = [];
+      c.addPass(new AoVisibilityPass(scene, true, aoHidden));
+      c.addPass(gtaoPass);
+      c.addPass(new AoVisibilityPass(scene, false, aoHidden));
+      c.addPass(new OutputPass());
+      c.addPass(new SMAAPass());
+      return c;
+    };
+    const disposeComposer = () => {
+      if (!composer) return;
+      for (const pass of composer.passes) pass.dispose();
+      composer.dispose();
+      composer = null;
+    };
+    const applyGraphicsMode = (on: boolean) => {
+      enhanced = on;
+      if (on && !composer) composer = buildComposer();
+      if (!on) disposeComposer();
+      const type = on ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      if (renderer.shadowMap.type !== type) {
+        renderer.shadowMap.type = type;
+        // Shadow sampling is compiled into the shaders: recompile them
+        scene.traverse((o) => {
+          const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+          if (!m) return;
+          for (const mat of Array.isArray(m) ? m : [m]) mat.needsUpdate = true;
+        });
       }
-      if (gfxLevel >= 2 && gfxLevel !== 9) {
-        // Gentle glow around bright windows, lamps and sunlit patches
-        composer.addPass(new UnrealBloomPass(new THREE.Vector2(w0, h0), 0.18, 0.45, 0.9));
-      }
-      composer.addPass(new OutputPass());
-      if (gfxLevel >= 2 && gfxLevel !== 9) {
-        // Warm filmic grade + soft vignette
-        composer.addPass(
-          new ShaderPass({
-            uniforms: { tDiffuse: { value: null } },
-            vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-            fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
-              void main(){
-                vec4 c = texture2D(tDiffuse, vUv);
-                vec3 col = c.rgb;
-                col = mix(col, col * vec3(1.05, 1.0, 0.93), 0.6);
-                float l = dot(col, vec3(0.299, 0.587, 0.114));
-                col = mix(vec3(l), col, 1.08);
-                float v = smoothstep(0.95, 0.35, length(vUv - 0.5));
-                col *= mix(0.86, 1.0, v);
-                gl_FragColor = vec4(col, c.a);
-              }`,
-          })
-        );
-      }
-      if (gfxLevel !== 9) composer.addPass(new SMAAPass());
-    }
+    };
+    if (enhanced) composer = buildComposer();
 
     const onResize = () => {
       const w = container.clientWidth || window.innerWidth;
@@ -4772,6 +4763,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           clampCameraTarget();
         }
       }
+      const wantEnhanced = getUiPrefs().enhancedGraphics;
+      if (wantEnhanced !== enhanced) applyGraphicsMode(wantEnhanced);
       if (composer) composer.render();
       else renderer.render(scene, camera);
       updateFloatingFeedbacks();
@@ -4796,6 +4789,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.dispose();
       envTex.dispose();
+      disposeComposer();
       disposeObject3D(scene);
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
