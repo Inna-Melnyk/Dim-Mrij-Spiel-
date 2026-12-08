@@ -298,6 +298,15 @@ export const practiceHoursForLevel = (level: number): number => Math.max(1, leve
 /** XP (out of 100 per level) earned by one game minute of practice at this level. */
 export const xpPerPracticeMinute = (level: number): number => 100 / (practiceHoursForLevel(level) * MINUTES_PER_HOUR);
 
+/**
+ * Toddler skills (levels 1..5) grow faster than adult ones: half an hour of practice per level,
+ * so 1->2 takes 30 min and 4->5 takes 2 h. Teaching with a parent is 1.5x, using a toy/potty 1.2x.
+ */
+export function toddlerXpForMinutes(level: number, minutes: number, efficiency = 1): number {
+  const hours = Math.max(1, level) * 0.5;
+  return (Math.max(0, minutes) * 100 * efficiency) / (hours * MINUTES_PER_HOUR);
+}
+
 /** A work shift trains the career skill at a quarter pace: an 8-hour shift counts as 2 hours of practice. */
 export const WORK_PRACTICE_EFFICIENCY = 0.25;
 

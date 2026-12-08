@@ -673,6 +673,12 @@ export function buildExtraFurniture(g: THREE.Group, id: string, color: string, m
       // Wide rounded desktop
       addPart(g, rb(0.92, 0.045, 0.6, 0.016), oak, 0, 0.74, 0);
 
+      // Small study stool in front of the desk (the Sim sits here while studying)
+      addPart(g, rb(0.32, 0.045, 0.3, 0.02), oak, 0.14, 0.42, 0.46);
+      [[-0.12, -0.11], [0.12, -0.11], [-0.12, 0.11], [0.12, 0.11]].forEach(([sx, sz]) => {
+        addPart(g, cyl(0.016, 0.016, 0.4, 8), frame, 0.14 + sx, 0.2, 0.46 + sz);
+      });
+
       // Back organizer hutch shelf with books
       addPart(g, rb(0.88, 0.24, 0.026, 0.008), oak, 0, 0.88, -0.27);
       addPart(g, rb(0.54, 0.028, 0.16, 0.008), oak, -0.16, 0.99, -0.2);

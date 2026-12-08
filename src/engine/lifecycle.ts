@@ -20,6 +20,7 @@ import {
   ToddlerSkills,
   TraitId,
 } from '../types/game';
+import { CAREERS } from '../data/catalog';
 
 /** Ordered sequence of all 8 life stages (matches Sims lifecycle reference). */
 export const AGE_STAGE_ORDER: readonly AgeGroupId[] = [
@@ -331,9 +332,6 @@ export function transitionSimToNextStage(
   else if (toStage === 'toddler') nextCareerTitle = 'Малюк';
   else if (toStage === 'child') nextCareerTitle = 'Молодший школяр';
   else if (toStage === 'teen') nextCareerTitle = 'Старшокласник';
-  else if (toStage === 'young_adult' && (fromStage === 'teen' || fromStage === 'child')) {
-    nextCareerTitle = sim.careerTitle || 'Початківець';
-  }
 
   const elderExtraDays =
     toStage === 'elder' ? computeElderBonusDays(sim, lifespan) : sim.elderExtraDays;
@@ -410,7 +408,12 @@ export function transitionSimToNextStage(
     naturalHairColor,
     elderExtraDays,
     careerLevel: nextCareerLevel,
-    careerTitle: nextCareerTitle,
+    // A graduate gets the title of their career level instead of the old school title
+    careerTitle:
+      toStage === 'young_adult' && (fromStage === 'teen' || fromStage === 'child')
+        ? CAREERS.find((c) => c.id === sim.careerId)?.levels[Math.max(1, nextCareerLevel ?? 1) - 1]?.title ??
+          'Початківець'
+        : nextCareerTitle,
     skills: nextSkills,
     infantMilestones: nextInfantMilestones,
     toddlerSkills: nextToddlerSkills,
