@@ -517,6 +517,11 @@ export interface FurnitureCatalogItem {
   isStove?: boolean;
   isDiningSurface?: boolean;
   isWalkable?: boolean;
+  /**
+   * Hangs from the ceiling: Sims walk under it and other furniture can stand beneath it; only
+   * another ceiling item can share its cell.
+   */
+  isCeiling?: boolean;
   /** Fences, gates, mailbox, bins, yard trees: part of the lot, not counted as interior furniture. */
   isYardStructure?: boolean;
   isMailbox?: boolean;

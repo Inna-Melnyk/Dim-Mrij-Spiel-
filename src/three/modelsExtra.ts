@@ -20,6 +20,32 @@ function legs(g: THREE.Group, mat: THREE.Material, hx: number, hz: number, h: nu
   for (const [x, z] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]]) addPart(g, cyl(r, r * 0.8, h, 8), mat, x, h / 2, z);
 }
 
+/** Ceiling height: the top of the walls. */
+const CEIL = 2.4;
+
+/** Lamp shade or bulb that glows brighter at night (driven by the scene's lamp power). */
+function setLampGlow(g: THREE.Group, mat: THREE.MeshStandardMaterial, nightIntensity: number) {
+  g.userData.lampGlowMat = mat;
+  g.userData.lampGlowNight = nightIntensity;
+}
+
+/**
+ * Ceiling item: its tap box sits up at the fixture rather than on the floor, so it doesn't
+ * cover the furniture standing beneath it.
+ */
+function ceilingHit(g: THREE.Group, size: number, drop: number): Hit {
+  g.userData.isCeiling = true;
+  g.userData.hitBaseY = CEIL - drop;
+  return [size, drop, size];
+}
+
+/** A thin rod between two points. */
+function rod(g: THREE.Group, mat: THREE.Material, from: THREE.Vector3, to: THREE.Vector3, r: number) {
+  const dir = to.clone().sub(from);
+  const m = addPart(g, cyl(r, r, dir.length(), 8), mat, (from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+}
+
 /**
  * Procedural models for the extra catalog items. Returns the hit box size,
  * or null when the id is not one of the extra items. Front of each item faces +Z.
@@ -34,6 +60,7 @@ export function buildExtraFurniture(g: THREE.Group, id: string, color: string, m
   const brass = makeMetalMat('#d4a94e', 0.24);
   const leaf = makeStandard('#3f8a4f', 0.6, 0.02);
   const glow = (c: string) => makeStandard(c, 0.6, 0, { emissive: c, emissiveIntensity: 0.55 });
+  const cord = makeStandard('#1f2937', 0.6);
 
   switch (id) {
     case 'side_table': {
@@ -54,6 +81,119 @@ export function buildExtraFurniture(g: THREE.Group, id: string, color: string, m
       g.userData.lampGlowMat = shadeGlow;
       g.userData.lampGlowNight = 1.5;
       return [0.36, 0.6, 0.36];
+    }
+    // ---- Ceiling lights: hang from the ceiling (walls are 2.4 high) ----
+    case 'ceiling_pendant': {
+      const metal = makeMetalMat(color, 0.32);
+      metal.side = THREE.DoubleSide;
+      addPart(g, cyl(0.07, 0.07, 0.03, 16), metal, 0, CEIL - 0.015, 0);
+      addPart(g, cyl(0.006, 0.006, 0.5, 6), cord, 0, CEIL - 0.27, 0);
+      addPart(g, new THREE.SphereGeometry(0.21, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), metal, 0, 1.77, 0);
+      const bulb = glow('#fff1c9');
+      addPart(g, new THREE.SphereGeometry(0.06, 14, 10), bulb, 0, 1.8, 0);
+      setLampGlow(g, bulb, 1.7);
+      return ceilingHit(g, 0.5, 0.7);
+    }
+    case 'ceiling_chandelier': {
+      const metal = makeMetalMat(color, 0.26);
+      addPart(g, cyl(0.08, 0.08, 0.03, 16), metal, 0, CEIL - 0.015, 0);
+      addPart(g, cyl(0.012, 0.012, 0.36, 8), metal, 0, CEIL - 0.2, 0);
+      addPart(g, new THREE.SphereGeometry(0.07, 16, 12), metal, 0, 1.99, 0);
+      const ring = addPart(g, new THREE.TorusGeometry(0.3, 0.011, 8, 40), metal, 0, 1.95, 0);
+      ring.rotation.x = Math.PI / 2;
+      const flame = glow('#ffe2a6');
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const arm = addPart(g, cyl(0.01, 0.01, 0.3, 6), metal, Math.cos(a) * 0.15, 1.95, Math.sin(a) * 0.15);
+        arm.rotation.set(0, -a, Math.PI / 2);
+        const x = Math.cos(a) * 0.3;
+        const z = Math.sin(a) * 0.3;
+        addPart(g, cyl(0.032, 0.02, 0.04, 12), metal, x, 1.97, z);
+        addPart(g, cyl(0.012, 0.012, 0.08, 8), white, x, 2.03, z);
+        addPart(g, new THREE.SphereGeometry(0.024, 10, 8), flame, x, 2.085, z);
+      }
+      setLampGlow(g, flame, 1.9);
+      return ceilingHit(g, 0.75, 0.6);
+    }
+    case 'ceiling_flush': {
+      const metal = makeMetalMat(color, 0.3);
+      addPart(g, cyl(0.25, 0.25, 0.05, 32), metal, 0, CEIL - 0.025, 0);
+      const diffuser = glow('#fff6e0');
+      addPart(g, cyl(0.23, 0.2, 0.06, 32), diffuser, 0, CEIL - 0.08, 0);
+      setLampGlow(g, diffuser, 1.4);
+      return ceilingHit(g, 0.55, 0.25);
+    }
+    case 'ceiling_globes': {
+      const bar = makeMetalMat('#1f2937', 0.3);
+      addPart(g, rb(0.5, 0.03, 0.08, 0.01), bar, 0, CEIL - 0.015, 0);
+      const glass = glow(color);
+      [
+        [-0.17, 0.36],
+        [0, 0.56],
+        [0.17, 0.46],
+      ].forEach(([x, len]) => {
+        addPart(g, cyl(0.005, 0.005, len, 6), cord, x, CEIL - len / 2, 0);
+        addPart(g, new THREE.SphereGeometry(0.08, 18, 14), glass, x, CEIL - len - 0.07, 0);
+      });
+      setLampGlow(g, glass, 1.6);
+      return ceilingHit(g, 0.6, 0.75);
+    }
+
+    // ---- Lamps ----
+    case 'floor_lamp_arc': {
+      const metal = makeMetalMat(color, 0.24);
+      metal.side = THREE.DoubleSide;
+      addContactShadow(g, 0.45, 0.45);
+      addPart(g, cyl(0.17, 0.19, 0.06, 28), makeCeramicMat('#e7e5e4'), 0, 0.03, -0.32);
+      addPart(g, cyl(0.014, 0.014, 1.24, 8), metal, 0, 0.68, -0.32);
+      // Arc from the top of the pole up and forward, ending above the front of the cell
+      const arc = addPart(g, new THREE.TorusGeometry(0.45, 0.014, 8, 36, Math.PI * 0.75), metal, 0, 1.3, 0.13);
+      arc.rotation.set(0, -Math.PI / 2, Math.PI * 0.25);
+      addPart(g, new THREE.SphereGeometry(0.16, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), metal, 0, 1.47, 0.45);
+      const bulb = glow('#fff1c9');
+      addPart(g, new THREE.SphereGeometry(0.05, 12, 10), bulb, 0, 1.5, 0.45);
+      setLampGlow(g, bulb, 1.7);
+      return [0.5, 1.72, 0.95];
+    }
+    case 'floor_lamp_tripod': {
+      addContactShadow(g, 0.6, 0.6);
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2 + Math.PI / 2;
+        const from = new THREE.Vector3(Math.cos(a) * 0.25, 0, Math.sin(a) * 0.25);
+        const to = new THREE.Vector3(Math.cos(a) * 0.03, 1.22, Math.sin(a) * 0.03);
+        rod(g, warm, from, to, 0.016);
+      }
+      const shade = glow(color);
+      shade.emissiveIntensity = 0.12;
+      addPart(g, cyl(0.19, 0.22, 0.3, 28), shade, 0, 1.36, 0);
+      setLampGlow(g, shade, 1.2);
+      return [0.56, 1.55, 0.56];
+    }
+    case 'lamp_globe': {
+      addContactShadow(g, 0.6, 0.6);
+      addPart(g, cyl(0.08, 0.1, 0.04, 18), dark, 0, 0.02, 0);
+      const paper = glow(color);
+      paper.emissiveIntensity = 0.15;
+      addPart(g, new THREE.SphereGeometry(0.27, 28, 20), paper, 0, 0.32, 0);
+      setLampGlow(g, paper, 1.1);
+      return [0.56, 0.62, 0.56];
+    }
+    case 'lamp_mushroom': {
+      addContactShadow(g, 0.38, 0.38);
+      addPart(g, cyl(0.05, 0.07, 0.22, 16), white, 0, 0.11, 0);
+      const cap = glow(color);
+      cap.emissiveIntensity = 0.15;
+      addPart(g, new THREE.SphereGeometry(0.17, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), cap, 0, 0.2, 0);
+      addPart(g, cyl(0.17, 0.17, 0.01, 24), cap, 0, 0.2, 0);
+      const dots = makeStandard('#ffffff', 0.5);
+      [
+        [0.07, 0.3, 0.08],
+        [-0.09, 0.3, 0.04],
+        [0.02, 0.35, -0.06],
+        [-0.03, 0.28, -0.12],
+      ].forEach(([x, y, z]) => addPart(g, new THREE.SphereGeometry(0.022, 8, 6), dots, x, y, z));
+      setLampGlow(g, cap, 1.3);
+      return [0.38, 0.4, 0.38];
     }
     case 'vase_flowers': {
       addContactShadow(g, 0.34, 0.34);

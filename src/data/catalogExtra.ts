@@ -61,6 +61,34 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
     act('read_shelf', 'Почитати', 6, { fun: 14, comfort: 6 }, 'idle', { skillGain: { skill: 'logic', xp: 16 }, statKey: 'booksRead' }),
   ]),
 
+  // ---- Lighting: ceiling (hang above furniture, Sims walk underneath) ----
+  item('ceiling_pendant', 'Підвісний світильник', 'living', 90, ['#1f2937', '#f8fafc', '#2f6f5e', '#b5654d'], 'Металевий купол на шнурі: м’яке світло над столом чи диваном.', [
+    act('lamp_pendant', 'Помилуватися', 2, { comfort: 10, fun: 4 }, 'idle'),
+  ], [1, 1], { isWalkable: true, isCeiling: true }),
+  item('ceiling_chandelier', 'Люстра', 'living', 320, ['#d4a94e', '#1f2937', '#f8fafc'], 'Класична люстра з шістьма свічками: світло на всю кімнату.', [
+    act('lamp_chandelier', 'Помилуватися', 3, { comfort: 14, fun: 8 }, 'idle'),
+  ], [1, 1], { isWalkable: true, isCeiling: true }),
+  item('ceiling_flush', 'Стельовий плафон', 'living', 60, ['#f8fafc', '#d4a94e', '#1f2937'], 'Плаский матовий плафон під стелею: рівне світло для кухні, ванної чи коридору.', [
+    act('lamp_flush', 'Помилуватися', 2, { comfort: 8 }, 'idle'),
+  ], [1, 1], { isWalkable: true, isCeiling: true }),
+  item('ceiling_globes', 'Каскад скляних куль', 'living', 180, ['#fde68a', '#f8fafc', '#fda4af', '#93c5fd'], 'Три скляні кулі на шнурах різної довжини.', [
+    act('lamp_globes', 'Помилуватися', 3, { comfort: 12, fun: 6 }, 'idle'),
+  ], [1, 1], { isWalkable: true, isCeiling: true }),
+
+  // ---- Lighting: lamps ----
+  item('floor_lamp_arc', 'Дугова лампа', 'living', 210, ['#1f2937', '#e2e8f0', '#d4a94e'], 'Висока лампа з дугою, що звисає над кріслом.', [
+    act('lamp_arc', 'Почитати під лампою', 5, { comfort: 14, fun: 8 }, 'idle'),
+  ]),
+  item('floor_lamp_tripod', 'Торшер-тринога', 'living', 160, ['#f3ead8', '#7c9a7e', '#5b8db8', '#b5654d'], 'Дерев’яна тринога з тканинним абажуром.', [
+    act('lamp_tripod', 'Увімкнути світло', 2, { comfort: 12 }, 'idle'),
+  ]),
+  item('lamp_globe', 'Лампа-куля', 'living', 120, ['#f8fafc', '#fde68a', '#fda4af'], 'Велика паперова куля на підлозі: тепле розсіяне світло.', [
+    act('lamp_globe_on', 'Увімкнути світло', 2, { comfort: 12, fun: 4 }, 'idle'),
+  ]),
+  item('lamp_mushroom', 'Лампа-грибок', 'bedroom', 55, ['#fda4af', '#fde68a', '#86efac', '#93c5fd'], 'Маленький нічник-грибок, з яким не страшно спати.', [
+    act('lamp_mushroom_on', 'Увімкнути нічник', 2, { comfort: 14 }, 'idle'),
+  ]),
+
   // ---- Kitchen & dining ----
   item('fruit_bowl', 'Ваза з фруктами', 'kitchen', 25, ['#f8fafc', '#b8844c', '#334155'], 'Яблука, апельсини й банани на столі.', [
     act('snack_fruit', 'З’їсти фрукт', 3, { hunger: 14, fun: 4 }, 'eat'),

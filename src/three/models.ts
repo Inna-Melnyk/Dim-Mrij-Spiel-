@@ -118,7 +118,7 @@ export function addContactShadow(parent: THREE.Group, w: number, d: number) {
   parent.add(shadow);
 }
 
-function addHitBox(parent: THREE.Group, w: number, h: number, d: number) {
+function addHitBox(parent: THREE.Group, w: number, h: number, d: number, baseY = 0) {
   const hit = new THREE.Mesh(
     new THREE.BoxGeometry(w, h, d),
     new THREE.MeshBasicMaterial({
@@ -127,7 +127,7 @@ function addHitBox(parent: THREE.Group, w: number, h: number, d: number) {
       depthWrite: false,
     })
   );
-  hit.position.set(0, h / 2, 0);
+  hit.position.set(0, baseY + h / 2, 0);
   hit.userData.isHitBox = true;
   parent.add(hit);
 }
@@ -1854,7 +1854,7 @@ export function buildFurnitureModel(
     }
   }
 
-  addHitBox(g, hitW, hitH, hitD);
+  addHitBox(g, hitW, hitH, hitD, (g.userData.hitBaseY as number | undefined) ?? 0);
   return g;
 }
 
