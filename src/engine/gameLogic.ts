@@ -173,6 +173,20 @@ export function getFamilyRoleLabel(role?: FamilyRoleId): string | null {
   }
 }
 
+/**
+ * Generations only change when someone is born, dies or a family link is added, so the family tree
+ * (Maps, sorting, strings) is rebuilt only when those change, not on every simulation tick.
+ */
+let maxGenCache: { key: string; value: number } | null = null;
+function cachedMaxGeneration(state: GameState): number {
+  const deceased = state.deceasedSims ?? [];
+  const key = `${state.sims.map((s) => s.id).join(',')}|${deceased.length}|${state.relationships.length}`;
+  if (maxGenCache?.key !== key) {
+    maxGenCache = { key, value: buildFamilyTreeData(state.sims, deceased, state.relationships).maxGeneration };
+  }
+  return maxGenCache.value;
+}
+
 export function getCareerDef(careerId?: CareerId): CareerDef {
   return CAREERS.find((c) => c.id === careerId) ?? CAREERS[CAREERS.length - 1];
 }
@@ -1407,7 +1421,7 @@ export function getAchievementMetricValue(state: GameState, metric: AchievementD
     case 'daysPlayed':
       return state.day;
     case 'maxGeneration':
-      return buildFamilyTreeData(state.sims, state.deceasedSims ?? [], state.relationships).maxGeneration;
+      return cachedMaxGeneration(state);
     case 'schoolProjectsCompleted':
       return household.reduce((acc, s) => acc + (s.school?.projectCompletedCount ?? 0), 0);
     case 'honorStudents':
@@ -3380,7 +3394,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
   // Lifecycle aging, automatic birthdays & natural passing at end of Elder stage
   const agingEnabled = prev.agingEnabled ?? DEFAULT_AGING_ENABLED;
   const lifespan = prev.lifespan ?? DEFAULT_LIFESPAN;
-  let deceasedSims = [...(prev.deceasedSims ?? [])];
+  let deceasedSims = prev.deceasedSims ?? []; // replaced (not mutated) when someone passes away
   let selectedSimId = prev.selectedSimId;
   const passedIds = new Set<string>();
   const passedNames: string[] = [];

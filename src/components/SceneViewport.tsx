@@ -179,6 +179,33 @@ function mergeQuads(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return out;
 }
 
+type FurnLookup<F> = { byId: Map<string, F>; byCatalog: Map<string, F> };
+const furnLookupCache = new WeakMap<object, FurnLookup<unknown>>();
+/** id -> furniture and catalogId -> first such furniture, rebuilt only when the furniture array changes */
+function furnLookup<F extends { instanceId: string; catalogId: string }>(list: F[]): FurnLookup<F> {
+  let lk = furnLookupCache.get(list) as FurnLookup<F> | undefined;
+  if (!lk) {
+    lk = { byId: new Map(), byCatalog: new Map() };
+    for (const f of list) {
+      lk.byId.set(f.instanceId, f);
+      if (!lk.byCatalog.has(f.catalogId)) lk.byCatalog.set(f.catalogId, f);
+    }
+    furnLookupCache.set(list, lk as FurnLookup<unknown>);
+  }
+  return lk;
+}
+
+// Appearance objects are replaced, never mutated, so their JSON can be cached per object
+const appearanceSigCache = new WeakMap<object, string>();
+function appearanceSig(appearance: object): string {
+  let sig = appearanceSigCache.get(appearance);
+  if (sig === undefined) {
+    sig = JSON.stringify(appearance);
+    appearanceSigCache.set(appearance, sig);
+  }
+  return sig;
+}
+
 // Sim rig proportions used for sitting (body units, see buildSimRig in three/models.ts)
 const SIT_HIP_Y = 0.74; // leg pivot height
 const SIT_PELVIS_BOTTOM = 0.655; // lowest point of the hips
@@ -317,7 +344,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       isOpen: boolean;
     }>;
     floorSig: string;
+    floorTilesRef: unknown;
     wallSig: string;
+    /** Inputs of the last wall signature: rebuild the string only when one of them changes */
+    wallSigInputs: { house: unknown; key: string } | null;
     ghostSig: string;
     camSignX: 1 | -1;
     camSignZ: 1 | -1;
@@ -334,7 +364,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     flowerTuftItems: [],
     doors: [],
     floorSig: '',
+    floorTilesRef: null,
     wallSig: '',
+    wallSigInputs: null,
     ghostSig: '',
     camSignX: 1,
     camSignZ: 1,
@@ -375,7 +407,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.94;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    // Phones and tablets have 3x screens and weak GPUs: 1.5x looks almost as sharp and draws
+    // about half the pixels of 2x
+    const isTouchDevice = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -510,7 +545,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     scene.add(rimLight);
 
     // Pre-allocated pool of localized PointLights driven by real placed lamps, fireplaces, active TVs & outdoor lanterns
-    const MAX_FIXTURE_LIGHTS = 14;
+    // Every PointLight in the scene adds work to the shader of every lit material, even at
+    // intensity 0, so keep the pool small: the nearest / most important fixtures get one.
+    const MAX_FIXTURE_LIGHTS = 8;
     const fixtureLights: THREE.PointLight[] = [];
     for (let i = 0; i < MAX_FIXTURE_LIGHTS; i++) {
       const pl = new THREE.PointLight('#ffe0a8', 0, 5, 1.9);
@@ -2164,7 +2201,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       gridHelper.visible = p.mode === 'build';
 
       // 3. Sync PBR Floors with custom color support, bump & sheen
-      const floorSig = JSON.stringify(p.house.floorTiles);
+      // Stringify the floor only when the tiles object changed (state updates are immutable)
+      const floorSig =
+        p.house.floorTiles === so.floorTilesRef ? so.floorSig : JSON.stringify(p.house.floorTiles);
+      so.floorTilesRef = p.house.floorTiles;
       if (floorSig !== so.floorSig) {
         so.floorSig = floorSig;
         disposeObject3D(floorGroup);
@@ -2239,19 +2279,28 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
 
       const cutawayQuadKey = p.wallMode === 'cutaway' ? `${so.camSignX},${so.camSignZ}` : 'fixed';
-      const roofSectionsSig = (p.house.roofSections ?? [])
-        .map(
-          (r) =>
-            `${r.id}:${r.minX},${r.minZ},${r.maxX},${r.maxZ}:${r.shape ?? ''}:${r.orientation ?? ''}:${r.color ?? ''}`
-        )
-        .join(';');
-      const floorKeysSig = Object.keys(p.house.floorTiles).sort().join(';');
-      const wallSig = `${p.house.wallStyleId}|${p.house.wallColor ?? ''}|${p.house.doorColor ?? ''}|${p.house.windowColor ?? ''}|${p.house.roofStyle ?? 'gable'}|${p.house.roofColor ?? ''}|${roofSectionsSig}|${p.wallMode}|${cutawayQuadKey}|${floorKeysSig}|${p.house.walls
-        .map(
-          (w) =>
-            `${w.id}:${w.opening ?? ''}:${w.openingColor ?? ''}:${w.coatA?.styleId ?? ''}:${w.coatA?.color ?? ''}:${w.coatB?.styleId ?? ''}:${w.coatB?.color ?? ''}`
-        )
-        .join(',')}`;
+      const wallInputsKey = `${p.wallMode}|${cutawayQuadKey}`;
+      const wallInputsSame =
+        so.wallSigInputs !== null &&
+        so.wallSigInputs.house === p.house &&
+        so.wallSigInputs.key === wallInputsKey;
+      so.wallSigInputs = { house: p.house, key: wallInputsKey };
+      const wallSig = wallInputsSame ? so.wallSig : buildWallSig();
+      function buildWallSig(): string {
+        const roofSectionsSig = (p.house.roofSections ?? [])
+          .map(
+            (r) =>
+              `${r.id}:${r.minX},${r.minZ},${r.maxX},${r.maxZ}:${r.shape ?? ''}:${r.orientation ?? ''}:${r.color ?? ''}`
+          )
+          .join(';');
+        const floorKeysSig = Object.keys(p.house.floorTiles).sort().join(';');
+        return `${p.house.wallStyleId}|${p.house.wallColor ?? ''}|${p.house.doorColor ?? ''}|${p.house.windowColor ?? ''}|${p.house.roofStyle ?? 'gable'}|${p.house.roofColor ?? ''}|${roofSectionsSig}|${p.wallMode}|${cutawayQuadKey}|${floorKeysSig}|${p.house.walls
+          .map(
+            (w) =>
+              `${w.id}:${w.opening ?? ''}:${w.openingColor ?? ''}:${w.coatA?.styleId ?? ''}:${w.coatA?.color ?? ''}:${w.coatB?.styleId ?? ''}:${w.coatB?.color ?? ''}`
+          )
+          .join(',')}`;
+      }
       if (wallSig !== so.wallSig) {
         const prevDoors = new Map(
           so.doors.map((d) => [
@@ -3048,7 +3097,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
         // Keep furniture ALWAYS visible! When moving, only hide original if hovering over a DIFFERENT cell
         const movingOrig = movingId
-          ? p.house.furniture.find((f) => f.instanceId === movingId)
+          ? furnLookup(p.house.furniture).byId.get(movingId ?? '')
           : undefined;
         const ghostCell =
           so.hoveredCell ?? (movingOrig ? { x: movingOrig.gridX, z: movingOrig.gridZ } : null);
@@ -3057,7 +3106,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       // Crisp illuminated selection pad beneath selected furniture
       if (p.mode === 'build' && p.selectedFurnitureId) {
-        const sel = p.house.furniture.find((f) => f.instanceId === p.selectedFurnitureId);
+        const sel = furnLookup(p.house.furniture).byId.get(p.selectedFurnitureId ?? '');
         if (sel) {
           const fp = getFurnitureFootprint(sel.catalogId, sel.gridX, sel.gridZ, sel.rotation);
           selectionBox.position.set(sel.gridX + fp.w / 2, 0.056, sel.gridZ + fp.d / 2);
@@ -3074,7 +3123,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       // 6. Build Mode Ghost Preview (ALWAYS visible in Move mode even on touchscreens before hover!)
       const movingTargetObj = movingId
-        ? p.house.furniture.find((f) => f.instanceId === movingId)
+        ? furnLookup(p.house.furniture).byId.get(movingId ?? '')
         : undefined;
       const effectiveGhostCell =
         p.buildTool.kind === 'move'
@@ -3272,7 +3321,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const { sim, origIdx: simIdx } = orderedSims[orderIdx];
         const pregProg = getPregnancyProgress(sim, simHoursNow);
         const pregTrimester: 0 | 1 | 2 | 3 = pregProg ? pregProg.trimester : 0;
-        const sig = `${JSON.stringify(sim.appearance)}|preg:${pregTrimester}`;
+        const sig = `${appearanceSig(sim.appearance)}|preg:${pregTrimester}`;
         let entry = so.simMap.get(sim.id);
         if (!entry || entry.sig !== sig) {
           const prevEntry = entry;
@@ -3310,10 +3359,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const isMoving = hasPath || Math.hypot(sim.targetX - sim.x, sim.targetZ - sim.z) > 0.14;
         const anim = isMoving ? 'walk' : sim.currentAction?.animation ?? 'idle';
         const activeFurn = !isMoving && sim.currentAction?.furnitureId
-          ? p.house.furniture.find((f) => f.instanceId === sim.currentAction?.furnitureId)
+          ? furnLookup(p.house.furniture).byId.get(sim.currentAction?.furnitureId ?? '')
           : undefined;
         const lookAtFurn = !isMoving && sim.currentAction?.lookAtFurnitureId
-          ? p.house.furniture.find((f) => f.instanceId === sim.currentAction?.lookAtFurnitureId)
+          ? furnLookup(p.house.furniture).byId.get(sim.currentAction?.lookAtFurnitureId ?? '')
           : undefined;
 
         if (lookAtFurn?.catalogId === 'tv_console') {
@@ -3457,8 +3506,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const preferredCribId = isNewborn ? 'baby_bassinet' : 'baby_crib';
           const fallbackCribId = isNewborn ? 'baby_crib' : 'baby_bassinet';
           const homeCrib =
-            p.house.furniture.find((f) => f.catalogId === preferredCribId) ??
-            p.house.furniture.find((f) => f.catalogId === fallbackCribId);
+            furnLookup(p.house.furniture).byCatalog.get(preferredCribId) ??
+            furnLookup(p.house.furniture).byCatalog.get(fallbackCribId);
 
           if (
             activeBabyCare &&
@@ -3870,8 +3919,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               const targetBabyObj = p.sims.find((s) => s.id === sim.currentAction?.targetSimId);
               const isTargetNb = targetBabyObj?.appearance.ageGroup === 'newborn';
               const fallbackCrib =
-                p.house.furniture.find((f) => f.catalogId === (isTargetNb ? 'baby_bassinet' : 'baby_crib')) ??
-                p.house.furniture.find((f) => f.catalogId === 'baby_bassinet' || f.catalogId === 'baby_crib');
+                furnLookup(p.house.furniture).byCatalog.get(isTargetNb ? 'baby_bassinet' : 'baby_crib') ??
+                (furnLookup(p.house.furniture).byCatalog.get('baby_bassinet') ?? furnLookup(p.house.furniture).byCatalog.get('baby_crib'));
               if (fallbackCrib) rockingCribIds.add(fallbackCrib.instanceId);
             }
           } else if (careKind === 'smile' || careKind === 'coo') {
@@ -4224,7 +4273,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       for (const [fid, fEntry] of so.furnitureMap.entries()) {
         const ud = fEntry.group.userData;
-        const furnObj = p.house.furniture.find((f) => f.instanceId === fid);
+        const furnObj = furnLookup(p.house.furniture).byId.get(fid ?? '');
         if (furnObj && (furnObj.catalogId === 'baby_bassinet' || furnObj.catalogId === 'baby_crib')) {
           const isRocking = rockingCribIds.has(fid);
           const targetRockZ = isRocking ? Math.sin(elapsed * 3.8) * 0.048 : 0;
