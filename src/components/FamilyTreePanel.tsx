@@ -4,6 +4,48 @@ import { EMOTION_META, TRAIT_META } from '../data/catalog';
 import { buildFamilyTreeData, FamilyTreeNode } from '../engine/lifecycle';
 import { GameState } from '../types/game';
 import { SimPortrait } from '../ui/hud/SimPortrait';
+import { useUiPrefs } from '../ui/uiPrefs';
+
+const TEXT = {
+  uk: {
+    heading: 'Сімейне дерево',
+    living: 'живих',
+    ancestors: 'предк.',
+    hint: 'Натисніть на будь-якого члена родини, щоб переглянути його зв’язки, спогади й спадщину.',
+    people: 'ос.',
+    marriage: 'Шлюб',
+    couple: 'Пара',
+    memory: '✦ Пам’ять',
+    gen: 'Пок.',
+    select: 'Обрати',
+    aspiration: 'Мрія',
+    lived: (a: number, b: number) => `Дні ${a}–${b}`,
+    since: (a: number) => `З дня ${a}`,
+    parents: 'Батьки',
+    children: 'Діти',
+    keyMemories: 'Ключові спогади',
+    dayShort: 'Д.',
+  },
+  en: {
+    heading: 'Family tree',
+    living: 'living',
+    ancestors: 'ancestors',
+    hint: 'Tap any family member to see their relations, memories and legacy.',
+    people: 'people',
+    marriage: 'Married',
+    couple: 'Couple',
+    memory: '✦ In memory',
+    gen: 'Gen.',
+    select: 'Select',
+    aspiration: 'Aspiration',
+    lived: (a: number, b: number) => `Days ${a}–${b}`,
+    since: (a: number) => `Since day ${a}`,
+    parents: 'Parents',
+    children: 'Children',
+    keyMemories: 'Key memories',
+    dayShort: 'D',
+  },
+};
 
 interface FamilyTreePanelProps {
   state: GameState;
@@ -16,6 +58,7 @@ export const FamilyTreePanel: React.FC<FamilyTreePanelProps> = ({
   activeSimId,
   onSelectSim,
 }) => {
+  const L = TEXT[useUiPrefs().lang];
   const tree = useMemo(
     () => buildFamilyTreeData(state.sims, state.deceasedSims ?? [], state.relationships),
     [state.sims, state.deceasedSims, state.relationships]
@@ -45,24 +88,24 @@ export const FamilyTreePanel: React.FC<FamilyTreePanelProps> = ({
             </span>
             <div className="min-w-0">
               <div className="text-[10px] font-bold uppercase tracking-wider text-amber-200/80">
-                Сімейне дерево
+                {L.heading}
               </div>
               <div className="text-sm font-extrabold text-white truncate">{tree.dynastyTitle}</div>
             </div>
           </div>
           <div className="flex items-center gap-1.5 text-[11px] font-mono-num shrink-0">
             <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-200">
-              {tree.livingCount} живих
+              {tree.livingCount} {L.living}
             </span>
             {tree.ancestorsCount > 0 && (
               <span className="px-2 py-0.5 rounded-lg bg-slate-400/15 text-slate-300">
-                {tree.ancestorsCount} предк.
+                {tree.ancestorsCount} {L.ancestors}
               </span>
             )}
           </div>
         </div>
         <p className="text-[11px] text-slate-300/90 leading-snug">
-          Натисніть на будь-якого члена родини, щоб переглянути його зв’язки, спогади й спадщину.
+          {L.hint}
         </p>
       </div>
 
@@ -99,7 +142,7 @@ export const FamilyTreePanel: React.FC<FamilyTreePanelProps> = ({
               <div className="w-full rounded-2xl bg-white/[0.03] border border-white/10 p-2.5 space-y-2">
                 <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
                   <span>{gen.label}</span>
-                  <span>{gen.members.length} ос.</span>
+                  <span>{gen.members.length} {L.people}</span>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-2">
@@ -121,7 +164,7 @@ export const FamilyTreePanel: React.FC<FamilyTreePanelProps> = ({
                             {cIdx === 1 && (
                               <span
                                 className="flex items-center justify-center w-5 h-5 rounded-full bg-rose-500/20 text-rose-300 shrink-0"
-                                title={member.partnerKind === 'spouse' ? 'Шлюб' : 'Пара'}
+                                title={member.partnerKind === 'spouse' ? L.marriage : L.couple}
                               >
                                 <Heart className="w-3 h-3 fill-rose-400 text-rose-400" />
                               </span>
@@ -160,7 +203,7 @@ export const FamilyTreePanel: React.FC<FamilyTreePanelProps> = ({
                                 className="text-[9px] font-semibold truncate max-w-full leading-none"
                                 style={{ color: member.accentColor }}
                               >
-                                {member.isDeceased ? '✦ Пам’ять' : member.stageLabel}
+                                {member.isDeceased ? L.memory : member.stageLabel}
                               </span>
                             </button>
                           </React.Fragment>
@@ -186,7 +229,7 @@ export const FamilyTreePanel: React.FC<FamilyTreePanelProps> = ({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-white/10 text-slate-200">
-                    Пок. {focused.generation}
+                    {L.gen} {focused.generation}
                   </span>
                   <span
                     className="text-[10px] font-bold truncate"
@@ -207,18 +250,18 @@ export const FamilyTreePanel: React.FC<FamilyTreePanelProps> = ({
                 className="hud-press min-h-[34px] px-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
               >
                 <UserCheck className="w-3.5 h-3.5" />
-                Обрати
+                {L.select}
               </button>
             )}
           </div>
 
           <div className="flex items-center gap-1.5 text-[11px] text-slate-300">
             <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span className="truncate">Мрія: {focused.aspiration}</span>
+            <span className="truncate">{L.aspiration}: {focused.aspiration}</span>
             <span className="text-slate-500 ml-auto font-mono-num shrink-0">
               {focused.isDeceased
-                ? `Дні ${focused.bornOnDay}–${focused.diedOnDay}`
-                : `З дня ${focused.bornOnDay}`}
+                ? L.lived(focused.bornOnDay, focused.diedOnDay ?? focused.bornOnDay)
+                : L.since(focused.bornOnDay)}
             </span>
           </div>
 
@@ -227,7 +270,7 @@ export const FamilyTreePanel: React.FC<FamilyTreePanelProps> = ({
             <div className="space-y-1.5 pt-2 border-t border-white/10 text-[11px]">
               {focused.parentIds.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-slate-400 font-semibold">Батьки:</span>
+                  <span className="text-slate-400 font-semibold">{L.parents}:</span>
                   {focused.parentIds.map((pid) => {
                     const p = tree.nodeMap[pid];
                     if (!p) return null;
@@ -249,7 +292,7 @@ export const FamilyTreePanel: React.FC<FamilyTreePanelProps> = ({
               {focused.spouseId && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-slate-400 font-semibold">
-                    {focused.partnerKind === 'spouse' ? 'Шлюб:' : 'Пара:'}
+                    {focused.partnerKind === 'spouse' ? L.marriage : L.couple}:
                   </span>
                   {tree.nodeMap[focused.spouseId] ? (
                     <button
@@ -267,7 +310,7 @@ export const FamilyTreePanel: React.FC<FamilyTreePanelProps> = ({
 
               {focused.childrenIds.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-slate-400 font-semibold">Діти:</span>
+                  <span className="text-slate-400 font-semibold">{L.children}:</span>
                   {focused.childrenIds.map((cid) => {
                     const c = tree.nodeMap[cid];
                     if (!c) return null;
@@ -307,7 +350,7 @@ export const FamilyTreePanel: React.FC<FamilyTreePanelProps> = ({
             <div className="pt-2 border-t border-white/10 space-y-1">
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
                 <Users className="w-3 h-3" />
-                Ключові спогади
+                {L.keyMemories}
               </div>
               {focused.memories.slice(0, 4).map((mem) => (
                 <div
@@ -319,7 +362,7 @@ export const FamilyTreePanel: React.FC<FamilyTreePanelProps> = ({
                     className="text-[10px] font-mono-num shrink-0"
                     style={{ color: EMOTION_META[mem.emotion]?.color ?? '#94a3b8' }}
                   >
-                    Д.{mem.day}
+                    {L.dayShort}{mem.day}
                   </span>
                 </div>
               ))}

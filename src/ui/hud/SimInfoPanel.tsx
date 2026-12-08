@@ -127,8 +127,8 @@ export const SimInfoPanel: React.FC<Props> = ({
   const simStageNow = getSimAgeGroup(sim);
   const needLabel = (key: NeedKey): string => {
     if (key === 'bladder') {
-      if (simStageNow === 'newborn' || simStageNow === 'infant') return 'Підгузок';
-      if (simStageNow === 'toddler') return 'Горщик';
+      if (simStageNow === 'newborn' || simStageNow === 'infant') return t('needDiaper');
+      if (simStageNow === 'toddler') return t('needPotty');
     }
     return tr.need(key);
   };
@@ -182,7 +182,7 @@ export const SimInfoPanel: React.FC<Props> = ({
     if (simStageNow === 'newborn') {
       body = (
         <div className="text-[11px] text-slate-300 leading-snug py-1">
-          Новонароджений росте в колисці. Перші етапи розвитку відкриються на стадії <span className="text-pink-200 font-semibold">Немовляти</span>, а навички ходьби, мовлення й горщика — на стадії <span className="text-emerald-200 font-semibold">Малюка</span>.
+          {t('newbornNote')}
         </div>
       );
     } else if (simStageNow === 'infant') {
@@ -344,13 +344,13 @@ export const SimInfoPanel: React.FC<Props> = ({
                 }`}
               >
                 <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{atSchool ? 'На уроках' : 'До школи'}</span>
+                <span className="truncate">{atSchool ? t('inClass') : t('toSchool')}</span>
               </button>
               <button
                 type="button"
                 disabled={!onDoHomework}
                 onClick={() => onDoHomework?.(sim.id)}
-                title={hwDone ? 'Домашнє завдання виконано сьогодні' : 'Виконати домашнє завдання'}
+                title={hwDone ? t('homeworkDoneToday') : t('doHomework')}
                 className={`hud-press min-h-[28px] px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
                   hwDone
                     ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35'
@@ -358,7 +358,7 @@ export const SimInfoPanel: React.FC<Props> = ({
                 }`}
               >
                 <BookOpen className="w-3 h-3 shrink-0" />
-                {hwDone ? 'ДЗ ✓' : 'ДЗ'}
+                {hwDone ? `${t('homeworkShort')} ✓` : t('homeworkShort')}
               </button>
             </div>
           </div>
@@ -375,7 +375,7 @@ export const SimInfoPanel: React.FC<Props> = ({
                 </div>
               ) : (
                 <div className="text-[11px] text-slate-300 leading-snug">
-                  Після школи підліток може взяти підробіток (15:00–19:00).
+                  {t('partTimeHint')}
                 </div>
               )}
               <button
@@ -392,7 +392,7 @@ export const SimInfoPanel: React.FC<Props> = ({
               >
                 <Briefcase className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">
-                  {atPartTime ? 'На зміні' : ptJob ? 'На підробіток' : 'Обрати підробіток'}
+                  {atPartTime ? t('onShift') : ptJob ? t('toPartTime') : t('choosePartTime')}
                 </span>
               </button>
             </div>
@@ -400,20 +400,20 @@ export const SimInfoPanel: React.FC<Props> = ({
             <div className="min-w-0 flex flex-col justify-between gap-1.5">
               <div className="space-y-1">
                 <div className="text-[11px] font-semibold text-white truncate">
-                  {projDef ? `${projDef.icon} ${projDef.label}` : 'Шкільний проєкт'}
+                  {projDef ? `${projDef.icon} ${projDef.label}` : t('schoolProject')}
                 </div>
                 {projDef ? (
                   <>
                     <Bar value={sc.projectProgress} color="#a78bfa" thin />
                     <div className="text-[10px] text-violet-200">
                       {sc.projectProgress >= 100
-                        ? 'Готовий! Віднесіть до школи'
-                        : `Готовність: ${sc.projectProgress}%`}
+                        ? t('projectReady')
+                        : `${t('projectProgress')}: ${sc.projectProgress}%`}
                     </div>
                   </>
                 ) : (
                   <div className="text-[10px] text-slate-400 leading-snug">
-                    {hwDone ? 'Домашнє завдання готове ✓' : 'Виконайте ДЗ або проєкт для оцінки A.'}
+                    {hwDone ? t('homeworkReady') : t('gradeHint')}
                   </div>
                 )}
               </div>
@@ -422,7 +422,7 @@ export const SimInfoPanel: React.FC<Props> = ({
                 onClick={onOpenSkillsDrawer}
                 className="hud-press w-full min-h-[28px] px-2 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/35 text-violet-100 text-[11px] font-bold cursor-pointer truncate"
               >
-                Проєкти ({sc.projectCompletedCount})
+                {t('projects')} ({sc.projectCompletedCount})
               </button>
             </div>
           )}
@@ -436,11 +436,11 @@ export const SimInfoPanel: React.FC<Props> = ({
             <Briefcase className="w-4 h-4 text-emerald-300 shrink-0" />
             <div className="min-w-0">
               <div className="text-[13px] font-extrabold text-white leading-tight truncate">
-                {isRetired ? 'На пенсії' : cannotWork ? stageMeta.label : tier.title}
+                {isRetired ? t('retired') : cannotWork ? stageMeta.label : tier.title}
               </div>
               <div className="text-[10px] text-emerald-300 truncate">
                 {isRetired
-                  ? `§${dailyPension} / день · ${career.name}`
+                  ? `§${dailyPension} / ${t('perDay')} · ${career.name}`
                   : cannotWork
                   ? stageMeta.summary
                   : `${career.name} · ${t('levelShort')} ${sim.careerLevel}/${career.levels.length}`}
@@ -467,7 +467,7 @@ export const SimInfoPanel: React.FC<Props> = ({
         <div className="min-w-0 flex flex-col gap-1.5">
           {isRetired ? (
             <div className="text-[11px] text-violet-200 leading-snug">
-              Щоденна пенсія §{dailyPension} надходить щоранку о 09:00.
+              {t('pensionNote')} §{dailyPension}
             </div>
           ) : next ? (
             <div className="text-[11px] leading-tight min-w-0" title={t('nextPromotion')}>
@@ -501,7 +501,7 @@ export const SimInfoPanel: React.FC<Props> = ({
           >
             <Briefcase className="w-3.5 h-3.5" />
             {isRetired
-              ? 'На пенсії'
+              ? t('retired')
               : cannotWork
               ? t('childStudies')
               : atWork
@@ -517,7 +517,7 @@ export const SimInfoPanel: React.FC<Props> = ({
   if (section === 'relationships') {
     action = { label: t('community'), run: onOpenSocialDrawer };
     if (onOpenFamilyTree) {
-      secondaryAction = { label: tr.lang === 'en' ? 'Family Tree' : 'Дерево роду', run: onOpenFamilyTree };
+      secondaryAction = { label: t('familyTree'), run: onOpenFamilyTree };
     }
     const others = state.sims.filter((s) => s.id !== sim.id);
     const rows = others.map((other) => {
@@ -579,7 +579,7 @@ export const SimInfoPanel: React.FC<Props> = ({
 
   if (section === 'personality') {
     if (onOpenFamilyTree) {
-      action = { label: tr.lang === 'en' ? 'Family Tree' : 'Дерево роду', run: onOpenFamilyTree };
+      action = { label: t('familyTree'), run: onOpenFamilyTree };
     }
     const emo = getSimEmotion(sim, dayTime);
     const EmoIcon = EMOTION_ICON[emo.id];
@@ -608,7 +608,7 @@ export const SimInfoPanel: React.FC<Props> = ({
                 {!agingOn
                   ? tr.lang === 'en'
                     ? 'Aging off'
-                    : 'Старіння вимк.'
+                    : t('agingOff')
                   : nextLabel
                   ? `${formatDaysLeft(life.remainingDays, tr.lang)} → ${nextLabel}`
                   : `${formatDaysLeft(life.remainingDays, tr.lang)}`}
@@ -620,15 +620,11 @@ export const SimInfoPanel: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onCelebrateBirthday(sim.id)}
-              title={
-                tr.lang === 'en'
-                  ? `Celebrate birthday → ${nextLabel}`
-                  : `День народження → ${nextLabel}`
-              }
+              title={`${t('birthday')} → ${nextLabel}`}
               className="hud-press h-7 px-2 rounded-lg bg-white/8 hover:bg-amber-400/20 text-amber-200 text-[10px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap"
             >
               <Cake className="w-3 h-3" />
-              {tr.lang === 'en' ? 'Age up' : 'ДН'}
+              {t('ageUpShort')}
             </button>
           )}
         </div>
@@ -642,10 +638,10 @@ export const SimInfoPanel: React.FC<Props> = ({
               <div className="flex-1 min-w-0 space-y-1">
                 <div className="flex items-center justify-between gap-2 text-[11px] leading-none">
                   <span className="font-bold text-pink-300 truncate">
-                    Вагітність · {preg.trimester}-й триместр
+                    {t('pregnancy')} · {tr.lang === 'en' ? `${t('trimester')} ${preg.trimester}` : `${preg.trimester}-й ${t('trimester')}`}
                   </span>
                   <span className="text-[10px] text-slate-300 font-mono-num shrink-0">
-                    {preg.isReadyForBirth ? 'Пологи!' : formatDaysLeft(preg.remainingDays, tr.lang)}
+                    {preg.isReadyForBirth ? t('birthNow') : formatDaysLeft(preg.remainingDays, tr.lang)}
                   </span>
                 </div>
                 <Bar value={preg.percent} color="#f472b6" thin />
@@ -656,7 +652,7 @@ export const SimInfoPanel: React.FC<Props> = ({
                   onClick={() => onDeliverBaby(sim.id)}
                   className="hud-press h-7 px-2.5 rounded-lg bg-pink-400 hover:bg-pink-300 text-slate-950 text-[10px] font-bold shrink-0 cursor-pointer whitespace-nowrap"
                 >
-                  Народити
+                  {t('giveBirth')}
                 </button>
               )}
             </div>
@@ -840,8 +836,8 @@ export const SimInfoPanel: React.FC<Props> = ({
               type="button"
               onClick={onCollapse}
               className="hud-press w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 flex items-center justify-center cursor-pointer"
-              aria-label={tr.lang === 'en' ? 'Collapse panel' : 'Згорнути панель'}
-              title={tr.lang === 'en' ? 'Collapse panel' : 'Згорнути панель'}
+              aria-label={t('collapsePanel')}
+              title={t('collapsePanel')}
             >
               <ChevronDown className="w-4 h-4" />
             </button>

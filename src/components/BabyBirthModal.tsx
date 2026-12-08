@@ -7,6 +7,38 @@ import {
 } from '../engine/lifecycle';
 import { SimCharacter } from '../types/game';
 import { SimPortrait } from '../ui/hud/SimPortrait';
+import { useUiPrefs } from '../ui/uiPrefs';
+
+const TEXT = {
+  uk: {
+    title: 'У родині народився малюк!',
+    parents: 'Батьки',
+    stage: 'Новонароджений · етап 1 з 8',
+    inherited: 'Тон шкіри, колір очей, волосся та риси обличчя успадковано від батьків.',
+    gender: 'Стать дитини',
+    girl: 'Дівчинка',
+    boy: 'Хлопчик',
+    name: (surname: string) => `Ім’я малюка (прізвище «${surname}» додається автоматично)`,
+    namePlaceholder: 'Введіть ім’я',
+    randomName: 'Випадкове ім’я',
+    meet: 'Зустріти малюка',
+    later: 'Пізніше',
+  },
+  en: {
+    title: 'A baby was born!',
+    parents: 'Parents',
+    stage: 'Newborn · stage 1 of 8',
+    inherited: 'Skin tone, eye and hair colour and facial features are inherited from the parents.',
+    gender: 'Baby’s gender',
+    girl: 'Girl',
+    boy: 'Boy',
+    name: (surname: string) => `Baby’s first name (the surname “${surname}” is added automatically)`,
+    namePlaceholder: 'Enter a name',
+    randomName: 'Random name',
+    meet: 'Meet the baby',
+    later: 'Later',
+  },
+};
 
 interface Props {
   mother: SimCharacter;
@@ -26,6 +58,7 @@ interface Props {
  * Previews the newborn's inherited genetics in 3D and lets the player choose gender and name.
  */
 export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirth, onCancel }) => {
+  const L = TEXT[useUiPrefs().lang];
   const [seed] = useState(() => Math.floor(Math.random() * 100000) + 1);
   const [gender, setGender] = useState<'male' | 'female'>(() => (seed % 2 === 0 ? 'female' : 'male'));
   const [firstName, setFirstName] = useState(() => pickRandomBabyName(seed % 2 === 0 ? 'female' : 'male'));
@@ -90,10 +123,10 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
           </div>
           <div className="min-w-0">
             <h2 id="baby-birth-title" className="text-lg font-extrabold text-white leading-tight">
-              У родині народився малюк!
+              {L.title}
             </h2>
             <p className="text-xs text-slate-400 mt-0.5 truncate">
-              Батьки: {mother.name.split(' ')[0]}
+              {L.parents}: {mother.name.split(' ')[0]}
               {partner ? ` · ${partner.name.split(' ')[0]}` : ''}
             </p>
           </div>
@@ -109,17 +142,17 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
               <div className="text-base font-extrabold text-white truncate">{fullPreviewName}</div>
               <div className="text-xs text-pink-200 flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>Новонароджений · етап 1 з 8</span>
+                <span>{L.stage}</span>
               </div>
               <div className="text-[11px] text-slate-400 leading-snug">
-                Тон шкіри, колір очей, волосся та риси обличчя успадковано від батьків.
+                {L.inherited}
               </div>
             </div>
           </div>
 
           {/* Gender selector */}
           <div className="space-y-1.5">
-            <span className="text-xs font-semibold text-slate-300">Стать дитини</span>
+            <span className="text-xs font-semibold text-slate-300">{L.gender}</span>
             <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-white/6">
               <button
                 type="button"
@@ -130,7 +163,7 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
                     : 'text-slate-300 hover:bg-white/8 hover:text-white'
                 }`}
               >
-                Дівчинка
+                {L.girl}
               </button>
               <button
                 type="button"
@@ -141,7 +174,7 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
                     : 'text-slate-300 hover:bg-white/8 hover:text-white'
                 }`}
               >
-                Хлопчик
+                {L.boy}
               </button>
             </div>
           </div>
@@ -149,7 +182,7 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
           {/* Baby name input */}
           <div className="space-y-1.5">
             <label htmlFor="baby-name-input" className="text-xs font-semibold text-slate-300 block">
-              Ім’я малюка (прізвище «{surname}» додається автоматично)
+              {L.name(surname)}
             </label>
             <div className="flex items-center gap-2">
               <input
@@ -158,15 +191,15 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
                 maxLength={28}
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
-                placeholder="Введіть ім’я"
+                placeholder={L.namePlaceholder}
                 className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-white/8 border border-white/12 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-400"
               />
               <button
                 type="button"
                 onClick={() => setFirstName(pickRandomBabyName(gender, firstName))}
                 className="min-w-[44px] min-h-[44px] rounded-xl bg-white/8 hover:bg-white/14 border border-white/12 text-slate-200 flex items-center justify-center cursor-pointer"
-                title="Випадкове ім’я"
-                aria-label="Випадкове ім’я"
+                title={L.randomName}
+                aria-label={L.randomName}
               >
                 <Dices className="w-5 h-5" />
               </button>
@@ -177,7 +210,7 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
             type="submit"
             className="w-full min-h-[48px] rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm cursor-pointer transition-colors"
           >
-            Зустріти малюка
+            {L.meet}
           </button>
           {onCancel && (
             <button
@@ -185,7 +218,7 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
               onClick={onCancel}
               className="w-full min-h-[44px] rounded-2xl bg-white/6 hover:bg-white/12 text-slate-200 font-semibold text-sm cursor-pointer transition-colors"
             >
-              Пізніше
+              {L.later}
             </button>
           )}
         </div>
