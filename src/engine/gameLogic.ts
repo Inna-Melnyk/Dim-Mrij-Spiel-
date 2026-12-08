@@ -750,8 +750,11 @@ export function canPlaceFurniture(
   }
 
   const occupied = new Set<string>();
+  // Ceiling lights and floor furniture live on separate layers: they never block each other
+  const ceiling = Boolean(CATALOG_MAP[catalogId]?.isCeiling);
   for (const placed of house.furniture) {
     if (placed.instanceId === ignoreInstanceId) continue;
+    if (Boolean(CATALOG_MAP[placed.catalogId]?.isCeiling) !== ceiling) continue;
     const fp = getFurnitureFootprint(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation);
     for (const c of fp.cells) {
       occupied.add(`${c.x},${c.z}`);

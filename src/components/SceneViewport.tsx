@@ -47,6 +47,7 @@ class AoVisibilityPass extends Pass {
 }
 import { soundEngine } from '../audio/soundEngine';
 import { getUiPrefs } from '../ui/uiPrefs';
+import { createRoomLightMask } from '../three/roomLightMask';
 import { FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
 import {
   canPlaceDoorOnWall,
@@ -693,6 +694,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       fixtureLights.push(pl);
     }
     const fixtureLightScratch: FixtureLightCandidate[] = [];
+    // Each lamp lights only its own room: walls stop the light
+    const roomLightMask = createRoomLightMask();
 
     // Rich sunlit spring meadow lawn with bump depth
     const grassSet = getGrassTextureSet(maxAniso);
@@ -1242,6 +1245,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       for (const hit of hits) {
         let cur: THREE.Object3D | null = hit.object;
         while (cur && !cur.userData.furnitureId) cur = cur.parent;
+        // A ceiling light hidden with the walls lowered can't be tapped
+        if (cur?.userData.isCeiling && cur.userData.ceilingShown === false) continue;
         if (cur?.userData.furnitureId) {
           return cur.userData.furnitureId as string;
         }
@@ -4590,6 +4595,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
         }
 
+        if (ud.isCeiling) {
+          // Like walls, ceiling lights get out of the way when the walls are lowered (the light stays on)
+          const show = p.mode === 'build' || p.wallMode === 'full' || p.wallMode === 'roof';
+          if (ud.ceilingShown !== show) {
+            ud.ceilingShown = show;
+            for (const child of fEntry.group.children) child.visible = show;
+          }
+        }
+
         if (!furnObj || !fEntry.group.visible) continue;
         const fx = fEntry.group.position.x;
         const fz = fEntry.group.position.z;
@@ -4645,6 +4659,22 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
         } else if (cid === 'festive_tree') {
           pushFixtureLight(fx, 1.15, fz, 0xfde68a, 1.9 * lampPower, 4.2, 1.85, 7);
+        } else if (cid === 'ceiling_pendant') {
+          pushFixtureLight(fx, 1.72, fz, 0xffd9a0, 5.0 * lampPower, 6.5, 1.6, 10);
+        } else if (cid === 'ceiling_chandelier') {
+          pushFixtureLight(fx, 1.9, fz, 0xffd08a, 6.5 * lampPower, 7.5, 1.5, 11);
+        } else if (cid === 'ceiling_flush') {
+          pushFixtureLight(fx, 2.2, fz, 0xfff0d8, 5.5 * lampPower, 7, 1.5, 10);
+        } else if (cid === 'ceiling_globes') {
+          pushFixtureLight(fx, 1.85, fz, 0xffdca8, 5.0 * lampPower, 6.5, 1.6, 10);
+        } else if (cid === 'floor_lamp_arc') {
+          pushFixtureLight(fx + sinR * 0.45, 1.42, fz + cosR * 0.45, 0xffd599, 3.8 * lampPower, 5.5, 1.8, 9);
+        } else if (cid === 'floor_lamp_tripod') {
+          pushFixtureLight(fx, 1.3, fz, 0xffd599, 3.8 * lampPower, 6, 1.8, 9);
+        } else if (cid === 'lamp_globe') {
+          pushFixtureLight(fx, 0.4, fz, 0xffe2b0, 2.8 * lampPower, 4.8, 1.85, 8);
+        } else if (cid === 'lamp_mushroom') {
+          pushFixtureLight(fx, 0.3, fz, 0xffc9a8, 1.6 * lampPower, 3.2, 1.9, 7);
         } else if (cid === 'garden_lamp') {
           // Tight warm outdoor lantern pool — illuminates only the immediate yard area around the lantern!
           pushFixtureLight(fx, 1.44, fz, 0xffc870, 3.3 * lampPower, 4.4, 2.0, 8);
@@ -4842,6 +4872,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           clampCameraTarget();
         }
       }
+      roomLightMask.update(propsRef.current.house.walls);
+      roomLightMask.patchScene(scene);
+      camera.updateMatrixWorld();
+      roomLightMask.setCamera(camera);
       const wantEnhanced = getUiPrefs().enhancedGraphics;
       if (wantEnhanced !== enhanced) applyGraphicsMode(wantEnhanced);
       if (composer) composer.render();
@@ -4869,6 +4903,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       controls.dispose();
       envTex.dispose();
       disposeComposer();
+      roomLightMask.dispose();
       disposeObject3D(scene);
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
