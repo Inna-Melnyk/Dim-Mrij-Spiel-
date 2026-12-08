@@ -179,6 +179,12 @@ function mergeQuads(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return out;
 }
 
+// Sim rig proportions used for sitting (body units, see buildSimRig in three/models.ts)
+const SIT_HIP_Y = 0.74; // leg pivot height
+const SIT_PELVIS_BOTTOM = 0.655; // lowest point of the hips
+const SIT_THIGH_LEN = 0.35;
+const SIT_SHIN_LEN = 0.392; // knee to sole
+
 const _vec3A = new THREE.Vector3();
 const _skyDayTop = new THREE.Color('#4a90d9');
 const _skyDayBot = new THREE.Color('#d7ecfa');
@@ -3326,6 +3332,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         let rotY = sim.rotationY;
         let liePitch = 0;
         let sitBodyY = 0;
+        // How far the thighs tilt down from horizontal so the feet reach the floor when sitting
+        let sitLegDrop = 0;
+        let curlLegsInCrib = false;
         let headYawTarget = 0;
 
         const mountLocal = (lx: number, ly: number, lz: number, rotOffset: number) => {
@@ -3345,6 +3354,19 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           posZ = cz - lx * sinR + lz * cosR;
           posY = 0.032 + ly;
           rotY = fRot + rotOffset;
+        };
+
+        /**
+         * Sit ON a seat whose top surface is `seatTopY` above the floor (measured from the furniture
+         * models). The bottom of the rig's pelvis sits 0.655 body units above its feet and is scaled
+         * by age, so a toddler and an adult both rest on the cushion instead of sinking into it.
+         * Thighs then tilt down a little (up to ~17 degrees) so the feet get closer to the floor.
+         */
+        const sitOn = (seatTopY: number) => {
+          sitBodyY = seatTopY + 0.008 - SIT_PELVIS_BOTTOM * simHeightScale;
+          const hipAboveFloor = SIT_HIP_Y * simHeightScale + sitBodyY;
+          const footGap = hipAboveFloor - SIT_SHIN_LEN * simHeightScale;
+          sitLegDrop = Math.asin(Math.max(0, Math.min(0.29, footGap / (SIT_THIGH_LEN * simHeightScale))));
         };
 
         const slotSign = simIdx % 2 === 0 ? -1 : 1;
@@ -3534,12 +3556,14 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             const cribHeadLift = 0.024;
             const targetHeadY = (isBassinet ? 0.5625 : 0.46) + headRadiusWorld * 0.86;
             const ly = targetHeadY - (headLocalY * sinA + cribHeadLift * cosA) * simHeightScale;
+            // head close to the headboard: a toddler is almost as long as the crib
             const lx =
-              (isBassinet ? -0.24 : -0.26) - (-headLocalY * cosA + cribHeadLift * sinA) * simHeightScale;
+              (isBassinet ? -0.27 : -0.31) - (-headLocalY * cosA + cribHeadLift * sinA) * simHeightScale;
             mountLocal(lx, ly, isBassinet ? 0 : 0.055, Math.PI / 2);
             liePitch = -Math.PI / 2 + cribAlpha;
             sleepHeadLiftZ = cribHeadLift;
             isSleepingOnPillow = true;
+            curlLegsInCrib = true;
           } else if (anim === 'sleep' && cid === 'sun_lounger') {
             const louAlpha = 0.24;
             const sinA = Math.sin(louAlpha);
@@ -3561,54 +3585,54 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             liePitch = -Math.PI / 2 + sofaAlpha;
           } else if (anim === 'sit' && cid === 'sofa_modern') {
             mountLocal(slotSign * 0.4, 0, 0.06, 0);
-            sitBodyY = -0.22;
+            sitOn(0.47);
           } else if (anim === 'sit' && cid === 'sofa_lshape') {
             mountLocal(simIdx % 2 === 0 ? 0.36 : -0.48, 0, simIdx % 2 === 0 ? -0.44 : 0.16, 0);
-            sitBodyY = -0.22;
+            sitOn(0.47);
           } else if (anim === 'sit' && cid === 'armchair_fjord') {
             mountLocal(0, 0, 0.06, 0);
-            sitBodyY = -0.22;
+            sitOn(0.45);
           } else if (anim === 'sit' && (cid === 'armchair_classic' || cid === 'pouf_round' || cid === 'dining_chair' || cid === 'bar_stool')) {
             mountLocal(0, 0, cid === 'armchair_classic' ? 0.06 : 0, 0);
-            sitBodyY = cid === 'pouf_round' ? -0.28 : -0.22;
+            sitOn(cid === 'pouf_round' ? 0.4 : cid === 'armchair_classic' ? 0.5 : 0.505);
           } else if (anim === 'sit' && (cid === 'loveseat' || cid === 'garden_swing')) {
             mountLocal(slotSign * 0.37, 0, 0.06, 0);
-            sitBodyY = -0.22;
+            sitOn(cid === 'garden_swing' ? 0.66 : 0.46);
           } else if (anim === 'sit' && cid === 'picnic_table') {
             mountLocal(slotSign * 0.4, 0, 0.45, Math.PI);
-            sitBodyY = -0.24;
+            sitOn(0.46);
           } else if (anim === 'sit' && cid === 'toilet_classic') {
             mountLocal(0, 0, 0.08, 0);
-            sitBodyY = -0.25;
+            sitOn(0.44);
           } else if ((anim === 'type' || anim === 'sit') && cid === 'school_desk') {
             // Sit in front of the school desk, legs clear of the drawer pedestal on the left
             mountLocal(0.14, 0, 0.44, Math.PI);
-            sitBodyY = -0.22;
+            sitOn(0.443);
           } else if (anim === 'sit' && cid === 'toddler_potty') {
             mountLocal(0, 0, 0.01, 0);
-            sitBodyY = -0.27;
+            sitOn(0.255); // top of the seat ring, not the bowl inside
           } else if (anim === 'type' && cid === 'desk_simple') {
             mountLocal(0, 0, 0.28, Math.PI);
-            sitBodyY = -0.22;
+            sitOn(0.475);
           } else if (anim === 'sit' && cid === 'outdoor_bench') {
             mountLocal(slotSign * 0.4, 0, 0.06, 0);
-            sitBodyY = -0.24;
+            sitOn(0.475);
           } else if ((anim === 'sit' || anim === 'eat') && cid === 'dining_table') {
             mountLocal(slotSign * 0.46, 0, 0.46, Math.PI);
-            sitBodyY = -0.24;
+            sitOn(0.475);
           } else if ((anim === 'sit' || anim === 'eat') && cid === 'patio_table') {
             if (simIdx % 2 === 0) mountLocal(0, 0, 0.72, Math.PI);
             else mountLocal(0.72, 0, 0, -Math.PI / 2);
-            sitBodyY = -0.24;
+            sitOn(0.47);
           } else if ((anim === 'sit' || anim === 'type' || anim === 'play') && cid === 'desk_computer') {
             mountLocal(-0.1, 0, 0.4, Math.PI);
-            sitBodyY = -0.22;
+            sitOn(0.505);
           } else if ((anim === 'sit' || anim === 'play') && cid === 'piano_grand') {
             mountLocal(0, 0, 0.76, Math.PI);
-            sitBodyY = -0.21;
+            sitOn(0.525);
           } else if (anim === 'sit' && cid === 'toilet_modern') {
             mountLocal(0, 0, 0.08, 0);
-            sitBodyY = -0.25;
+            sitOn(0.48);
           } else if (anim === 'wash' && cid === 'bathtub_spa') {
             mountLocal(-0.24, 0.06, 0, Math.PI / 2);
             sitBodyY = -0.34;
@@ -3623,7 +3647,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           } else if (cid === 'bed_double' || cid === 'bed_queen' || cid === 'bed_single' || cid === 'bed_kids') {
             // Sitting on edge of bed
             mountLocal(0, 0, 0.72, 0);
-            sitBodyY = -0.2;
+            sitOn(cid === 'bed_kids' ? 0.45 : cid === 'bed_single' ? 0.54 : 0.59);
           } else {
             // Standing interaction: face straight toward the furniture center!
             const fp = getFurnitureFootprint(
@@ -3932,31 +3956,38 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           tBodyY = sleepBreath * 0.004 + sleepTurnVel * 0.004;
           tBodyRollY = sleepTurn * 0.26;
           tBodySwayZ = sleepTurn * 0.01;
+          if (curlLegsInCrib) {
+            // Knees drawn up so a toddler fits inside the crib instead of poking through its end
+            tLeftLeg = -0.95;
+            tRightLeg = -0.95;
+            tLeftKnee = 1.45;
+            tRightKnee = 1.45;
+          }
         } else if (anim === 'eat') {
-          tLeftLeg = -Math.PI / 2;
-          tRightLeg = -Math.PI / 2;
-          tLeftKnee = Math.PI / 2;
-          tRightKnee = Math.PI / 2;
+          tLeftLeg = -Math.PI / 2 + sitLegDrop;
+          tRightLeg = -Math.PI / 2 + sitLegDrop;
+          tLeftKnee = Math.PI / 2 - sitLegDrop;
+          tRightKnee = Math.PI / 2 - sitLegDrop;
           tLeftArm = -0.58;
           const biteCycle = Math.sin(elapsed * 4.2);
           tRightArm = -0.75 - Math.max(0, biteCycle) * 0.72;
-          tBodyY = sitBodyY || -0.22;
+          tBodyY = sitBodyY || -0.22 * simHeightScale;
         } else if (anim === 'type') {
-          tLeftLeg = -Math.PI / 2;
-          tRightLeg = -Math.PI / 2;
-          tLeftKnee = Math.PI / 2;
-          tRightKnee = Math.PI / 2;
+          tLeftLeg = -Math.PI / 2 + sitLegDrop;
+          tRightLeg = -Math.PI / 2 + sitLegDrop;
+          tLeftKnee = Math.PI / 2 - sitLegDrop;
+          tRightKnee = Math.PI / 2 - sitLegDrop;
           tLeftArm = -0.82 + Math.sin(elapsed * 11) * 0.1;
           tRightArm = -0.82 + Math.cos(elapsed * 12) * 0.1;
-          tBodyY = sitBodyY || -0.22;
+          tBodyY = sitBodyY || -0.22 * simHeightScale;
         } else if (anim === 'sit') {
-          tLeftLeg = -Math.PI / 2;
-          tRightLeg = -Math.PI / 2;
-          tLeftKnee = Math.PI / 2;
-          tRightKnee = Math.PI / 2;
+          tLeftLeg = -Math.PI / 2 + sitLegDrop;
+          tRightLeg = -Math.PI / 2 + sitLegDrop;
+          tLeftKnee = Math.PI / 2 - sitLegDrop;
+          tRightKnee = Math.PI / 2 - sitLegDrop;
           tLeftArm = -0.35 + (lookAtFurn ? Math.sin(elapsed * 1.8) * 0.06 : 0);
           tRightArm = -0.35 - (lookAtFurn ? Math.sin(elapsed * 1.8) * 0.06 : 0);
-          tBodyY = sitBodyY || -0.22;
+          tBodyY = sitBodyY || -0.22 * simHeightScale;
         } else if (anim === 'wash' && activeFurn?.catalogId === 'bathtub_spa') {
           tLeftLeg = -1.38;
           tRightLeg = -1.38;
@@ -3966,13 +3997,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           tRightArm = -0.55 - Math.sin(elapsed * 3) * 0.15;
           tBodyY = sitBodyY;
         } else if (anim === 'play' && (activeFurn?.catalogId === 'piano_grand' || activeFurn?.catalogId === 'desk_computer')) {
-          tLeftLeg = -Math.PI / 2;
-          tRightLeg = -Math.PI / 2;
-          tLeftKnee = Math.PI / 2;
-          tRightKnee = Math.PI / 2;
+          tLeftLeg = -Math.PI / 2 + sitLegDrop;
+          tRightLeg = -Math.PI / 2 + sitLegDrop;
+          tLeftKnee = Math.PI / 2 - sitLegDrop;
+          tRightKnee = Math.PI / 2 - sitLegDrop;
           tLeftArm = -0.88 + Math.sin(elapsed * 9) * 0.15;
           tRightArm = -0.88 + Math.cos(elapsed * 10) * 0.15;
-          tBodyY = sitBodyY || -0.22;
+          tBodyY = sitBodyY || -0.22 * simHeightScale;
         } else if (anim === 'cook' || anim === 'paint' || anim === 'play' || anim === 'garden' || anim === 'wash') {
           tLeftKnee = anim === 'garden' ? 0.35 : 0;
           tRightKnee = anim === 'garden' ? 0.35 : 0;
