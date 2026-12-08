@@ -9,6 +9,11 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 
+/** A touch on a wall or floor paints only after the finger moved this far (px) ... */
+const WALL_PAINT_TOUCH_SLOP_PX = 12;
+/** ... and stayed the only finger for this long (ms): a zoom or rotate adds its second finger sooner */
+const WALL_PAINT_TOUCH_DELAY_MS = 180;
+
 /**
  * Ambient occlusion must only see solid surfaces: glass, light shafts, the sky dome and other
  * see-through meshes would otherwise darken or haze everything behind them. This pass hides them
@@ -989,6 +994,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       painted: Set<string>;
       lastX: number;
       lastZ: number;
+      /** Like wall painting: a touch waits until it is clearly a one-finger stroke or tap */
+      pending: { cell: { x: number; z: number }; startMs: number; startX: number; startY: number } | null;
     } | null = null;
 
     let wallPaintStroke: {
@@ -998,6 +1005,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       lastWorldX: number;
       lastWorldZ: number;
       paintedKeys: Set<string>;
+      /**
+       * Touch strokes wait before painting anything: the first finger of a two-finger zoom or
+       * rotate lands a moment before the second one and must not paint the wall under it.
+       * Set while waiting; null once the stroke is committed.
+       */
+      pending: { face: { wallId: string; side: 'A' | 'B' }; startMs: number; startX: number; startY: number } | null;
     } | null = null;
 
     let pendingLongPress: {
@@ -1416,6 +1429,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               const adj = getAdjCellForWallSide(seg, hit.side);
               const { cells: zoneCells } = getWallZoneCells(p.house, adj.x, adj.z);
               controls.enabled = false;
+              const face = { wallId: hit.wallId, side: hit.side };
+              const deferred = ev.pointerType !== 'mouse';
               wallPaintStroke = {
                 pointerId: ev.pointerId,
                 zoneCells,
@@ -1423,8 +1438,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
                 lastWorldX: hit.hitPoint.x,
                 lastWorldZ: hit.hitPoint.z,
                 paintedKeys: new Set([`${hit.wallId}:${hit.side}`]),
+                pending: deferred
+                  ? { face, startMs: performance.now(), startX: ev.clientX, startY: ev.clientY }
+                  : null,
               };
-              p.onWallPaintFaces?.([{ wallId: hit.wallId, side: hit.side }], true);
+              if (!deferred) p.onWallPaintFaces?.([face], true);
               return;
             }
           }
@@ -1473,14 +1491,18 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             if (p.buildTool.kind === 'floor' && ev.button === 0) {
               const roomCells = getRoomCells(p.house, gx, gz);
               controls.enabled = false;
+              const deferred = ev.pointerType !== 'mouse';
               floorStroke = {
                 pointerId: ev.pointerId,
                 roomCells,
                 painted: new Set([`${gx},${gz}`]),
                 lastX: gx,
                 lastZ: gz,
+                pending: deferred
+                  ? { cell: { x: gx, z: gz }, startMs: performance.now(), startX: ev.clientX, startY: ev.clientY }
+                  : null,
               };
-              p.onFloorPaintCells([{ x: gx, z: gz }], true);
+              if (!deferred) p.onFloorPaintCells([{ x: gx, z: gz }], true);
             }
 
             // Drag-to-draw custom rectangular roof section on the lot grid
@@ -1598,6 +1620,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           wallPaintStroke = null;
           if (touchPoints.size === 0) controls.enabled = true;
           return;
+        }
+        const pend = wallPaintStroke.pending;
+        if (pend) {
+          // Start painting only once a single finger has clearly been dragging for a moment
+          const moved = Math.hypot(ev.clientX - pend.startX, ev.clientY - pend.startY);
+          if (moved < WALL_PAINT_TOUCH_SLOP_PX || performance.now() - pend.startMs < WALL_PAINT_TOUCH_DELAY_MS) {
+            return;
+          }
+          wallPaintStroke.pending = null;
+          p.onWallPaintFaces?.([pend.face], true);
         }
         updatePointer(ev);
         raycaster.setFromCamera(pointer, camera);
@@ -1718,6 +1750,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           floorStroke = null;
           if (touchPoints.size === 0) controls.enabled = true;
           return;
+        }
+        const pend = floorStroke.pending;
+        if (pend) {
+          const moved = Math.hypot(ev.clientX - pend.startX, ev.clientY - pend.startY);
+          if (moved < WALL_PAINT_TOUCH_SLOP_PX || performance.now() - pend.startMs < WALL_PAINT_TOUCH_DELAY_MS) {
+            return;
+          }
+          floorStroke.pending = null;
+          p.onFloorPaintCells([pend.cell], true);
         }
         updatePointer(ev);
         raycaster.setFromCamera(pointer, camera);
@@ -1967,9 +2008,19 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
 
       if (wallPaintStroke && ev.pointerId === wallPaintStroke.pointerId) {
+        const pend = wallPaintStroke.pending;
         wallPaintStroke = null;
+        const wasMulti = touchWasMulti;
         releaseTouchPointer(ev);
         if (touchPoints.size === 0) controls.enabled = true;
+        // A plain single-finger tap on a wall paints that one face
+        if (
+          pend &&
+          !wasMulti &&
+          Math.hypot(ev.clientX - pend.startX, ev.clientY - pend.startY) < WALL_PAINT_TOUCH_SLOP_PX
+        ) {
+          propsRef.current.onWallPaintFaces?.([pend.face], true);
+        }
         return;
       }
 
@@ -1999,8 +2050,17 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       releaseTouchPointer(ev);
 
       if (floorStroke && ev.pointerId === floorStroke.pointerId) {
+        const pend = floorStroke.pending;
         floorStroke = null;
         if (touchPoints.size === 0) controls.enabled = true;
+        // A plain single-finger tap paints the one tile under it
+        if (
+          pend &&
+          !touchWasMulti &&
+          Math.hypot(ev.clientX - pend.startX, ev.clientY - pend.startY) < WALL_PAINT_TOUCH_SLOP_PX
+        ) {
+          propsRef.current.onFloorPaintCells([pend.cell], true);
+        }
         return;
       }
 
