@@ -13,6 +13,7 @@ import {
   WORK_PRACTICE_EFFICIENCY,
   practicedSkill,
   xpPerPracticeMinute,
+  toddlerXpForMinutes,
 } from './gameTime';
 import {
   addToddlerSkillXp,
@@ -2073,7 +2074,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             const curSchool = ensureSchoolProgress({ ...sim, school });
             const res = advanceSchoolGrade({ ...curSchool, homeworkDoneDay: day }, 20);
             school = res.school;
-            awardSkillXp(sim, skills, 'logic', 22, xpMult * emotionXpMult, stats, events, feedbacks);
+            // Logic XP was already earned per minute of homework (practicedSkill -> 'logic').
             moodlets = appendMoodlet(moodlets, 'confident', 'Домашнє завдання виконано', currentDayTime, 5);
             feedbacks.push({
               id: `fb_hw_${Date.now()}_${sim.id}`,
@@ -2103,7 +2104,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
               nextProg >= 100 ? 24 : 10
             );
             school = res.school;
-            awardSkillXp(sim, skills, projDef.skill, 28, xpMult * emotionXpMult, stats, events, feedbacks);
+            // The project's skill XP was already earned per minute of work (action.skillGain).
 
             if (nextProg >= 100) {
               celebrated = true;
@@ -2891,7 +2892,11 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             ) {
               const toddler = prev.sims.find((s) => s.id === currentAction!.targetSimId);
               const tSkill = currentAction.toddlerSkill;
-              const xpGain = currentAction.toddlerSkillXp ?? 48;
+              const xpGain = toddlerXpForMinutes(
+                toddler ? getToddlerSkillLevel(toddler, tSkill) : 1,
+                currentAction.durationSec,
+                currentAction.furnitureId ? 1.5 * 1.2 : 1.5
+              );
               const list = toddlerSkillXpDeltas.get(currentAction.targetSimId) ?? [];
               list.push({ skill: tSkill, xp: xpGain });
               toddlerSkillXpDeltas.set(currentAction.targetSimId, list);
@@ -2940,7 +2945,11 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             // Solo Toddler skill practice (potty, blocks, solo walking/talking/imagination)
             if (currentAction.hobbyKind === 'toddler_practice' && currentAction.toddlerSkill) {
               const tSkill = currentAction.toddlerSkill;
-              const xpGain = currentAction.toddlerSkillXp ?? 36;
+              const xpGain = toddlerXpForMinutes(
+                getToddlerSkillLevel(sim, tSkill),
+                currentAction.durationSec,
+                currentAction.furnitureId ? 1.2 : 1
+              );
               const list = toddlerSkillXpDeltas.get(sim.id) ?? [];
               list.push({ skill: tSkill, xp: xpGain });
               toddlerSkillXpDeltas.set(sim.id, list);

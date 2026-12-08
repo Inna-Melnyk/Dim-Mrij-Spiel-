@@ -3474,7 +3474,14 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             activeBabyCare?.kind === 'smile' ||
             activeBabyCare?.kind === 'coo' ||
             sim.needs.energy < 42 ||
-            !isMoving
+            // A crawler that stops right by its crib climbs back in; one that stops elsewhere
+            // stays on the floor (it used to snap across the room into the crib)
+            (!isMoving &&
+              !!homeCrib &&
+              (() => {
+                const cfp = getFurnitureFootprint(homeCrib.catalogId, homeCrib.gridX, homeCrib.gridZ, homeCrib.rotation);
+                return Math.hypot(homeCrib.gridX + cfp.w / 2 - sim.x, homeCrib.gridZ + cfp.d / 2 - sim.z) < 1.4;
+              })())
           ) {
             // Newborns and pre-crawling infants (or resting infants) lie cozily in their crib/bassinet
             // with their head resting cleanly ON TOP of the crib pillow!
@@ -3517,6 +3524,22 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           } else if (anim === 'sleep' && cid === 'bed_kids') {
             sleepingBedIds.add(activeFurn.instanceId);
             mountSleepingOnBed(0, 0.515, -0.58);
+          } else if (anim === 'sleep' && (cid === 'baby_crib' || cid === 'baby_bassinet')) {
+            // A toddler napping in the crib: lie along the crib with the head on its pillow
+            // (same geometry as the infant crib pose above)
+            const cribAlpha = 0.08;
+            const sinA = Math.sin(cribAlpha);
+            const cosA = Math.cos(cribAlpha);
+            const isBassinet = cid === 'baby_bassinet';
+            const cribHeadLift = 0.024;
+            const targetHeadY = (isBassinet ? 0.5625 : 0.46) + headRadiusWorld * 0.86;
+            const ly = targetHeadY - (headLocalY * sinA + cribHeadLift * cosA) * simHeightScale;
+            const lx =
+              (isBassinet ? -0.24 : -0.26) - (-headLocalY * cosA + cribHeadLift * sinA) * simHeightScale;
+            mountLocal(lx, ly, isBassinet ? 0 : 0.055, Math.PI / 2);
+            liePitch = -Math.PI / 2 + cribAlpha;
+            sleepHeadLiftZ = cribHeadLift;
+            isSleepingOnPillow = true;
           } else if (anim === 'sleep' && cid === 'sun_lounger') {
             const louAlpha = 0.24;
             const sinA = Math.sin(louAlpha);
@@ -3557,6 +3580,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           } else if (anim === 'sit' && cid === 'toilet_classic') {
             mountLocal(0, 0, 0.08, 0);
             sitBodyY = -0.25;
+          } else if ((anim === 'type' || anim === 'sit') && cid === 'school_desk') {
+            // Sit in front of the school desk, legs clear of the drawer pedestal on the left
+            mountLocal(0.14, 0, 0.44, Math.PI);
+            sitBodyY = -0.22;
+          } else if (anim === 'sit' && cid === 'toddler_potty') {
+            mountLocal(0, 0, 0.01, 0);
+            sitBodyY = -0.27;
           } else if (anim === 'type' && cid === 'desk_simple') {
             mountLocal(0, 0, 0.28, Math.PI);
             sitBodyY = -0.22;

@@ -2696,7 +2696,7 @@ export default function App() {
           prev.relationships
         );
 
-        const nowDayTime = (prev.day - 1) * 24 + prev.timeOfDay;
+        const nowDayTime = prev.day * 24 + prev.timeOfDay; // same clock as engine moodlets
         const birthMoodLabel = `Щасливе батьківство (${newborn.name.split(' ')[0]})`;
 
         const nextSims = prev.sims.map((s) => {
@@ -2958,7 +2958,6 @@ export default function App() {
             animation: skill === 'talking' || skill === 'imagination' ? 'talk' : 'play',
             hobbyKind: 'teach_toddler',
             toddlerSkill: skill,
-            toddlerSkillXp: targetFurn ? 55 : 46,
           },
         ],
         actionLabel
@@ -3048,7 +3047,6 @@ export default function App() {
             animation: animMap[skill],
             hobbyKind: 'toddler_practice',
             toddlerSkill: skill,
-            toddlerSkillXp: furn ? 42 : 34,
           },
         ],
         labels[skill]
@@ -3211,6 +3209,10 @@ export default function App() {
   const handleGoToWork = (simId: string) => {
     const sim = state.sims.find((s) => s.id === simId);
     if (!sim) return;
+    if (sim.isRetired) {
+      refuse(sim, 'на пенсії', 'Пенсіонери більше не ходять на роботу');
+      return;
+    }
     if (sim.lastWorkedDay === state.day || hasQueuedKind(sim, 'work_shift')) {
       refuse(sim, 'сьогодні вже на роботі', 'Наступна зміна — завтра');
       return;
@@ -3357,6 +3359,8 @@ export default function App() {
           animation: 'paint',
           hobbyKind: 'school_project',
           schoolProjectKind: projectKind,
+          // skill XP is earned per minute of work (practicedSkill); xp here is unused
+          skillGain: { skill: proj.skill, xp: 0 },
         },
       ],
       label
@@ -4080,7 +4084,7 @@ export default function App() {
               } else {
                 nodes.push({
                   id: 'relight_candles',
-                  label: 'Запалити свічки знову',
+                  label: 'Запалити свічки',
                   hint: 'День народження',
                   icon: '🎂',
                   onSelect: () => handleRelightCandlesOnTable(fid),
@@ -4088,7 +4092,7 @@ export default function App() {
               }
               nodes.push({
                 id: 'eat_served',
-                label: 'З’їсти шматочок торта',
+                label: 'Шматочок торта',
                 hint: `${liveFurn.servedMeal.servingsLeft} порц.`,
                 icon: '🍰',
                 title: `Якість: ${getMealQualityLabel(liveFurn.servedMeal.quality)}`,
@@ -4166,7 +4170,7 @@ export default function App() {
             } else if (gs.progress < 100) {
               info = `${gs.cropName} · ${Math.round(gs.progress)}% · ${gs.watered ? 'полито' : 'треба полити'}`;
               infoColor = gs.watered ? '#bef264' : '#fcd34d';
-              nodes.push({ id: 'tend', label: 'Полити й доглянути', hint: '15 хв', icon: '💧', tone: 'skill', onSelect: () => handleTendGarden(fid) });
+              nodes.push({ id: 'tend', label: 'Полити', hint: '15 хв', icon: '💧', tone: 'skill', onSelect: () => handleTendGarden(fid) });
               nodes.push({ id: 'garden_clear', label: 'Очистити грядку', tone: 'danger', onSelect: () => handleClearGarden(fid) });
             } else {
               info = `Дозріло: ${gs.cropName} · ${getCropQualityLabel(gs.quality)}`;
@@ -4259,7 +4263,7 @@ export default function App() {
               });
               nodes.push({
                 id: 'potty_ask_help',
-                label: 'Попросити допомоги батьків',
+                label: 'Попросити допомоги',
                 icon: '🙋',
                 tone: 'romantic',
                 title: 'Дорослий допоможе з горщиком (+навичка «Горщик»)',
@@ -4272,7 +4276,8 @@ export default function App() {
               infoColor = '#fbbf24';
               nodes.push({
                 id: 'potty_teach',
-                label: `Привчити до горщика (${tFirst})`,
+                label: 'Вчити на горщик',
+                title: `Привчити до горщика — ${tFirst}`,
                 hint: `р.${pottyLvl}/5`,
                 icon: '🚽',
                 tone: 'skill',
@@ -4303,7 +4308,7 @@ export default function App() {
                 },
                 {
                   id: 'blocks_imagine',
-                  label: 'Уявна гра з кубиками',
+                  label: 'Уявна гра',
                   hint: `Уява р.${imagLvl}/5`,
                   icon: '✨',
                   tone: 'romantic',
@@ -4317,7 +4322,8 @@ export default function App() {
               nodes.push(
                 {
                   id: 'blocks_teach_think',
-                  label: `Складати кубики з ${tFirst}`,
+                  label: 'Кубики разом',
+                  title: `Складати кубики з ${tFirst}`,
                   hint: `р.${getToddlerSkillLevel(householdToddler, 'thinking')}/5`,
                   icon: '🧱',
                   tone: 'skill',
@@ -4325,7 +4331,8 @@ export default function App() {
                 },
                 {
                   id: 'blocks_teach_imag',
-                  label: `Казкова гра з ${tFirst}`,
+                  label: 'Казкова гра',
+                  title: `Казкова гра з ${tFirst}`,
                   hint: `р.${getToddlerSkillLevel(householdToddler, 'imagination')}/5`,
                   icon: '✨',
                   tone: 'romantic',
@@ -4352,7 +4359,8 @@ export default function App() {
               if (yStage === 'toddler') {
                 nodes.push({
                   id: 'crib_read_story',
-                  label: `Почитати казку на ніч (${yFirst})`,
+                  label: 'Казка на ніч',
+                  title: `Почитати казку на ніч — ${yFirst}`,
                   hint: `Уява р.${getToddlerSkillLevel(householdYoung, 'imagination')}/5`,
                   icon: '📖',
                   tone: 'skill',
@@ -4362,7 +4370,8 @@ export default function App() {
                 nodes.push(
                   {
                     id: 'crib_child_rock',
-                    label: `Колисати в ліжечку (${yFirst})`,
+                    label: 'Колисати',
+                    title: `Колисати в ліжечку — ${yFirst}`,
                     hint: 'Не беручи на руки',
                     icon: '🛏️',
                     onSelect: () => handleBabyCare(householdYoung.id, 'crib_rock'),
@@ -4385,7 +4394,8 @@ export default function App() {
                 nodes.push(
                   {
                     id: 'crib_feed_bottle',
-                    label: `Погодувати пляшечкою (${yFirst})`,
+                    label: 'Погодувати',
+                    title: `Погодувати пляшечкою — ${yFirst}`,
                     hint: 'На руках',
                     icon: '🍼',
                     tone: 'skill',
@@ -4412,7 +4422,7 @@ export default function App() {
                   },
                   {
                     id: 'crib_smile',
-                    label: 'Посміхнутися й поговорити',
+                    label: 'Посміхнутися',
                     icon: '😊',
                     tone: 'romantic',
                     onSelect: () => handleBabyCare(householdYoung.id, 'smile'),
@@ -4427,7 +4437,7 @@ export default function App() {
           }
 
           // Double bed shortcut: «Зачати дитину» with an eligible household partner
-          if (liveFurn.catalogId === 'bed_double' && !visiting && !activeSim.isVisitor) {
+          if ((liveFurn.catalogId === 'bed_double' || liveFurn.catalogId === 'bed_queen') && !visiting && !activeSim.isVisitor) {
             const tryBabyDef = SOCIAL_INTERACTIONS.find((ia) => ia.id === 'try_for_baby');
             const householdCount = state.sims.filter((s) => !s.isVisitor).length;
             if (tryBabyDef) {
@@ -4464,7 +4474,8 @@ export default function App() {
                 nodes.unshift(
                   {
                     id: 'bassinet_crib_rock',
-                    label: `Колисати в колисці (${babyFirst})`,
+                    label: 'Колисати',
+                    title: `Колисати в колисці — ${babyFirst}`,
                     hint: 'Без підняття',
                     icon: '🛏️',
                     onSelect: () => handleBabyCare(householdBaby.id, 'crib_rock'),
@@ -4487,7 +4498,8 @@ export default function App() {
                 nodes.unshift(
                   {
                     id: 'bassinet_feed',
-                    label: `Погодувати пляшечкою (${babyFirst})`,
+                    label: 'Погодувати',
+                    title: `Погодувати пляшечкою — ${babyFirst}`,
                     hint: 'На руках',
                     icon: '🍼',
                     tone: 'skill',
@@ -4514,7 +4526,7 @@ export default function App() {
                   },
                   {
                     id: 'bassinet_coo',
-                    label: 'Посміхнутися й поговорити',
+                    label: 'Агукати',
                     icon: '💛',
                     tone: 'romantic',
                     onSelect: () => handleBabyCare(householdBaby.id, 'coo'),
@@ -4577,7 +4589,8 @@ export default function App() {
                 const stFirst = student.name.split(' ')[0];
                 nodes.unshift({
                   id: 'desk_help_hw',
-                  label: `Допомогти з уроками (${stFirst})`,
+                  label: 'Допомогти з уроками',
+                  title: `Допомогти з уроками — ${stFirst}`,
                   hint: '+Успішність',
                   icon: '📚',
                   tone: 'skill',
@@ -4620,7 +4633,7 @@ export default function App() {
               },
               {
                 id: 'self_toddler_talk',
-                label: 'Белькотіти й вчити слова',
+                label: 'Вчити слова',
                 hint: `р.${getToddlerSkillLevel(activeSim, 'talking')}/5`,
                 icon: '🗣️',
                 tone: 'skill',
@@ -4806,7 +4819,7 @@ export default function App() {
                 },
                 {
                   id: 'baby_coo',
-                  label: 'Посміхнутися й поговорити',
+                  label: 'Агукати',
                   icon: '💛',
                   tone: 'romantic',
                   title: '+Спілкування · +Дозвілля · +Дружба',
