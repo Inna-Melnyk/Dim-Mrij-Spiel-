@@ -187,6 +187,13 @@ function cachedMaxGeneration(state: GameState): number {
   return maxGenCache.value;
 }
 
+let floatingSeq = 0;
+/** A floating text over the scene (XP, money, milestones...) with a unique id for React keys. */
+function floatingText(tag: string, x: number, y: number, z: number, text: string, color: string): FloatingFeedback {
+  floatingSeq += 1;
+  return { id: `fb_${tag}_${Date.now()}_${floatingSeq}`, worldX: x, worldY: y, worldZ: z, text, color, createdAt: performance.now() };
+}
+
 export function getCareerDef(careerId?: CareerId): CareerDef {
   return CAREERS.find((c) => c.id === careerId) ?? CAREERS[CAREERS.length - 1];
 }
@@ -1466,15 +1473,7 @@ function awardSkillXp(
         subtitle: `Рівень ${prog.level}`,
         kind: 'reward',
       });
-      feedbacks.push({
-        id: `fb_lvl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        worldX: sim.x,
-        worldY: 2.25,
-        worldZ: sim.z,
-        text: `★ Рівень ${prog.level}!`,
-        color: '#fbbf24',
-        createdAt: performance.now(),
-      });
+      feedbacks.push(floatingText('lvl', sim.x, 2.25, sim.z, `★ Рівень ${prog.level}!`, '#fbbf24'));
     }
   }
   return leveled;
@@ -1540,15 +1539,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             kind: 'success',
           });
           const fc = getFurnitureCenterWorld(pf);
-          feedbacks.push({
-            id: `fb_crop_${Date.now()}_${pf.instanceId}`,
-            worldX: fc.x,
-            worldY: 1.3,
-            worldZ: fc.z,
-            text: `Врожай готовий! §${pf.gardenState.value}`,
-            color: '#84cc16',
-            createdAt: performance.now(),
-          });
+          feedbacks.push(
+            floatingText('crop', fc.x, 1.3, fc.z, `Врожай готовий! §${pf.gardenState.value}`, '#84cc16')
+          );
         }
       }
     }
@@ -1910,15 +1903,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
               subtitle: `${career.name} · ${tier.title}`,
               kind: 'success',
             });
-            feedbacks.push({
-              id: `fb_work_${Date.now()}`,
-              worldX: x,
-              worldY: 2.15,
-              worldZ: z,
-              text: `+§${salary} (${tier.title})`,
-              color: '#34d399',
-              createdAt: performance.now(),
-            });
+            feedbacks.push(floatingText('work', x, 2.15, z, `+§${salary} (${tier.title})`, '#34d399'));
 
             // Promotion check!
             if (careerPerformance >= 100 && careerLevel < career.levels.length) {
@@ -1938,15 +1923,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                   subtitle: `Премія +§${bonus} · Нова зарплата §${nextTier.salary}/зміна`,
                   kind: 'reward',
                 });
-                feedbacks.push({
-                  id: `fb_promo_${Date.now()}`,
-                  worldX: x,
-                  worldY: 2.45,
-                  worldZ: z,
-                  text: `★ Підвищення! +§${bonus}`,
-                  color: '#fbbf24',
-                  createdAt: performance.now(),
-                });
+                feedbacks.push(floatingText('promo', x, 2.45, z, `★ Підвищення! +§${bonus}`, '#fbbf24'));
               } else {
                 careerPerformance = 99;
                 events.push({
@@ -2026,15 +2003,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 kind: 'success',
               });
             }
-            feedbacks.push({
-              id: `fb_school_${Date.now()}_${sim.id}`,
-              worldX: x,
-              worldY: 2.15,
-              worldZ: z,
-              text: res.gradeImproved ? `★ Оцінка ${school.grade}!` : `🎓 Школа: ${school.grade}`,
-              color: res.gradeImproved ? '#fbbf24' : '#38bdf8',
-              createdAt: performance.now(),
-            });
+            feedbacks.push(
+              floatingText('school', x, 2.15, z, res.gradeImproved ? `★ Оцінка ${school.grade}!` : `🎓 Школа: ${school.grade}`, res.gradeImproved ? '#fbbf24' : '#38bdf8')
+            );
           }
 
           // 1C. Teen Part-Time Job Shift Completion (15:00–19:00)
@@ -2054,15 +2025,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 subtitle: `${job.name} · ${title}`,
                 kind: 'success',
               });
-              feedbacks.push({
-                id: `fb_pt_${Date.now()}_${sim.id}`,
-                worldX: x,
-                worldY: 2.15,
-                worldZ: z,
-                text: `+§${pay} (${title})`,
-                color: '#34d399',
-                createdAt: performance.now(),
-              });
+              feedbacks.push(floatingText('pt', x, 2.15, z, `+§${pay} (${title})`, '#34d399'));
               moodlets = appendMoodlet(moodlets, 'confident', `Власний заробіток: §${pay}`, currentDayTime, 5);
 
               // Auto-promotion across teen part-time levels (1 -> 2 -> 3) based on skill level
@@ -2090,15 +2053,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             school = res.school;
             // Logic XP was already earned per minute of homework (practicedSkill -> 'logic').
             moodlets = appendMoodlet(moodlets, 'confident', 'Домашнє завдання виконано', currentDayTime, 5);
-            feedbacks.push({
-              id: `fb_hw_${Date.now()}_${sim.id}`,
-              worldX: x,
-              worldY: 2.05,
-              worldZ: z,
-              text: res.gradeImproved ? `★ Оцінка ${school.grade}!` : '📘 ДЗ виконано!',
-              color: '#38bdf8',
-              createdAt: performance.now(),
-            });
+            feedbacks.push(
+              floatingText('hw', x, 2.05, z, res.gradeImproved ? `★ Оцінка ${school.grade}!` : '📘 ДЗ виконано!', '#38bdf8')
+            );
             events.push({
               title: `${sim.name.split(' ')[0]} виконав(ла) домашнє завдання`,
               subtitle: `Шкільна успішність зросла · Оцінка ${school.grade} (${Math.round(school.performance)}%)`,
@@ -2128,25 +2085,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 subtitle: 'Віднесіть його на наступний урок у школі для великого бонусу до оцінки',
                 kind: 'reward',
               });
-              feedbacks.push({
-                id: `fb_proj_${Date.now()}_${sim.id}`,
-                worldX: x,
-                worldY: 2.15,
-                worldZ: z,
-                text: `🧪 Проєкт 100%!`,
-                color: '#a78bfa',
-                createdAt: performance.now(),
-              });
+              feedbacks.push(floatingText('proj', x, 2.15, z, `🧪 Проєкт 100%!`, '#a78bfa'));
             } else {
-              feedbacks.push({
-                id: `fb_proj_${Date.now()}_${sim.id}`,
-                worldX: x,
-                worldY: 2.05,
-                worldZ: z,
-                text: `🧪 ${projDef.label}: ${nextProg}%`,
-                color: '#a78bfa',
-                createdAt: performance.now(),
-              });
+              feedbacks.push(floatingText('proj', x, 2.05, z, `🧪 ${projDef.label}: ${nextProg}%`, '#a78bfa'));
             }
           }
 
@@ -2191,15 +2132,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 kind: 'reward',
               });
               const fc = getFurnitureCenterWorld(easel);
-              feedbacks.push({
-                id: `fb_art_${Date.now()}`,
-                worldX: fc.x,
-                worldY: 1.9,
-                worldZ: fc.z,
-                text: `Готово! §${updatedDetails.value}`,
-                color: '#c084fc',
-                createdAt: performance.now(),
-              });
+              feedbacks.push(
+                floatingText('art', fc.x, 1.9, fc.z, `Готово! §${updatedDetails.value}`, '#c084fc')
+              );
             }
           }
 
@@ -2220,15 +2155,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
               };
               stats.plantsTended += 1;
               const fc = getFurnitureCenterWorld(bed);
-              feedbacks.push({
-                id: `fb_plt_${Date.now()}`,
-                worldX: fc.x,
-                worldY: 1.2,
-                worldZ: fc.z,
-                text: `Посаджено: ${details.cropName}`,
-                color: '#84cc16',
-                createdAt: performance.now(),
-              });
+              feedbacks.push(
+                floatingText('plt', fc.x, 1.2, fc.z, `Посаджено: ${details.cropName}`, '#84cc16')
+              );
             }
           } else if (!isVisiting && currentAction.hobbyKind === 'tend_garden' && currentAction.furnitureId) {
             const bed = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
@@ -2270,15 +2199,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 kind: 'reward',
               });
               const fc = getFurnitureCenterWorld(bed);
-              feedbacks.push({
-                id: `fb_harv_${Date.now()}`,
-                worldX: fc.x,
-                worldY: 1.35,
-                worldZ: fc.z,
-                text: `+§${salePrice} (${details.qualityLabel})`,
-                color: '#34d399',
-                createdAt: performance.now(),
-              });
+              feedbacks.push(
+                floatingText('harv', fc.x, 1.35, fc.z, `+§${salePrice} (${details.qualityLabel})`, '#34d399')
+              );
               bed.gardenState = undefined;
             }
           }
@@ -2310,15 +2233,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 kind: 'reward',
               });
               const fc = getFurnitureCenterWorld(desk);
-              feedbacks.push({
-                id: `fb_code_${Date.now()}`,
-                worldX: fc.x,
-                worldY: 1.85,
-                worldZ: fc.z,
-                text: `100% Готово! §${updatedDetails.value}`,
-                color: '#06b6d4',
-                createdAt: performance.now(),
-              });
+              feedbacks.push(
+                floatingText('code', fc.x, 1.85, fc.z, `100% Готово! §${updatedDetails.value}`, '#06b6d4')
+              );
             }
           }
 
@@ -2330,15 +2247,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             }
             carryingProp = 'ingredients';
             carryingColor = recipe.dishColor;
-            feedbacks.push({
-              id: `fb_fr_${Date.now()}`,
-              worldX: x,
-              worldY: 2.0,
-              worldZ: z,
-              text: `Продукти взято`,
-              color: '#38bdf8',
-              createdAt: performance.now(),
-            });
+            feedbacks.push(floatingText('fr', x, 2.0, z, `Продукти взято`, '#38bdf8'));
           } else if (!isVisiting && currentAction.hobbyKind === 'cook_prep') {
             const recipe = MEAL_RECIPES.find((r) => r.id === currentAction!.recipeId) ?? MEAL_RECIPES[0];
             if (!recipe.needsStove) {
@@ -2355,15 +2264,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             stats.mealsCooked += 1;
             carryingProp = 'plate';
             carryingColor = recipe.dishColor;
-            feedbacks.push({
-              id: `fb_st_${Date.now()}`,
-              worldX: x,
-              worldY: 2.05,
-              worldZ: z,
-              text: `Готово: ${recipe.label}!`,
-              color: '#f59e0b',
-              createdAt: performance.now(),
-            });
+            feedbacks.push(floatingText('st', x, 2.05, z, `Готово: ${recipe.label}!`, '#f59e0b'));
           } else if (!isVisiting && currentAction.hobbyKind === 'serve_meal' && currentAction.furnitureId) {
             const table = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
             const recipe = MEAL_RECIPES.find((r) => r.id === currentAction!.recipeId) ?? MEAL_RECIPES[0];
@@ -2393,15 +2294,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                   kind: 'reward',
                 });
               }
-              feedbacks.push({
-                id: `fb_srv_${Date.now()}`,
-                worldX: fc.x,
-                worldY: 1.5,
-                worldZ: fc.z,
-                text: recipe.isBirthdayCake ? '🎂 Торт зі свічками готовий!' : `Подано на стіл (${recipe.servings} порц.)`,
-                color: '#fbbf24',
-                createdAt: performance.now(),
-              });
+              feedbacks.push(
+                floatingText('srv', fc.x, 1.5, fc.z, recipe.isBirthdayCake ? '🎂 Торт зі свічками готовий!' : `Подано на стіл (${recipe.servings} порц.)`, '#fbbf24')
+              );
             }
             carryingProp = null;
           } else if (currentAction.hobbyKind === 'eat_meal') {
@@ -2415,15 +2310,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             }
             carryingProp = null;
             moodlets = appendMoodlet(moodlets, 'happy', 'Смачний домашній обід', currentDayTime, 4);
-            feedbacks.push({
-              id: `fb_eat_${Date.now()}`,
-              worldX: x,
-              worldY: 2.0,
-              worldZ: z,
-              text: `Смачно! +Ситість`,
-              color: '#34d399',
-              createdAt: performance.now(),
-            });
+            feedbacks.push(floatingText('eat', x, 2.0, z, `Смачно! +Ситість`, '#34d399'));
           }
 
           // 3. Sim-to-Sim Social Interaction Completion (Friendship, Romance, Trust, Dating, Marriage, Breakup)
@@ -2550,29 +2437,17 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                     subtitle: `Малюк з’явиться приблизно через ${String(preg.durationDays).replace('.', ',')} дн.`,
                     kind: 'reward',
                   });
-                  feedbacks.push({
-                    id: `fb_preg_${Date.now()}`,
-                    worldX: carrier.x,
-                    worldY: 2.35,
-                    worldZ: carrier.z,
-                    text: '👶 Чекаємо малюка!',
-                    color: '#f9a8d4',
-                    createdAt: performance.now(),
-                  });
+                  feedbacks.push(
+                    floatingText('preg', carrier.x, 2.35, carrier.z, '👶 Чекаємо малюка!', '#f9a8d4')
+                  );
                 }
               }
 
               if (currentAction.socialPayload.isBellyTalk) {
                 moodlets = appendMoodlet(moodlets, 'happy', 'Теплі миті з малюком', currentDayTime, 5);
-                feedbacks.push({
-                  id: `fb_belly_${Date.now()}`,
-                  worldX: partner.x,
-                  worldY: 2.2,
-                  worldZ: partner.z,
-                  text: '💛 Малюк штовхається!',
-                  color: '#fbcfe8',
-                  createdAt: performance.now(),
-                });
+                feedbacks.push(
+                  floatingText('belly', partner.x, 2.2, partner.z, '💛 Малюк штовхається!', '#fbcfe8')
+                );
               }
 
               const midX = (x + partner.x) / 2;
@@ -2625,15 +2500,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 currentDayTime,
                 currentAction.selfMoodlet.durationHours
               );
-              feedbacks.push({
-                id: `fb_self_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                worldX: x,
-                worldY: 2.15,
-                worldZ: z,
-                text: currentAction.selfMoodlet.label,
-                color: '#34d399',
-                createdAt: performance.now(),
-              });
+              feedbacks.push(floatingText('self', x, 2.15, z, currentAction.selfMoodlet.label, '#34d399'));
             }
 
             if (currentAction.animation === 'dance' || currentAction.animation === 'swim') {
@@ -2660,15 +2527,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                   subtitle: currentAction.label,
                   kind: 'success',
                 });
-                feedbacks.push({
-                  id: `fb_mon_${Date.now()}`,
-                  worldX: x,
-                  worldY: 2.1,
-                  worldZ: z,
-                  text: `+§${amount}`,
-                  color: '#34d399',
-                  createdAt: performance.now(),
-                });
+                feedbacks.push(floatingText('mon', x, 2.1, z, `+§${amount}`, '#34d399'));
               }
             }
 
@@ -2701,15 +2560,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                   money += gift;
                   stats.moneyEarned += gift;
                   events.push({ title: `Чек у листі: +§${gift}`, subtitle: 'Приємний сюрприз у пошті', kind: 'success' });
-                  feedbacks.push({
-                    id: `fb_mail_${Date.now()}`,
-                    worldX: x,
-                    worldY: 2.1,
-                    worldZ: z,
-                    text: `+§${gift}`,
-                    color: '#34d399',
-                    createdAt: performance.now(),
-                  });
+                  feedbacks.push(floatingText('mail', x, 2.1, z, `+§${gift}`, '#34d399'));
                 } else if (roll < 0.8) {
                   needs.social = Math.min(100, needs.social + 12);
                   moodlets = appendMoodlet(moodlets, 'happy', 'Лист від друга', currentDayTime, 4);
@@ -2790,15 +2641,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                   'excited'
                 );
                 events.push({ title: grown.headline, subtitle: grown.detail, kind: 'reward' });
-                feedbacks.push({
-                  id: `fb_bday_${Date.now()}_${sim.id}`,
-                  worldX: x,
-                  worldY: 2.3,
-                  worldZ: z,
-                  text: `★ ${AGE_STAGE_META[grown.toStage].label}!`,
-                  color: '#fbbf24',
-                  createdAt: performance.now(),
-                });
+                feedbacks.push(
+                  floatingText('bday', x, 2.3, z, `★ ${AGE_STAGE_META[grown.toStage].label}!`, '#fbbf24')
+                );
               } else {
                 celebrated = true;
                 const isElder = getSimAgeGroup(sim) === 'elder';
@@ -2885,15 +2730,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                     : kind === 'smile'
                     ? '😊 Тепла усмішка малюку!'
                     : '💛 Малюк усміхається!';
-                feedbacks.push({
-                  id: `fb_care_${Date.now()}`,
-                  worldX: baby.x,
-                  worldY: 1.35,
-                  worldZ: baby.z,
-                  text: careMsg,
-                  color: '#f9a8d4',
-                  createdAt: performance.now(),
-                });
+                feedbacks.push(floatingText('care', baby.x, 1.35, baby.z, careMsg, '#f9a8d4'));
               }
               moodlets = appendMoodlet(moodlets, 'happy', 'Турбота про малюка', currentDayTime, 4);
             }
@@ -2943,15 +2780,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 if (rIdx >= 0) relationships[rIdx] = updatedRel;
                 else relationships.push(updatedRel);
 
-                feedbacks.push({
-                  id: `fb_teach_${Date.now()}`,
-                  worldX: toddler.x,
-                  worldY: 1.65,
-                  worldZ: toddler.z,
-                  text: `+${TODDLER_SKILL_META[tSkill].label}`,
-                  color: TODDLER_SKILL_META[tSkill].color,
-                  createdAt: performance.now(),
-                });
+                feedbacks.push(
+                  floatingText('teach', toddler.x, 1.65, toddler.z, `+${TODDLER_SKILL_META[tSkill].label}`, TODDLER_SKILL_META[tSkill].color)
+                );
               }
               moodlets = appendMoodlet(moodlets, 'happy', 'Виховання малюка', currentDayTime, 4);
             }
@@ -2968,15 +2799,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
               list.push({ skill: tSkill, xp: xpGain });
               toddlerSkillXpDeltas.set(sim.id, list);
 
-              feedbacks.push({
-                id: `fb_tprac_${Date.now()}`,
-                worldX: x,
-                worldY: 1.5,
-                worldZ: z,
-                text: `+${TODDLER_SKILL_META[tSkill].label}`,
-                color: TODDLER_SKILL_META[tSkill].color,
-                createdAt: performance.now(),
-              });
+              feedbacks.push(
+                floatingText('tprac', x, 1.5, z, `+${TODDLER_SKILL_META[tSkill].label}`, TODDLER_SKILL_META[tSkill].color)
+              );
             }
           }
         }
@@ -3183,15 +3008,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
         subtitle: `${s.name.split(' ')[0]} отримав(ла) щоденну пенсію`,
         kind: 'success',
       });
-      feedbacks.push({
-        id: `fb_pen_${Date.now()}_${s.id}`,
-        worldX: s.x,
-        worldY: 2.1,
-        worldZ: s.z,
-        text: `+§${payout} пенсія`,
-        color: '#c4b5fd',
-        createdAt: performance.now(),
-      });
+      feedbacks.push(floatingText('pen', s.x, 2.1, s.z, `+§${payout} пенсія`, '#c4b5fd'));
       return { ...s, lastPensionDay: day, pensionAmount: calculateDailyPension(s, tier.salary) };
     }
     return s;
@@ -3245,15 +3062,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             subtitle: extraNote,
             kind: 'reward',
           });
-          feedbacks.push({
-            id: `fb_tslvl_${Date.now()}_${s.id}_${entry.skill}`,
-            worldX: nextSim.x,
-            worldY: 1.9,
-            worldZ: nextSim.z,
-            text: `${meta.label} р.${res.newLevel}!`,
-            color: meta.color,
-            createdAt: performance.now(),
-          });
+          feedbacks.push(
+            floatingText('tslvl', nextSim.x, 1.9, nextSim.z, `${meta.label} р.${res.newLevel}!`, meta.color)
+          );
           if (res.newLevel === 5) {
             nextSim = {
               ...nextSim,
@@ -3279,15 +3090,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
         school: res.school,
         moodlets: appendMoodlet(nextSim.moodlets, 'confident', `Уроки з ${helpedBy.helperName}`, currentDayTime, 5),
       };
-      feedbacks.push({
-        id: `fb_hwhelp_${Date.now()}_${s.id}`,
-        worldX: nextSim.x,
-        worldY: 2.05,
-        worldZ: nextSim.z,
-        text: res.gradeImproved ? `★ Оцінка ${res.school.grade}!` : '📚 ДЗ виконано разом!',
-        color: '#38bdf8',
-        createdAt: performance.now(),
-      });
+      feedbacks.push(
+        floatingText('hwhelp', nextSim.x, 2.05, nextSim.z, res.gradeImproved ? `★ Оцінка ${res.school.grade}!` : '📚 ДЗ виконано разом!', '#38bdf8')
+      );
       events.push({
         title: `${helpedBy.helperName} допоміг(ла) ${nextSim.name.split(' ')[0]} з уроками!`,
         subtitle: `Домашнє завдання готове · Оцінка ${res.school.grade} (${Math.round(res.school.performance)}%)`,
@@ -3315,15 +3120,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             subtitle: meta.hint,
             kind: 'reward',
           });
-          feedbacks.push({
-            id: `fb_ms_${Date.now()}_${s.id}_${msId}`,
-            worldX: nextSim.x,
-            worldY: 1.85,
-            worldZ: nextSim.z,
-            text: `★ ${meta.label}!`,
-            color: meta.color,
-            createdAt: performance.now(),
-          });
+          feedbacks.push(floatingText('ms', nextSim.x, 1.85, nextSim.z, `★ ${meta.label}!`, meta.color));
         }
       }
     }
@@ -3447,15 +3244,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             'excited'
           );
           events.push({ title: grown.headline, subtitle: grown.detail, kind: 'reward' });
-          feedbacks.push({
-            id: `fb_age_${Date.now()}_${s.id}`,
-            worldX: s.x,
-            worldY: 2.35,
-            worldZ: s.z,
-            text: `★ ${AGE_STAGE_META[grown.toStage].label}!`,
-            color: '#fbbf24',
-            createdAt: performance.now(),
-          });
+          feedbacks.push(
+            floatingText('age', s.x, 2.35, s.z, `★ ${AGE_STAGE_META[grown.toStage].label}!`, '#fbbf24')
+          );
           return { ...grown.updated, moodlets: nextMoodlets, memories: nextMemories };
         }
 
