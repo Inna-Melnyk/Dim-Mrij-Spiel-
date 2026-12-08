@@ -2,6 +2,46 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
+
+/**
+ * Ambient occlusion must only see solid surfaces: glass, light shafts, the sky dome and other
+ * see-through meshes would otherwise darken or haze everything behind them. This pass hides them
+ * (hide=true) right before the AO pass and shows them again right after it.
+ */
+class AoVisibilityPass extends Pass {
+  private hidden: THREE.Object3D[];
+  constructor(private scene: THREE.Scene, private hide: boolean, shared: THREE.Object3D[]) {
+    super();
+    this.needsSwap = false;
+    this.hidden = shared;
+  }
+  render() {
+    if (this.hide) {
+      this.hidden.length = 0;
+      this.scene.traverseVisible((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        if (!m) return;
+        const mat = Array.isArray(m) ? m[0] : m;
+        const isPointsOrLines = (o as THREE.Points).isPoints || (o as THREE.Line).isLine;
+        if (isPointsOrLines || mat.transparent || !mat.depthWrite || mat.side === THREE.BackSide) {
+          o.visible = false;
+          this.hidden.push(o);
+        }
+      });
+    } else {
+      for (const o of this.hidden) o.visible = true;
+      this.hidden.length = 0;
+    }
+  }
+}
 import { soundEngine } from '../audio/soundEngine';
 import { FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
 import {
@@ -501,8 +541,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const isTouchDevice = window.matchMedia?.('(pointer: coarse)').matches ?? false;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2));
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    // PROTOTYPE graphics presets for comparison screenshots: ?gfx=0|1|2 (also forces shadows on)
+    const gfxParam = new URLSearchParams(window.location.search).get('gfx');
+    const gfxLevel = gfxParam === null ? 0 : Number(gfxParam) || 0;
+    renderer.shadowMap.enabled = !isSoftwareGl || gfxParam !== null;
+    renderer.shadowMap.type = gfxLevel >= 1 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    if (gfxLevel >= 2 && gfxLevel !== 9) {
+      renderer.toneMapping = THREE.AgXToneMapping;
+      renderer.toneMappingExposure = 1.05;
+    }
     container.appendChild(renderer.domElement);
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -616,7 +663,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     sunLight.position.set(14, 20, 12);
     sunLight.target.position.set(6, 0, 6);
     scene.add(sunLight.target);
-    sunLight.castShadow = !isSoftwareGl;
+    sunLight.castShadow = renderer.shadowMap.enabled;
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
     sunLight.shadow.camera.near = 2;
@@ -2165,12 +2212,58 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
+    let composer: EffectComposer | null = null;
+    let gtaoPass: GTAOPass | null = null;
+    if (gfxLevel >= 1) {
+      const w0 = container.clientWidth || window.innerWidth;
+      const h0 = container.clientHeight || window.innerHeight;
+      composer = new EffectComposer(renderer);
+      composer.addPass(new RenderPass(scene, camera));
+      // Ambient occlusion: soft contact shadows in corners, under furniture and around Sims
+      if (gfxLevel !== 9) gtaoPass = new GTAOPass(scene, camera, w0, h0);
+      if (gtaoPass) {
+        gtaoPass.blendIntensity = gfxLevel >= 2 ? 1.0 : 0.85;
+        gtaoPass.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1, scale: 1 });
+        const aoHidden: THREE.Object3D[] = [];
+        composer.addPass(new AoVisibilityPass(scene, true, aoHidden));
+        composer.addPass(gtaoPass);
+        composer.addPass(new AoVisibilityPass(scene, false, aoHidden));
+      }
+      if (gfxLevel >= 2 && gfxLevel !== 9) {
+        // Gentle glow around bright windows, lamps and sunlit patches
+        composer.addPass(new UnrealBloomPass(new THREE.Vector2(w0, h0), 0.18, 0.45, 0.9));
+      }
+      composer.addPass(new OutputPass());
+      if (gfxLevel >= 2 && gfxLevel !== 9) {
+        // Warm filmic grade + soft vignette
+        composer.addPass(
+          new ShaderPass({
+            uniforms: { tDiffuse: { value: null } },
+            vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+            fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+              void main(){
+                vec4 c = texture2D(tDiffuse, vUv);
+                vec3 col = c.rgb;
+                col = mix(col, col * vec3(1.05, 1.0, 0.93), 0.6);
+                float l = dot(col, vec3(0.299, 0.587, 0.114));
+                col = mix(vec3(l), col, 1.08);
+                float v = smoothstep(0.95, 0.35, length(vUv - 0.5));
+                col *= mix(0.86, 1.0, v);
+                gl_FragColor = vec4(col, c.a);
+              }`,
+          })
+        );
+      }
+      if (gfxLevel !== 9) composer.addPass(new SMAAPass());
+    }
+
     const onResize = () => {
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      composer?.setSize(w, h);
     };
     window.addEventListener('resize', onResize);
 
@@ -4679,7 +4772,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           clampCameraTarget();
         }
       }
-      renderer.render(scene, camera);
+      if (composer) composer.render();
+      else renderer.render(scene, camera);
       updateFloatingFeedbacks();
       if (isSoftwareGl) {
         afterDraw(tick);
