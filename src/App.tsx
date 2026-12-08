@@ -4024,6 +4024,47 @@ export default function App() {
         let info: string | undefined;
         let infoColor: string | undefined;
 
+        /**
+         * The care actions for a newborn/infant, the same wherever the menu is opened (the crib,
+         * the bassinet or the baby itself). A child may only rock it in the crib and talk to it;
+         * older Sims can also pick it up, feed it and change it.
+         */
+        const babyCareNodes = (baby: SimCharacter, byChild: boolean): PieNode[] => {
+          const first = baby.name.split(' ')[0];
+          const care = (kind: Parameters<typeof handleBabyCare>[1]) => () => handleBabyCare(baby.id, kind);
+          const inBed = getSimAgeGroup(baby) === 'newborn' ? 'в колисці' : 'в ліжечку';
+          if (byChild) {
+            return [
+              { id: 'care_crib_rock', label: 'Колисати', title: `Колисати ${inBed} — ${first}`, hint: 'Не беручи на руки', icon: '🛏️', onSelect: care('crib_rock') },
+              { id: 'care_smile', label: 'Посміхнутися', title: '+Спілкування · +Дозвілля', icon: '😊', tone: 'romantic', onSelect: care('smile') },
+              { id: 'care_coo', label: 'Поговорити', title: '+Спілкування · +Дружба', icon: '💬', onSelect: care('coo') },
+            ];
+          }
+          const nodes: PieNode[] = [
+            { id: 'care_feed', label: 'Погодувати', title: `Погодувати пляшечкою — ${first}`, hint: 'На руках', icon: '🍼', tone: 'skill', onSelect: care('feed') },
+          ];
+          const isInfant = getSimAgeGroup(baby) === 'infant';
+          if (isInfant) {
+            const hasPuree = (baby.infantMilestones ?? []).includes('first_puree');
+            nodes.push({ id: 'care_puree', label: hasPuree ? 'Пюре' : 'Перше пюре', title: hasPuree ? 'Погодувати пюре' : 'Дати перше пюре', hint: hasPuree ? 'На руках' : '→ Етап', icon: '🥣', tone: 'skill', onSelect: care('first_food') });
+          }
+          nodes.push(
+            { id: 'care_rock', label: 'На руки', title: 'Взяти на руки й поколисати', hint: 'На руках', icon: '🤱', onSelect: care('rock') },
+            { id: 'care_diaper', label: 'Підгузок', title: 'Змінити підгузок · +Гігієна', icon: '🧷', onSelect: care('diaper') }
+          );
+          if (isInfant) {
+            const nextMotor = getNextMotorMilestone(baby);
+            nodes.push({ id: 'care_tummy', label: 'Животик', title: 'Вправа на животику: розвиває тримання голівки, перевертання та повзання', hint: nextMotor ? `→ ${INFANT_MILESTONE_META[nextMotor].label}` : 'Етапи ✓', icon: '🤸', tone: 'skill', onSelect: care('tummy_time') });
+          }
+          nodes.push(
+            { id: 'care_crib_rock', label: 'Колисати', title: `Колисати ${inBed}`, icon: '🛏️', onSelect: care('crib_rock') },
+            isInfant
+              ? { id: 'care_smile', label: 'Посміхнутися', icon: '😊', tone: 'romantic', onSelect: care('smile') }
+              : { id: 'care_coo', label: 'Агукати', title: '+Спілкування · +Дозвілля · +Дружба', icon: '💛', tone: 'romantic', onSelect: care('coo') }
+          );
+          return nodes;
+        };
+
         const furnNode = (furnId: string, ia: FurnitureInteraction): PieNode => ({
           id: ia.id,
           label: ia.label,
@@ -4366,68 +4407,8 @@ export default function App() {
                   tone: 'skill',
                   onSelect: () => handleTeachToddler(householdYoung.id, 'imagination', fid),
                 });
-              } else if (activeSt === 'child') {
-                nodes.push(
-                  {
-                    id: 'crib_child_rock',
-                    label: 'Колисати',
-                    title: `Колисати в ліжечку — ${yFirst}`,
-                    hint: 'Не беручи на руки',
-                    icon: '🛏️',
-                    onSelect: () => handleBabyCare(householdYoung.id, 'crib_rock'),
-                  },
-                  {
-                    id: 'crib_child_smile',
-                    label: 'Посміхнутися малюку',
-                    icon: '😊',
-                    tone: 'romantic',
-                    onSelect: () => handleBabyCare(householdYoung.id, 'smile'),
-                  },
-                  {
-                    id: 'crib_child_coo',
-                    label: 'Поговорити з малюком',
-                    icon: '💬',
-                    onSelect: () => handleBabyCare(householdYoung.id, 'coo'),
-                  }
-                );
               } else {
-                nodes.push(
-                  {
-                    id: 'crib_feed_bottle',
-                    label: 'Погодувати',
-                    title: `Погодувати пляшечкою — ${yFirst}`,
-                    hint: 'На руках',
-                    icon: '🍼',
-                    tone: 'skill',
-                    onSelect: () => handleBabyCare(householdYoung.id, 'feed'),
-                  },
-                  {
-                    id: 'crib_rock_arms',
-                    label: 'Поколисати на руках',
-                    hint: 'На руках',
-                    icon: '🤱',
-                    onSelect: () => handleBabyCare(householdYoung.id, 'rock'),
-                  },
-                  {
-                    id: 'crib_diaper',
-                    label: 'Змінити підгузок',
-                    icon: '🧷',
-                    onSelect: () => handleBabyCare(householdYoung.id, 'diaper'),
-                  },
-                  {
-                    id: 'crib_rock_only',
-                    label: 'Поколисати в ліжечку',
-                    icon: '🛏️',
-                    onSelect: () => handleBabyCare(householdYoung.id, 'crib_rock'),
-                  },
-                  {
-                    id: 'crib_smile',
-                    label: 'Посміхнутися',
-                    icon: '😊',
-                    tone: 'romantic',
-                    onSelect: () => handleBabyCare(householdYoung.id, 'smile'),
-                  }
-                );
+                nodes.push(...babyCareNodes(householdYoung, activeSt === 'child'));
               }
             } else {
               info = 'Для немовлят і малюків';
@@ -4470,69 +4451,7 @@ export default function App() {
               const actorSt = getSimAgeGroup(activeSim);
               info = `Малюк: ${babyFirst}`;
               infoColor = '#f9a8d4';
-              if (actorSt === 'child') {
-                nodes.unshift(
-                  {
-                    id: 'bassinet_crib_rock',
-                    label: 'Колисати',
-                    title: `Колисати в колисці — ${babyFirst}`,
-                    hint: 'Без підняття',
-                    icon: '🛏️',
-                    onSelect: () => handleBabyCare(householdBaby.id, 'crib_rock'),
-                  },
-                  {
-                    id: 'bassinet_smile',
-                    label: 'Посміхнутися малюку',
-                    icon: '😊',
-                    tone: 'romantic',
-                    onSelect: () => handleBabyCare(householdBaby.id, 'smile'),
-                  },
-                  {
-                    id: 'bassinet_coo',
-                    label: 'Поговорити з малюком',
-                    icon: '💬',
-                    onSelect: () => handleBabyCare(householdBaby.id, 'coo'),
-                  }
-                );
-              } else {
-                nodes.unshift(
-                  {
-                    id: 'bassinet_feed',
-                    label: 'Погодувати',
-                    title: `Погодувати пляшечкою — ${babyFirst}`,
-                    hint: 'На руках',
-                    icon: '🍼',
-                    tone: 'skill',
-                    onSelect: () => handleBabyCare(householdBaby.id, 'feed'),
-                  },
-                  {
-                    id: 'bassinet_rock',
-                    label: 'Поколисати на руках',
-                    hint: 'На руках',
-                    icon: '🤱',
-                    onSelect: () => handleBabyCare(householdBaby.id, 'rock'),
-                  },
-                  {
-                    id: 'bassinet_diaper',
-                    label: 'Змінити підгузок',
-                    icon: '🧷',
-                    onSelect: () => handleBabyCare(householdBaby.id, 'diaper'),
-                  },
-                  {
-                    id: 'bassinet_crib_rock',
-                    label: 'Поколисати в колисці',
-                    icon: '🛏️',
-                    onSelect: () => handleBabyCare(householdBaby.id, 'crib_rock'),
-                  },
-                  {
-                    id: 'bassinet_coo',
-                    label: 'Агукати',
-                    icon: '💛',
-                    tone: 'romantic',
-                    onSelect: () => handleBabyCare(householdBaby.id, 'coo'),
-                  }
-                );
-              }
+              nodes.unshift(...babyCareNodes(householdBaby, actorSt === 'child'));
             }
           }
 
@@ -4758,131 +4677,7 @@ export default function App() {
           infoColor = liveRelStatus.color;
 
           if (isTargetNewborn || isTargetInfant) {
-            const actorIsChildOnly = activeStage === 'child';
-            if (actorIsChildOnly) {
-              nodes.push(
-                {
-                  id: 'child_crib_rock',
-                  label: 'Колисати в ліжечку',
-                  hint: 'Не беручи на руки',
-                  icon: '🛏️',
-                  title: 'Школярі можуть ніжно поколисати малюка в ліжечку',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'crib_rock'),
-                },
-                {
-                  id: 'child_smile',
-                  label: 'Посміхнутися малюку',
-                  icon: '😊',
-                  tone: 'romantic',
-                  title: '+Спілкування · +Дозвілля',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'smile'),
-                },
-                {
-                  id: 'child_coo',
-                  label: 'Поговорити з малюком',
-                  icon: '💬',
-                  title: '+Спілкування · +Дружба',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'coo'),
-                }
-              );
-            } else if (isTargetNewborn) {
-              nodes.push(
-                {
-                  id: 'baby_feed',
-                  label: 'Погодувати пляшечкою',
-                  hint: 'На руках',
-                  icon: '🍼',
-                  tone: 'skill',
-                  title: 'Взяти на руки й погодувати пляшечкою',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'feed'),
-                },
-                {
-                  id: 'baby_rock',
-                  label: 'Поколисати на руках',
-                  hint: 'На руках',
-                  icon: '🤱',
-                  title: 'Взяти немовля на руки й поколисати',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'rock'),
-                },
-                {
-                  id: 'baby_diaper',
-                  label: 'Змінити підгузок',
-                  icon: '🧷',
-                  title: '+Гігієна · +Сечовий міхур малюка',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'diaper'),
-                },
-                {
-                  id: 'baby_crib_rock',
-                  label: 'Колисати в колисці',
-                  icon: '🛏️',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'crib_rock'),
-                },
-                {
-                  id: 'baby_coo',
-                  label: 'Агукати',
-                  icon: '💛',
-                  tone: 'romantic',
-                  title: '+Спілкування · +Дозвілля · +Дружба',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'coo'),
-                }
-              );
-            } else {
-              const nextMotor = getNextMotorMilestone(liveTargetSim);
-              const hasPuree = (liveTargetSim.infantMilestones ?? []).includes('first_puree');
-              nodes.push(
-                {
-                  id: 'infant_feed_bottle',
-                  label: 'Погодувати пляшечкою',
-                  hint: 'На руках',
-                  icon: '🍼',
-                  tone: 'skill',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'feed'),
-                },
-                {
-                  id: 'infant_puree',
-                  label: hasPuree ? 'Погодувати пюре' : 'Дати перше пюре',
-                  hint: hasPuree ? 'На руках' : '→ Етап',
-                  icon: '🥣',
-                  tone: 'skill',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'first_food'),
-                },
-                {
-                  id: 'infant_rock',
-                  label: 'Поколисати на руках',
-                  hint: 'На руках',
-                  icon: '🤱',
-                  tone: 'romantic',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'rock'),
-                },
-                {
-                  id: 'infant_diaper',
-                  label: 'Змінити підгузок',
-                  icon: '🧷',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'diaper'),
-                },
-                {
-                  id: 'infant_tummy',
-                  label: 'Вправа на животику',
-                  hint: nextMotor ? `→ ${INFANT_MILESTONE_META[nextMotor].label}` : 'Етапи ✓',
-                  icon: '🤸',
-                  tone: 'skill',
-                  title: 'Розвиває тримання голівки, перевертання та повзання',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'tummy_time'),
-                },
-                {
-                  id: 'infant_crib_rock',
-                  label: 'Колисати в ліжечку',
-                  icon: '🛏️',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'crib_rock'),
-                },
-                {
-                  id: 'infant_smile',
-                  label: 'Посміхнутися малюку',
-                  icon: '😊',
-                  onSelect: () => handleBabyCare(liveTargetSim.id, 'smile'),
-                }
-              );
-            }
+            nodes.push(...babyCareNodes(liveTargetSim, activeStage === 'child'));
           } else if (isTargetToddler) {
             const walkLvl = getToddlerSkillLevel(liveTargetSim, 'walking');
             const talkLvl = getToddlerSkillLevel(liveTargetSim, 'talking');
