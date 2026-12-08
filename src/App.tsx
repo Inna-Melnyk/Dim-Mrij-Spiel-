@@ -7,6 +7,7 @@ import { applyTimeRules, MAX_CATCHUP_REAL_SEC, MAX_REAL_STEP_SEC, MEAL_TOTAL_MIN
 import PieMenu, { PieNode, PieTone } from './ui/hud/PieMenu';
 import { describeEffects, formatGameMinutes, interactionGroup, SOCIAL_CATEGORIES } from './ui/hud/interactionMenu';
 import { CasDrawer } from './components/CasDrawer';
+import { BabyBirthModal } from './components/BabyBirthModal';
 import { CommunityDrawer } from './components/CommunityDrawer';
 import { OfflineBanner, PWAInstallButton } from './components/PWAControls';
 import { ProgressionDrawer } from './components/ProgressionDrawer';
@@ -39,14 +40,45 @@ import {
 } from './data/catalog';
 import { createEmptySkills, createInitialGameState, GAME_EVENTS } from './data/content';
 import {
+  AGE_STAGE_META,
+  buildNewbornRelationships,
+  calculateDailyPension,
+  canComfortBabyInCrib,
+  canPickUpBaby,
+  canSimsRomance,
+  canTryForBaby,
+  createNewbornSim,
+  DEFAULT_AGING_ENABLED,
+  DEFAULT_LIFESPAN,
+  ensureSchoolProgress,
+  getDirectionalFamilyLabel,
+  getNextAgeStage,
+  getNextMotorMilestone,
+  getPartTimeJobDef,
+  getSimAgeGroup,
+  getToddlerSkillLevel,
+  INFANT_MILESTONE_META,
+  LIFESPAN_PRESETS,
+  PART_TIME_SHIFT_MINUTES,
+  rescaleSimsForLifespanChange,
+  SCHOOL_PROJECTS,
+  SCHOOL_SCHEDULES,
+  TODDLER_SKILL_META,
+  transitionSimToNextStage,
+} from './engine/lifecycle';
+import {
   appendMemory,
+  appendMoodlet,
   buildCookAndEatActions,
   calculateComputerProjectDetails,
   calculateCropDetails,
   calculatePaintingDetails,
   cancelSimCurrentAction,
   cancelSimQueuedAction,
+  canPlaceDoorOnWall,
   canPlaceFurniture,
+  canPlaceWindowOnWall,
+  computeAutoRoofRects,
   decodeHouseBlueprint,
   encodeFloorTileValue,
   enqueueSimActions,
@@ -87,14 +119,20 @@ import {
   GameScenario,
   GameState,
   HouseLayout,
+  LifespanMode,
   MaterialFinishId,
   MealRecipeId,
   NotificationToast,
   PaintingStyleId,
+  PartTimeJobId,
   ProgrammingProjectTypeId,
+  RoofSection,
+  RoofShapeId,
+  SchoolProjectKind,
   SimAction,
   SimCharacter,
   SocialInteractionDef,
+  ToddlerSkillKey,
   WallDisplayMode,
   WeatherType,
 } from './types/game';
@@ -237,11 +275,29 @@ export default function App() {
   const [floatingFeedbacks, setFloatingFeedbacks] = useState<FloatingFeedback[]>([]);
   const [buildUndoStack, setBuildUndoStack] = useState<Array<{ house: HouseLayout; money: number }>>([]);
   const [buildRedoStack, setBuildRedoStack] = useState<Array<{ house: HouseLayout; money: number }>>([]);
+  const [manualBirthSimId, setManualBirthSimId] = useState<string | null>(null);
+
+  const activeBirthMother = useMemo(() => {
+    if (manualBirthSimId) {
+      const m = state.sims.find(
+        (s) => s.id === manualBirthSimId && !s.isVisitor && Boolean(s.pregnancy)
+      );
+      if (m) return m;
+    }
+    return state.sims.find((s) => !s.isVisitor && Boolean(s.pregnancy?.readyForBirth)) ?? null;
+  }, [manualBirthSimId, state.sims]);
+
+  const birthModalOpenRef = useRef(false);
+  birthModalOpenRef.current = Boolean(activeBirthMother);
 
   const stateRef = useRef(state);
   stateRef.current = state;
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  const buildToolRef = useRef(buildTool);
+  buildToolRef.current = buildTool;
+  const selectedFurnitureIdRef = useRef(selectedFurnitureId);
+  selectedFurnitureIdRef.current = selectedFurnitureId;
 
   const cloneHouse = (h: HouseLayout): HouseLayout => JSON.parse(JSON.stringify(h)) as HouseLayout;
 
@@ -336,7 +392,7 @@ export default function App() {
         return alive.length === prev.length ? prev : alive;
       });
 
-      if (stateRef.current.speed === 0 || modeRef.current === 'build') return;
+      if (stateRef.current.speed === 0 || modeRef.current === 'build' || birthModalOpenRef.current) return;
 
       // A busy frame can delay this tick; cover the whole real gap in sub-steps so the game clock
       // never falls behind real time (capped, so a sleeping tab does not fast-forward the day).
@@ -712,11 +768,39 @@ export default function App() {
           return;
         }
       }
-      if (e.key.toLowerCase() === 'r' && mode === 'build') {
-        setBuildTool((prev) => ({
-          ...prev,
-          rotation: ((prev.rotation + 1) % 4) as 0 | 1 | 2 | 3,
-        }));
+      if ((e.key.toLowerCase() === 'r' || e.key === ']' || e.key.toLowerCase() === 'q' || e.key === '[') && mode === 'build') {
+        const delta: -1 | 1 = e.key.toLowerCase() === 'q' || e.key === '[' ? -1 : 1;
+        const curTool = buildToolRef.current;
+        if (curTool.kind === 'furniture' || curTool.kind === 'move') {
+          setBuildTool((prev) => ({
+            ...prev,
+            rotation: ((prev.rotation + delta + 4) % 4) as 0 | 1 | 2 | 3,
+          }));
+        } else if (selectedFurnitureIdRef.current) {
+          const curHouse = getActiveHouse(stateRef.current);
+          const sel = curHouse.furniture.find((f) => f.instanceId === selectedFurnitureIdRef.current);
+          if (sel) {
+            const nextRot = ((sel.rotation + delta + 4) % 4) as 0 | 1 | 2 | 3;
+            const smartPos = findSmartRotatedPlacement(curHouse, sel, nextRot);
+            if (smartPos) {
+              pushBuildSnapshot();
+              soundEngine.playTap();
+              setState((prev) => ({
+                ...prev,
+                house: {
+                  ...prev.house,
+                  furniture: prev.house.furniture.map((f) =>
+                    f.instanceId === sel.instanceId
+                      ? { ...f, gridX: smartPos.gridX, gridZ: smartPos.gridZ, rotation: nextRot }
+                      : f
+                  ),
+                },
+              }));
+            } else {
+              pushToast('Неможливо повернути', 'Поруч заважає стіна або інші меблі', 'warning');
+            }
+          }
+        }
       } else if (e.key === ' ' && mode === 'live') {
         e.preventDefault();
         setState((prev) => ({ ...prev, speed: prev.speed === 0 ? 1 : 0 }));
@@ -1098,7 +1182,56 @@ export default function App() {
       return;
     }
     soundEngine.playTap();
-    enqueueForSim(sim.id, actions, `Приготувати та поїсти: ${recipe.label}`);
+    const queueLabel = recipe.isBirthdayCake
+      ? `Спекти: ${recipe.label}`
+      : `Приготувати та поїсти: ${recipe.label}`;
+    enqueueForSim(sim.id, actions, queueLabel);
+    setContextMenu(null);
+  };
+
+  const handleBlowCandlesOnTable = (furnitureId: string) => {
+    const furn = activeHouse.furniture.find((f) => f.instanceId === furnitureId);
+    const sim = activeSim;
+    if (!furn?.servedMeal?.isBirthdayCake || !sim) return;
+    const spot = getInteractionSpot(furn, activeHouse, sim.x, sim.z);
+    soundEngine.playTap();
+    const label = 'Задути свічки (День народження)';
+    enqueueForSim(
+      sim.id,
+      [
+        {
+          id: `blow_candles_${Date.now()}`,
+          label,
+          furnitureId,
+          targetX: spot.x,
+          targetZ: spot.z,
+          durationSec: 4.5,
+          elapsedSec: 0,
+          needEffects: { fun: 32, social: 16 },
+          animation: 'idle',
+          hobbyKind: 'blow_candles',
+          recipeId: 'birthday_cake',
+        },
+      ],
+      label
+    );
+    setContextMenu(null);
+  };
+
+  const handleRelightCandlesOnTable = (furnitureId: string) => {
+    soundEngine.playTap();
+    setState((prev) => ({
+      ...prev,
+      house: {
+        ...prev.house,
+        furniture: prev.house.furniture.map((f) =>
+          f.instanceId === furnitureId && f.servedMeal?.isBirthdayCake
+            ? { ...f, servedMeal: { ...f.servedMeal, candlesLit: true } }
+            : f
+        ),
+      },
+    }));
+    pushToast('Свічки запалено!', 'Торт готовий до нового святкування дня народження', 'info');
     setContextMenu(null);
   };
 
@@ -1109,7 +1242,9 @@ export default function App() {
     const recipe = MEAL_RECIPES.find((r) => r.id === furn.servedMeal!.recipeId) ?? MEAL_RECIPES[0];
     const spot = getInteractionSpot(furn, activeHouse, sim.x, sim.z);
     soundEngine.playTap();
-    const label = `Поїсти: ${furn.servedMeal.dishName}`;
+    const label = furn.servedMeal.isBirthdayCake
+      ? 'З’їсти шматочок торта'
+      : `Поїсти: ${furn.servedMeal.dishName}`;
     enqueueForSim(
       sim.id,
       [
@@ -1121,7 +1256,7 @@ export default function App() {
           targetZ: spot.z,
           durationSec: 5.5,
           elapsedSec: 0,
-          needEffects: { hunger: recipe.hungerRestore, comfort: 14, fun: 10 },
+          needEffects: { hunger: recipe.hungerRestore, comfort: 14, fun: recipe.isBirthdayCake ? 18 : 10 },
           animation: 'eat',
           hobbyKind: 'eat_meal',
           recipeId: recipe.id,
@@ -1264,6 +1399,15 @@ export default function App() {
         const clampedX = clampLotX(worldX);
         const clampedZ = clampLotZ(worldZ);
         const curState = stateRef.current;
+        const activeWalker = curState.sims.find((s) => s.id === curState.selectedSimId);
+        if (activeWalker && !AGE_STAGE_META[getSimAgeGroup(activeWalker)].canWalkFreely) {
+          pushToast(
+            'Малюк ще не ходить самостійно',
+            'Оберіть дорослого персонажа, щоб доглядати за ним',
+            'info'
+          );
+          return;
+        }
         enqueueForSim(
           curState.selectedSimId,
           [
@@ -1288,6 +1432,30 @@ export default function App() {
       if (stateRef.current.visitingFriendId) return;
 
       if (buildTool.kind === 'select') {
+        const curSelId = selectedFurnitureIdRef.current;
+        if (curSelId && gridX >= 0 && gridZ >= 0) {
+          const cur = stateRef.current;
+          const sel = cur.house.furniture.find((f) => f.instanceId === curSelId);
+          if (sel) {
+            if (sel.gridX === gridX && sel.gridZ === gridZ) return;
+            if (!canPlaceFurniture(cur.house, sel.catalogId, gridX, gridZ, sel.rotation, sel.instanceId)) {
+              pushToast('Сюди не можна поставити', 'Заважає стіна або інші меблі — оберіть вільне місце', 'warning');
+              return;
+            }
+            pushBuildSnapshot();
+            soundEngine.playPlace();
+            setState((prev) => ({
+              ...prev,
+              house: {
+                ...prev.house,
+                furniture: prev.house.furniture.map((f) =>
+                  f.instanceId === curSelId ? { ...f, gridX, gridZ } : f
+                ),
+              },
+            }));
+            return;
+          }
+        }
         setSelectedFurnitureId(null);
         return;
       }
@@ -1400,6 +1568,211 @@ export default function App() {
       }
     },
     [mode, buildTool, pushToast, enqueueForSim, pushBuildSnapshot]
+  );
+
+  // Wall face swipe painting strictly bounded to single enclosed room or exterior faces
+  const wallPaintSnapshottedRef = useRef(false);
+  const handleWallPaintFaces = useCallback(
+    (targets: Array<{ wallId: string; side: 'A' | 'B' }>, isStrokeStart: boolean) => {
+      if (mode !== 'build' || stateRef.current.visitingFriendId || targets.length === 0) return;
+      const tool = buildToolRef.current;
+      if (tool.kind !== 'wall_paint') return;
+      if (isStrokeStart) {
+        wallPaintSnapshottedRef.current = false;
+      }
+
+      const styleId = tool.wallStyleId;
+      const isReset = styleId === '__reset__';
+      const isColorOnly = styleId === '__color_only__';
+      const ws = !isReset && !isColorOnly && styleId ? WALL_STYLES.find((w) => w.id === styleId) : undefined;
+      if (!isReset && !isColorOnly && !ws) return;
+
+      const panelCost = ws ? (ws.price === 0 ? 0 : Math.max(8, Math.round(ws.price / 10))) : 0;
+
+      const resolveNextCoat = (seg: HouseLayout['walls'][number], side: 'A' | 'B') => {
+        if (isReset) return undefined;
+        const curCoat = side === 'A' ? seg.coatA : seg.coatB;
+        if (isColorOnly) {
+          const baseStyle = curCoat?.styleId ?? stateRef.current.house.wallStyleId;
+          return { styleId: baseStyle, ...(tool.wallColor ? { color: tool.wallColor } : {}) };
+        }
+        return { styleId: ws!.id, ...(tool.wallColor ? { color: tool.wallColor } : {}) };
+      };
+
+      const isSameCoat = (
+        a: { styleId: string; color?: string } | undefined,
+        b: { styleId: string; color?: string } | undefined
+      ) => (a?.styleId ?? '') === (b?.styleId ?? '') && (a?.color ?? '') === (b?.color ?? '');
+
+      const hasAnyChange = targets.some(({ wallId, side }) => {
+        const seg = stateRef.current.house.walls.find((w) => w.id === wallId);
+        if (!seg) return false;
+        const curCoat = side === 'A' ? seg.coatA : seg.coatB;
+        const nextCoat = resolveNextCoat(seg, side);
+        return !isSameCoat(curCoat, nextCoat);
+      });
+      if (!hasAnyChange) return;
+
+      if (panelCost > 0 && stateRef.current.money < panelCost) {
+        if (isStrokeStart) {
+          pushToast('Недостатньо коштів', `Потрібно §${panelCost} за секцію стіни`, 'warning');
+        }
+        return;
+      }
+
+      if (!wallPaintSnapshottedRef.current) {
+        wallPaintSnapshottedRef.current = true;
+        pushBuildSnapshot();
+        soundEngine.playPlace();
+      }
+
+      setState((prev) => {
+        let remainingMoney = prev.money;
+        const byWall = new Map<string, Set<'A' | 'B'>>();
+        for (const t of targets) {
+          const set = byWall.get(t.wallId) ?? new Set<'A' | 'B'>();
+          set.add(t.side);
+          byWall.set(t.wallId, set);
+        }
+        let changed = 0;
+        const nextWalls = prev.house.walls.map((seg) => {
+          const sides = byWall.get(seg.id);
+          if (!sides) return seg;
+          let updated = seg;
+          for (const side of sides) {
+            const curCoat = side === 'A' ? updated.coatA : updated.coatB;
+            const nextCoat = isReset
+              ? undefined
+              : isColorOnly
+              ? {
+                  styleId: curCoat?.styleId ?? prev.house.wallStyleId,
+                  ...(tool.wallColor ? { color: tool.wallColor } : {}),
+                }
+              : {
+                  styleId: ws!.id,
+                  ...(tool.wallColor ? { color: tool.wallColor } : {}),
+                };
+            if (isSameCoat(curCoat, nextCoat)) continue;
+            if (panelCost > 0 && remainingMoney < panelCost) continue;
+            remainingMoney -= panelCost;
+            changed += 1;
+            updated = side === 'A' ? { ...updated, coatA: nextCoat } : { ...updated, coatB: nextCoat };
+          }
+          return updated;
+        });
+        if (changed === 0) return prev;
+        return {
+          ...prev,
+          money: remainingMoney,
+          house: { ...prev.house, walls: nextWalls },
+        };
+      });
+    },
+    [mode, pushBuildSnapshot, pushToast]
+  );
+
+  // Long-press drag-to-move handlers for furniture
+  const handleBeginDragMove = useCallback(
+    (instanceId: string) => {
+      if (mode !== 'build' || stateRef.current.visitingFriendId) return;
+      const curHouse = getActiveHouse(stateRef.current);
+      const placed = curHouse.furniture.find((f) => f.instanceId === instanceId);
+      if (!placed) return;
+      soundEngine.playTap();
+      setSelectedFurnitureId(instanceId);
+      setContextMenu(null);
+      setBuildTool({
+        kind: 'move',
+        catalogId: placed.catalogId,
+        color: placed.color,
+        rotation: placed.rotation,
+        movingInstanceId: instanceId,
+      });
+    },
+    [mode]
+  );
+
+  const handleFinishDragMove = useCallback(
+    (instanceId: string, gridX: number, gridZ: number) => {
+      if (mode !== 'build' || stateRef.current.visitingFriendId) return;
+      const cur = stateRef.current;
+      const placed = cur.house.furniture.find((f) => f.instanceId === instanceId);
+      if (!placed) {
+        setBuildTool({ kind: 'select', rotation: 0 });
+        return;
+      }
+      const rot =
+        buildToolRef.current.movingInstanceId === instanceId
+          ? buildToolRef.current.rotation
+          : placed.rotation;
+      if (placed.gridX !== gridX || placed.gridZ !== gridZ || placed.rotation !== rot) {
+        if (!canPlaceFurniture(cur.house, placed.catalogId, gridX, gridZ, rot, instanceId)) {
+          soundEngine.playTap();
+          pushToast('Сюди не можна поставити', 'Заважає стіна або інші меблі', 'warning');
+        } else {
+          pushBuildSnapshot();
+          soundEngine.playPlace();
+          setState((prev) => ({
+            ...prev,
+            house: {
+              ...prev.house,
+              furniture: prev.house.furniture.map((f) =>
+                f.instanceId === instanceId ? { ...f, gridX, gridZ, rotation: rot } : f
+              ),
+            },
+          }));
+        }
+      } else {
+        soundEngine.playPlace();
+      }
+      setSelectedFurnitureId(instanceId);
+      setBuildTool({ kind: 'select', rotation: 0 });
+    },
+    [mode, pushBuildSnapshot, pushToast]
+  );
+
+  const handleDeleteFurnitureAt = useCallback(
+    (instanceId: string) => {
+      if (mode !== 'build' || stateRef.current.visitingFriendId) return;
+      const cur = stateRef.current;
+      const target = cur.house.furniture.find((f) => f.instanceId === instanceId);
+      if (!target) return;
+      pushBuildSnapshot();
+      const item = CATALOG_MAP[target.catalogId];
+      const refund = item ? Math.round(item.price * 0.75) : 50;
+      soundEngine.playSell();
+      setState((prev) => ({
+        ...prev,
+        money: prev.money + refund,
+        house: {
+          ...prev.house,
+          furniture: prev.house.furniture.filter((f) => f.instanceId !== instanceId),
+        },
+      }));
+      if (selectedFurnitureIdRef.current === instanceId) setSelectedFurnitureId(null);
+      pushToast(`Видалено: ${item?.name ?? 'Предмет'}`, `+§${refund}`, 'info');
+    },
+    [mode, pushBuildSnapshot, pushToast]
+  );
+
+  const handleDeleteFloorAt = useCallback(
+    (gridX: number, gridZ: number) => {
+      if (mode !== 'build' || stateRef.current.visitingFriendId) return;
+      const key = `${gridX},${gridZ}`;
+      if (!stateRef.current.house.floorTiles[key]) return;
+      pushBuildSnapshot();
+      soundEngine.playSell();
+      setState((prev) => {
+        const nextTiles = { ...prev.house.floorTiles };
+        delete nextTiles[key];
+        return {
+          ...prev,
+          money: prev.money + 10,
+          house: { ...prev.house, floorTiles: nextTiles },
+        };
+      });
+    },
+    [mode, pushBuildSnapshot]
   );
 
   // Batch single-room swipe-to-paint floor tiles (1 undo step per full swipe stroke!)
@@ -1706,11 +2079,35 @@ export default function App() {
           setBuildTool({ kind: 'wall', wallOpeningMode: 'move_opening', rotation: 0 });
           return;
         }
+        if (!existing) {
+          soundEngine.playTap();
+          pushToast(
+            'Оберіть існуючу стіну',
+            moving.opening === 'door'
+              ? 'Двері можна перенести лише на вже зведену стіну'
+              : 'Вікно можна перенести лише на вже зведену стіну',
+            'warning'
+          );
+          return;
+        }
+        if (moving.opening === 'door') {
+          const check = canPlaceDoorOnWall(stateRef.current.house, { x, z, orientation });
+          if (!check.ok) {
+            soundEngine.playTap();
+            pushToast(
+              'Двері не зможуть відкритися',
+              check.blockerName
+                ? `Звільніть місце біля стіни (заважає: ${check.blockerName})`
+                : 'З одного з боків стіни є перешкода',
+              'warning'
+            );
+            return;
+          }
+        }
         pushBuildSnapshot();
         soundEngine.playPlace();
         setState((prev) => {
-          const targetExists = prev.house.walls.some((w) => w.id === id);
-          let nextWalls = prev.house.walls.map((w) => {
+          const nextWalls = prev.house.walls.map((w) => {
             if (w.id === moving.sourceWallId) {
               return { ...w, opening: 'none' as const, openingColor: undefined };
             }
@@ -1723,19 +2120,6 @@ export default function App() {
             }
             return w;
           });
-          if (!targetExists) {
-            nextWalls = [
-              ...nextWalls,
-              {
-                id,
-                x,
-                z,
-                orientation,
-                opening: moving.opening,
-                openingColor: moving.openingColor,
-              },
-            ];
-          }
           return {
             ...prev,
             house: { ...prev.house, walls: nextWalls },
@@ -1766,45 +2150,73 @@ export default function App() {
       }
 
       if (openingMode === 'window' || openingMode === 'door') {
+        if (!existing) {
+          soundEngine.playTap();
+          pushToast(
+            'Потрібна існуюча стіна',
+            openingMode === 'door'
+              ? 'Двері ставляться лише на вже зведену стіну'
+              : 'Вікна ставляться лише на вже зведену стіну',
+            'warning'
+          );
+          return;
+        }
+
         const chosenColor =
           buildTool.openingColor ??
           (openingMode === 'door'
             ? stateRef.current.house.doorColor
             : stateRef.current.house.windowColor);
 
-        if (!existing && stateRef.current.money < 45) {
-          pushToast('Недостатньо коштів', 'Потрібно §45 для встановлення', 'warning');
+        const isSameOpening = existing.opening === openingMode;
+        const isSameColor = (existing.openingColor ?? '') === (chosenColor ?? '');
+        const removingOpening = isSameOpening && isSameColor;
+
+        if (!removingOpening && openingMode === 'door') {
+          const doorCheck = canPlaceDoorOnWall(stateRef.current.house, { x, z, orientation });
+          if (!doorCheck.ok) {
+            soundEngine.playTap();
+            pushToast(
+              'Двері не зможуть відкритися',
+              doorCheck.blockerName
+                ? `Звільніть простір біля стіни (заважає: ${doorCheck.blockerName})`
+                : 'З одного з боків стіни є перешкода',
+              'warning'
+            );
+            return;
+          }
+        }
+
+        if (!removingOpening && openingMode === 'window') {
+          const winCheck = canPlaceWindowOnWall(stateRef.current.house, { x, z, orientation });
+          if (!winCheck.ok) {
+            soundEngine.playTap();
+            pushToast('Потрібна існуюча стіна', 'Вікна ставляться лише на вже зведену стіну', 'warning');
+            return;
+          }
+        }
+
+        const isNewOpeningOnWall = !removingOpening && (!existing.opening || existing.opening === 'none');
+        const openingCost = isNewOpeningOnWall ? 45 : 0;
+        if (openingCost > 0 && stateRef.current.money < openingCost) {
+          pushToast('Недостатньо коштів', `Потрібно §${openingCost} для встановлення`, 'warning');
           return;
         }
 
         pushBuildSnapshot();
         soundEngine.playPlace();
         setState((prev) => {
-          if (existing) {
-            const isSameOpening = existing.opening === openingMode;
-            const isSameColor = (existing.openingColor ?? '') === (chosenColor ?? '');
-            const nextOpening = isSameOpening && isSameColor ? 'none' : openingMode;
-            const nextColor = nextOpening === 'none' ? undefined : chosenColor;
-            return {
-              ...prev,
-              house: {
-                ...prev.house,
-                walls: prev.house.walls.map((w) =>
-                  w.id === id ? { ...w, opening: nextOpening, openingColor: nextColor } : w
-                ),
-              },
-            };
-          }
-          if (prev.money < 45) return prev;
+          if (openingCost > 0 && prev.money < openingCost) return prev;
+          const nextOpening = removingOpening ? 'none' : openingMode;
+          const nextColor = nextOpening === 'none' ? undefined : chosenColor;
           return {
             ...prev,
-            money: prev.money - 45,
+            money: prev.money - openingCost,
             house: {
               ...prev.house,
-              walls: [
-                ...prev.house.walls,
-                { id, x, z, orientation, opening: openingMode, openingColor: chosenColor },
-              ],
+              walls: prev.house.walls.map((w) =>
+                w.id === id ? { ...w, opening: nextOpening, openingColor: nextColor } : w
+              ),
             },
           };
         });
@@ -1882,6 +2294,163 @@ export default function App() {
     ]
   );
 
+  // Adaptive & Custom Roof Builder handlers
+  const handleChangeRoofStyle = useCallback(
+    (style: RoofShapeId) => {
+      if (stateRef.current.visitingFriendId) return;
+      pushBuildSnapshot();
+      soundEngine.playPlace();
+      setWallMode('roof');
+      setState((prev) => ({
+        ...prev,
+        house: {
+          ...prev.house,
+          roofStyle: style,
+          roofSections:
+            style === 'none'
+              ? undefined
+              : prev.house.roofSections?.map((s) => ({ ...s, shape: style })),
+        },
+      }));
+      if (style !== 'none') {
+        setBuildTool((prev) =>
+          prev.kind === 'roof' ? { ...prev, roofShape: style } : prev
+        );
+      }
+    },
+    [pushBuildSnapshot]
+  );
+
+  const handleChangeRoofColor = useCallback(
+    (color: string) => {
+      if (stateRef.current.visitingFriendId) return;
+      pushBuildSnapshot();
+      soundEngine.playTap();
+      setWallMode('roof');
+      setState((prev) => ({
+        ...prev,
+        house: {
+          ...prev.house,
+          roofColor: color,
+          roofSections: prev.house.roofSections?.map((s) => ({ ...s, color })),
+        },
+      }));
+      setBuildTool((prev) =>
+        prev.kind === 'roof' ? { ...prev, roofColor: color } : prev
+      );
+    },
+    [pushBuildSnapshot]
+  );
+
+  const handleAutoFitRoof = useCallback(() => {
+    if (stateRef.current.visitingFriendId) return;
+    pushBuildSnapshot();
+    soundEngine.playPlace();
+    setWallMode('roof');
+    setState((prev) => ({
+      ...prev,
+      house: {
+        ...prev.house,
+        roofStyle: prev.house.roofStyle === 'none' ? 'gable' : prev.house.roofStyle ?? 'gable',
+        roofSections: undefined,
+      },
+    }));
+    pushToast('Авто-дах увімкнено', 'Усі замкнуті кімнати автоматично накриті дахом', 'success');
+  }, [pushBuildSnapshot, pushToast]);
+
+  const handleRoofSectionAdd = useCallback(
+    (rect: { minX: number; minZ: number; maxX: number; maxZ: number }) => {
+      if (mode !== 'build' || stateRef.current.visitingFriendId) return;
+      const w = rect.maxX - rect.minX;
+      const d = rect.maxZ - rect.minZ;
+      if (w < 1 || d < 1) return;
+      pushBuildSnapshot();
+      soundEngine.playPlace();
+      setWallMode('roof');
+      const curTool = buildTool;
+      setState((prev) => {
+        const baseStyle =
+          curTool.roofShape ??
+          (prev.house.roofStyle && prev.house.roofStyle !== 'none' ? prev.house.roofStyle : 'gable');
+        const baseColor = curTool.roofColor ?? prev.house.roofColor ?? '#475569';
+        const existingSections: RoofSection[] =
+          prev.house.roofSections && prev.house.roofSections.length > 0
+            ? [...prev.house.roofSections]
+            : prev.house.roofStyle === 'none'
+            ? []
+            : computeAutoRoofRects(prev.house).map((autoSec) => ({
+                ...autoSec,
+                shape:
+                  prev.house.roofStyle && prev.house.roofStyle !== 'none'
+                    ? prev.house.roofStyle
+                    : 'gable',
+                color: prev.house.roofColor ?? '#475569',
+              }));
+        const newSection: RoofSection = {
+          id: `roof_${Date.now()}_${rect.minX}_${rect.minZ}`,
+          minX: rect.minX,
+          minZ: rect.minZ,
+          maxX: rect.maxX,
+          maxZ: rect.maxZ,
+          shape: baseStyle,
+          orientation: curTool.roofOrientation ?? (w >= d ? 'x' : 'z'),
+          color: baseColor,
+        };
+        return {
+          ...prev,
+          house: {
+            ...prev.house,
+            roofStyle: prev.house.roofStyle === 'none' ? baseStyle : prev.house.roofStyle ?? baseStyle,
+            roofSections: [...existingSections, newSection],
+          },
+        };
+      });
+    },
+    [mode, buildTool, pushBuildSnapshot]
+  );
+
+  const handleRoofSectionEraseAt = useCallback(
+    (sectionId: string | null, cellX: number, cellZ: number) => {
+      if (mode !== 'build' || stateRef.current.visitingFriendId) return;
+      const curHouse = stateRef.current.house;
+      if (curHouse.roofStyle === 'none') return;
+      const activeList: RoofSection[] =
+        curHouse.roofSections && curHouse.roofSections.length > 0
+          ? curHouse.roofSections
+          : computeAutoRoofRects(curHouse).map((autoSec) => ({
+              ...autoSec,
+              shape:
+                curHouse.roofStyle && curHouse.roofStyle !== 'none'
+                  ? curHouse.roofStyle
+                  : 'gable',
+              color: curHouse.roofColor ?? '#475569',
+            }));
+      let targetIdx = sectionId ? activeList.findIndex((s) => s.id === sectionId) : -1;
+      if (targetIdx < 0) {
+        for (let i = activeList.length - 1; i >= 0; i--) {
+          const s = activeList[i];
+          if (cellX >= s.minX && cellX < s.maxX && cellZ >= s.minZ && cellZ < s.maxZ) {
+            targetIdx = i;
+            break;
+          }
+        }
+      }
+      if (targetIdx < 0) return;
+      pushBuildSnapshot();
+      soundEngine.playTap();
+      const remaining = activeList.filter((_, i) => i !== targetIdx);
+      setState((prev) => ({
+        ...prev,
+        house: {
+          ...prev.house,
+          roofStyle: remaining.length === 0 ? 'none' : prev.house.roofStyle ?? 'gable',
+          roofSections: remaining.length === 0 ? undefined : remaining,
+        },
+      }));
+    },
+    [mode, pushBuildSnapshot]
+  );
+
   // Click furniture in scene
   const handleFurnitureClick = useCallback(
     (instanceId: string, screenX: number, screenY: number) => {
@@ -1893,7 +2462,11 @@ export default function App() {
 
       soundEngine.playTap();
       if (mode === 'build') {
-        setSelectedFurnitureId(instanceId);
+        const nextId =
+          buildToolRef.current.kind === 'select' && selectedFurnitureIdRef.current === instanceId
+            ? null
+            : instanceId;
+        setSelectedFurnitureId(nextId);
         setBuildTool({ kind: 'select', rotation: 0 });
         setContextMenu(null);
       } else {
@@ -2028,6 +2601,8 @@ export default function App() {
             setsFamilyRole: def.setsFamilyRole,
             isBreakup: def.isBreakup,
             triggersEmotion: def.triggersEmotion,
+            triggersPregnancy: def.triggersPregnancy,
+            isBellyTalk: def.isBellyTalk,
           },
         },
       ],
@@ -2035,6 +2610,453 @@ export default function App() {
     );
     setContextMenu(null);
   };
+
+  const handleDeliverBaby = useCallback((simId: string) => {
+    soundEngine.playCelebrate();
+    setContextMenu(null);
+    setActiveDrawer(null);
+    setManualBirthSimId(simId);
+  }, []);
+
+  const handleConfirmBirth = useCallback(
+    ({
+      motherId,
+      firstName,
+      gender,
+      seed,
+    }: {
+      motherId: string;
+      firstName: string;
+      gender: 'male' | 'female';
+      seed: number;
+    }) => {
+      let bornBabyName = firstName;
+      let autoPlacedBassinet = false;
+
+      setState((prev) => {
+        const mother = prev.sims.find((s) => s.id === motherId && !s.isVisitor);
+        if (!mother) return prev;
+        const partner = mother.pregnancy?.partnerId
+          ? prev.sims.find((s) => s.id === mother.pregnancy?.partnerId)
+          : undefined;
+
+        let nextFurniture = [...prev.house.furniture];
+        let bassinet = nextFurniture.find((f) => f.catalogId === 'baby_bassinet');
+
+        // Auto-place a complimentary baby bassinet near the mother or in an open interior spot if none exists
+        if (!bassinet) {
+          const anchorX = Math.round(mother.x);
+          const anchorZ = Math.round(mother.z);
+          let bestSpot: { gx: number; gz: number; dist: number } | null = null;
+          for (let gx = 0; gx < prev.house.gridSize; gx++) {
+            for (let gz = 0; gz < prev.house.gridSize; gz++) {
+              if (!canPlaceFurniture(prev.house, 'baby_bassinet', gx, gz, 0)) continue;
+              const isIndoor = Boolean(prev.house.floorTiles[`${gx},${gz}`]);
+              const dist = Math.hypot(gx - anchorX, gz - anchorZ) + (isIndoor ? 0 : 12);
+              if (!bestSpot || dist < bestSpot.dist) {
+                bestSpot = { gx, gz, dist };
+              }
+            }
+          }
+          if (bestSpot) {
+            bassinet = {
+              instanceId: `bassinet_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+              catalogId: 'baby_bassinet',
+              gridX: bestSpot.gx,
+              gridZ: bestSpot.gz,
+              rotation: 0,
+              color: gender === 'female' ? '#f5d0de' : '#d8c3a5',
+            };
+            nextFurniture = [...nextFurniture, bassinet];
+            autoPlacedBassinet = true;
+          }
+        }
+
+        const spawnX = bassinet ? clampLotX(bassinet.gridX + 0.5, 0.5) : clampLotX(mother.x + 0.65, 0.5);
+        const spawnZ = bassinet ? clampLotZ(bassinet.gridZ + 0.5, 0.5) : clampLotZ(mother.z + 0.45, 0.5);
+
+        const newborn = createNewbornSim({
+          firstName,
+          gender,
+          mother,
+          partner,
+          day: prev.day,
+          spawnX,
+          spawnZ,
+          seed,
+          emptySkills: createEmptySkills(),
+        });
+        bornBabyName = newborn.name;
+
+        const nextRelationships = buildNewbornRelationships(
+          newborn,
+          mother,
+          partner,
+          prev.sims,
+          prev.relationships
+        );
+
+        const nowDayTime = (prev.day - 1) * 24 + prev.timeOfDay;
+        const birthMoodLabel = `Щасливе батьківство (${newborn.name.split(' ')[0]})`;
+
+        const nextSims = prev.sims.map((s) => {
+          if (s.id === mother.id) {
+            return {
+              ...s,
+              pregnancy: undefined,
+              moodlets: appendMoodlet(s.moodlets, 'excited', birthMoodLabel, nowDayTime, 12),
+              memories: appendMemory(
+                s.memories,
+                prev.day,
+                `Народження дитини: ${newborn.name}`,
+                'excited'
+              ),
+            };
+          }
+          if (partner && s.id === partner.id) {
+            return {
+              ...s,
+              moodlets: appendMoodlet(s.moodlets, 'excited', birthMoodLabel, nowDayTime, 12),
+              memories: appendMemory(
+                s.memories,
+                prev.day,
+                `Народження дитини: ${newborn.name}`,
+                'excited'
+              ),
+            };
+          }
+          return s;
+        });
+
+        return {
+          ...prev,
+          house: { ...prev.house, furniture: nextFurniture },
+          sims: [...nextSims, newborn],
+          relationships: nextRelationships,
+        };
+      });
+
+      soundEngine.playCelebrate();
+      setManualBirthSimId(null);
+      pushToast(
+        `Вітаємо в родині: ${bornBabyName}!`,
+        autoPlacedBassinet
+          ? 'Дитячу колиску автоматично встановлено у домі'
+          : 'Малюк уже чекає на турботу у колисці',
+        'reward'
+      );
+    },
+    [pushToast]
+  );
+
+  const handleBabyCare = useCallback(
+    (
+      babyId: string,
+      kind: 'feed' | 'diaper' | 'rock' | 'coo' | 'tummy_time' | 'first_food' | 'crib_rock' | 'smile',
+      explicitCarerId?: string
+    ) => {
+      const curState = stateRef.current;
+      const baby = curState.sims.find((s) => s.id === babyId);
+      if (!baby) return;
+
+      const requiresPickUp =
+        kind === 'feed' ||
+        kind === 'first_food' ||
+        kind === 'rock' ||
+        kind === 'diaper' ||
+        kind === 'tummy_time';
+
+      let carer = curState.sims.find(
+        (s) => s.id === (explicitCarerId ?? curState.selectedSimId)
+      );
+      const carerStage = carer ? getSimAgeGroup(carer) : 'newborn';
+
+      if (
+        carer &&
+        carer.id !== baby.id &&
+        carerStage === 'child' &&
+        requiresPickUp
+      ) {
+        pushToast(
+          'Дія для старшої школи й дорослих',
+          'Школяр може заколисати в ліжечку, посміхнутися або поговорити з малюком',
+          'info'
+        );
+        return;
+      }
+
+      if (
+        !carer ||
+        carer.id === baby.id ||
+        carerStage === 'newborn' ||
+        carerStage === 'infant' ||
+        carerStage === 'toddler'
+      ) {
+        carer = curState.sims.find((s) => {
+          if (s.isVisitor || s.id === baby.id) return false;
+          return requiresPickUp ? canPickUpBaby(s) : canComfortBabyInCrib(s);
+        });
+      }
+      if (!carer) {
+        pushToast(
+          'Потрібен старший персонаж',
+          requiresPickUp
+            ? 'Брати немовля на руки можуть підлітки (старша школа) і дорослі'
+            : 'Немає вільного персонажа для турботи про малюка',
+          'warning'
+        );
+        return;
+      }
+
+      const labels: Record<
+        'feed' | 'diaper' | 'rock' | 'coo' | 'tummy_time' | 'first_food' | 'crib_rock' | 'smile',
+        string
+      > = {
+        feed: 'Погодувати пляшечкою',
+        first_food: 'Дати перше пюре',
+        tummy_time: 'Вправа на животику',
+        diaper: 'Змінити підгузок',
+        rock: 'Поколисати на руках',
+        crib_rock: 'Поколисати в ліжечку',
+        smile: 'Посміхнутися малюку',
+        coo: 'Поговорити з малюком',
+      };
+
+      const babyStage = getSimAgeGroup(baby);
+      const preferredCribId = babyStage === 'newborn' ? 'baby_bassinet' : 'baby_crib';
+      const fallbackCribId = babyStage === 'newborn' ? 'baby_crib' : 'baby_bassinet';
+      const homeCrib =
+        babyStage === 'newborn' || babyStage === 'infant'
+          ? curState.house.furniture.find((f) => f.catalogId === preferredCribId) ??
+            curState.house.furniture.find((f) => f.catalogId === fallbackCribId)
+          : undefined;
+
+      const useCribSpot = Boolean(homeCrib && kind !== 'tummy_time');
+      let standX: number;
+      let standZ: number;
+      let furnitureId: string | undefined;
+
+      if (useCribSpot && homeCrib) {
+        const spot = getInteractionSpot(homeCrib, curState.house, carer.x, carer.z);
+        standX = spot.x;
+        standZ = spot.z;
+        furnitureId = homeCrib.instanceId;
+      } else {
+        const dx = carer.x - baby.x;
+        const dz = carer.z - baby.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        standX = clampLotX(baby.x + (dx / dist) * 0.78, 0.6);
+        standZ = clampLotZ(baby.z + (dz / dist) * 0.78, 0.6);
+      }
+
+      soundEngine.playTap();
+      enqueueForSim(
+        carer.id,
+        [
+          {
+            id: `baby_${kind}_${Date.now()}`,
+            label: `${labels[kind]} (${baby.name.split(' ')[0]})`,
+            furnitureId,
+            targetSimId: baby.id,
+            targetX: standX,
+            targetZ: standZ,
+            durationSec: 4,
+            elapsedSec: 0,
+            needEffects: { social: 14, fun: 8 },
+            animation: kind === 'tummy_time' ? 'play' : kind === 'smile' || kind === 'coo' ? 'talk' : 'hug',
+            hobbyKind: 'baby_care',
+            babyCareKind: kind,
+          },
+        ],
+        `${labels[kind]} (${baby.name.split(' ')[0]})`
+      );
+      setContextMenu(null);
+    },
+    [enqueueForSim, pushToast]
+  );
+
+  const handleTeachToddler = useCallback(
+    (toddlerId: string, skill: ToddlerSkillKey, furnitureId?: string) => {
+      const curState = stateRef.current;
+      const toddler = curState.sims.find((s) => s.id === toddlerId);
+      if (!toddler) return;
+
+      // Pick the active Sim if they are teen/adult/elder; otherwise pick an available parent/adult
+      let teacher = curState.sims.find((s) => s.id === curState.selectedSimId);
+      const tStage = teacher ? getSimAgeGroup(teacher) : 'newborn';
+      if (
+        !teacher ||
+        teacher.id === toddler.id ||
+        tStage === 'newborn' ||
+        tStage === 'infant' ||
+        tStage === 'toddler' ||
+        tStage === 'child'
+      ) {
+        teacher = curState.sims.find((s) => {
+          if (s.isVisitor || s.id === toddler.id) return false;
+          const st = getSimAgeGroup(s);
+          return st === 'young_adult' || st === 'adult' || st === 'elder' || st === 'teen';
+        });
+      }
+      if (!teacher) {
+        pushToast('Потрібен дорослий', 'Оберіть дорослого або підлітка для навчання малюка', 'warning');
+        return;
+      }
+
+      const house = getActiveHouse(curState);
+      const targetFurn = furnitureId
+        ? house.furniture.find((f) => f.instanceId === furnitureId)
+        : skill === 'potty'
+        ? house.furniture.find((f) => f.catalogId === 'toddler_potty')
+        : skill === 'thinking'
+        ? house.furniture.find((f) => f.catalogId === 'toddler_blocks')
+        : undefined;
+
+      let teacherX: number;
+      let teacherZ: number;
+      let toddlerX = toddler.x;
+      let toddlerZ = toddler.z;
+
+      if (targetFurn) {
+        const spot = getInteractionSpot(targetFurn, house, toddler.x, toddler.z);
+        toddlerX = clampLotX(spot.x, 0.6);
+        toddlerZ = clampLotZ(spot.z, 0.6);
+        teacherX = clampLotX(spot.x + 0.55, 0.6);
+        teacherZ = clampLotZ(spot.z + 0.45, 0.6);
+      } else {
+        const dx = teacher.x - toddler.x;
+        const dz = teacher.z - toddler.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        teacherX = clampLotX(toddler.x + (dx / dist) * 0.78, 0.6);
+        teacherZ = clampLotZ(toddler.z + (dz / dist) * 0.78, 0.6);
+      }
+
+      const labels: Record<ToddlerSkillKey, string> = {
+        walking: 'Вчити ходити',
+        talking: 'Вчити говорити',
+        potty: 'Привчити до горщика',
+        thinking: 'Гратися кубиками разом',
+        imagination: 'Почитати казку',
+      };
+      const tFirst = toddler.name.split(' ')[0];
+      const actionLabel = `${labels[skill]} (${tFirst})`;
+
+      soundEngine.playTap();
+      enqueueForSim(
+        teacher.id,
+        [
+          {
+            id: `teach_${skill}_${Date.now()}`,
+            label: actionLabel,
+            furnitureId: targetFurn?.instanceId,
+            targetSimId: toddler.id,
+            targetX: teacherX,
+            targetZ: teacherZ,
+            durationSec: 5,
+            elapsedSec: 0,
+            needEffects: { social: 18, fun: 12 },
+            animation: skill === 'talking' || skill === 'imagination' ? 'talk' : 'play',
+            hobbyKind: 'teach_toddler',
+            toddlerSkill: skill,
+            toddlerSkillXp: targetFurn ? 55 : 46,
+          },
+        ],
+        actionLabel
+      );
+
+      // Walk the toddler into position to learn alongside the parent
+      if (targetFurn) {
+        enqueueForSim(
+          toddler.id,
+          [
+            {
+              id: `toddler_learn_${skill}_${Date.now()}`,
+              label: `Вчиться: ${TODDLER_SKILL_META[skill].label}`,
+              furnitureId: targetFurn.instanceId,
+              targetX: toddlerX,
+              targetZ: toddlerZ,
+              durationSec: 5,
+              elapsedSec: 0,
+              needEffects: skill === 'potty' ? { bladder: 35 } : { fun: 14, social: 14 },
+              animation: skill === 'potty' ? 'sit' : 'play',
+            },
+          ],
+          `Вчиться: ${TODDLER_SKILL_META[skill].label}`
+        );
+      }
+
+      setContextMenu(null);
+    },
+    [enqueueForSim, pushToast]
+  );
+
+  const handleToddlerPractice = useCallback(
+    (toddlerId: string, skill: ToddlerSkillKey, furnitureId?: string) => {
+      const curState = stateRef.current;
+      const toddler = curState.sims.find((s) => s.id === toddlerId);
+      if (!toddler) return;
+      const house = getActiveHouse(curState);
+      const furn = furnitureId ? house.furniture.find((f) => f.instanceId === furnitureId) : undefined;
+      const spot = furn ? getInteractionSpot(furn, house, toddler.x, toddler.z) : { x: toddler.x, z: toddler.z };
+
+      const labels: Record<ToddlerSkillKey, string> = {
+        walking: 'Тренуватися ходити',
+        talking: 'Белькотіти й вчити слова',
+        potty: 'Сходити на горщик',
+        thinking: 'Складати кубики',
+        imagination: 'Уявна гра',
+      };
+      const animMap: Record<ToddlerSkillKey, SimAction['animation']> = {
+        walking: 'walk',
+        talking: 'talk',
+        potty: 'sit',
+        thinking: 'play',
+        imagination: 'play',
+      };
+      const needsMap: Record<ToddlerSkillKey, Partial<SimCharacter['needs']>> = {
+        walking: { fun: 20, energy: -8 },
+        talking: { social: 18, fun: 16 },
+        potty: { bladder: 94, hygiene: 18, comfort: 12 },
+        thinking: { fun: 30, comfort: 10 },
+        imagination: { fun: 34, comfort: 14 },
+      };
+
+      const idPrefix =
+        skill === 'potty'
+          ? 'toddler_potty'
+          : skill === 'thinking'
+          ? 'toddler_blocks'
+          : skill === 'walking'
+          ? 'toddler_walk'
+          : skill === 'talking'
+          ? 'toddler_talk'
+          : 'toddler_imagine';
+
+      soundEngine.playTap();
+      enqueueForSim(
+        toddler.id,
+        [
+          {
+            id: `${idPrefix}_${Date.now()}`,
+            label: labels[skill],
+            furnitureId: furn?.instanceId,
+            targetX: clampLotX(spot.x, 0.6),
+            targetZ: clampLotZ(spot.z, 0.6),
+            durationSec: 4,
+            elapsedSec: 0,
+            needEffects: needsMap[skill],
+            animation: animMap[skill],
+            hobbyKind: 'toddler_practice',
+            toddlerSkill: skill,
+            toddlerSkillXp: furn ? 42 : 34,
+          },
+        ],
+        labels[skill]
+      );
+      setContextMenu(null);
+    },
+    [enqueueForSim]
+  );
 
   // Selected furniture edits in Build Mode
   const handleStartMoveSelected = () => {
@@ -2054,9 +3076,18 @@ export default function App() {
     setBuildTool({ kind: 'select', rotation: 0 });
   };
 
-  const handleRotateSelected = () => {
+  const handleRotateSelected = (delta: -1 | 1 = 1) => {
+    const curTool = buildToolRef.current;
+    if (curTool.kind === 'move' || curTool.kind === 'furniture') {
+      soundEngine.playTap();
+      setBuildTool((prev) => ({
+        ...prev,
+        rotation: ((prev.rotation + delta + 4) % 4) as 0 | 1 | 2 | 3,
+      }));
+      return;
+    }
     if (!selectedFurniture) return;
-    const nextRot = ((selectedFurniture.rotation + 1) % 4) as 0 | 1 | 2 | 3;
+    const nextRot = ((selectedFurniture.rotation + delta + 4) % 4) as 0 | 1 | 2 | 3;
     const smartPos = findSmartRotatedPlacement(state.house, selectedFurniture, nextRot);
     if (!smartPos) {
       pushToast('Неможливо повернути', 'Поруч заважає стіна або інші меблі', 'warning');
@@ -2196,6 +3227,317 @@ export default function App() {
     pushToast(`${sim.name.split(' ')[0]}: ${label}`, `${career.name} · 8 год · +§${tier.salary}`, 'info');
   };
 
+  // Stage 4: Elementary & High School, Homework, School Projects, Parent Help & Teen Part-Time Jobs
+  const handleGoToSchool = (simId: string) => {
+    const cur = stateRef.current;
+    const sim = cur.sims.find((s) => s.id === simId);
+    if (!sim) return;
+    const stage = getSimAgeGroup(sim);
+    if (stage !== 'child' && stage !== 'teen') return;
+    const sched = stage === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
+    soundEngine.playTap();
+    const label = sched.title;
+    enqueueForSim(
+      simId,
+      [
+        {
+          id: `school_day_${Date.now()}`,
+          label,
+          targetX: LOT_GATE_CELL.x + 0.5,
+          targetZ: LOT_GATE_CELL.z + 0.5,
+          durationSec: sched.durationMinutes,
+          elapsedSec: 0,
+          needEffects: { social: 14, fun: -8 },
+          animation: 'idle',
+          hobbyKind: 'school_day',
+        },
+      ],
+      label
+    );
+    setContextMenu(null);
+    setActiveDrawer(null);
+    pushToast(
+      `${sim.name.split(' ')[0]} пішов(ла) до школи`,
+      `${sched.title} · ${sched.scheduleLabel} (${Math.round((sched.durationMinutes / 60) * 10) / 10} год)`,
+      'info'
+    );
+  };
+
+  const handleDoHomework = (simId: string, preferredFurnId?: string) => {
+    const cur = stateRef.current;
+    const sim = cur.sims.find((s) => s.id === simId);
+    if (!sim) return;
+    const stage = getSimAgeGroup(sim);
+    if (stage !== 'child' && stage !== 'teen') return;
+    const house = getActiveHouse(cur);
+    const studyIds = ['school_desk', 'desk_simple', 'desk_computer', 'dining_table', 'dining_table_long', 'cafe_table'];
+    const desk =
+      (preferredFurnId ? house.furniture.find((f) => f.instanceId === preferredFurnId) : undefined) ??
+      house.furniture.find((f) => f.catalogId === 'school_desk') ??
+      house.furniture.find((f) => studyIds.includes(f.catalogId));
+    const spot = desk ? getInteractionSpot(desk, house, sim.x, sim.z) : { x: sim.x, z: sim.z };
+    soundEngine.playTap();
+    enqueueForSim(
+      simId,
+      [
+        {
+          id: `do_homework_${Date.now()}`,
+          label: 'Домашнє завдання',
+          furnitureId: desk?.instanceId,
+          targetX: spot.x,
+          targetZ: spot.z,
+          durationSec: 45,
+          elapsedSec: 0,
+          needEffects: { fun: -6, comfort: 6 },
+          animation: 'type',
+          hobbyKind: 'do_homework',
+        },
+      ],
+      'Домашнє завдання'
+    );
+    setContextMenu(null);
+    setActiveDrawer(null);
+  };
+
+  const handleWorkSchoolProject = (simId: string, projectKind: SchoolProjectKind, preferredFurnId?: string) => {
+    const cur = stateRef.current;
+    const sim = cur.sims.find((s) => s.id === simId);
+    if (!sim) return;
+    const stage = getSimAgeGroup(sim);
+    if (stage !== 'child' && stage !== 'teen') return;
+    const proj = SCHOOL_PROJECTS.find((p) => p.id === projectKind) ?? SCHOOL_PROJECTS[0];
+    const house = getActiveHouse(cur);
+    const studyIds = ['school_desk', 'desk_simple', 'desk_computer', 'dining_table', 'dining_table_long', 'cafe_table'];
+    const desk =
+      (preferredFurnId ? house.furniture.find((f) => f.instanceId === preferredFurnId) : undefined) ??
+      house.furniture.find((f) => f.catalogId === 'school_desk') ??
+      house.furniture.find((f) => studyIds.includes(f.catalogId));
+    const spot = desk ? getInteractionSpot(desk, house, sim.x, sim.z) : { x: sim.x, z: sim.z };
+    soundEngine.playTap();
+    const label = `Проєкт: ${proj.label}`;
+    enqueueForSim(
+      simId,
+      [
+        {
+          id: `school_project_${Date.now()}`,
+          label,
+          furnitureId: desk?.instanceId,
+          targetX: spot.x,
+          targetZ: spot.z,
+          durationSec: 65,
+          elapsedSec: 0,
+          needEffects: { fun: 10, comfort: 4 },
+          animation: 'paint',
+          hobbyKind: 'school_project',
+          schoolProjectKind: projectKind,
+        },
+      ],
+      label
+    );
+    setContextMenu(null);
+    setActiveDrawer(null);
+  };
+
+  const handleHelpWithHomework = (studentId: string) => {
+    const cur = stateRef.current;
+    const helper = cur.sims.find((s) => s.id === cur.selectedSimId);
+    const student = cur.sims.find((s) => s.id === studentId);
+    if (!helper || !student || helper.id === student.id) return;
+    const dx = helper.x - student.x;
+    const dz = helper.z - student.z;
+    const dist = Math.hypot(dx, dz) || 1;
+    const tx = clampLotX(student.x + (dx / dist) * 0.85, 0.7);
+    const tz = clampLotZ(student.z + (dz / dist) * 0.85, 0.7);
+    soundEngine.playTap();
+    const label = `Допомогти з ДЗ (${student.name.split(' ')[0]})`;
+    enqueueForSim(
+      helper.id,
+      [
+        {
+          id: `help_homework_${Date.now()}`,
+          label,
+          targetSimId: student.id,
+          targetX: tx,
+          targetZ: tz,
+          durationSec: 35,
+          elapsedSec: 0,
+          needEffects: { social: 18, fun: 6 },
+          animation: 'talk',
+          hobbyKind: 'help_homework',
+        },
+      ],
+      label
+    );
+    setContextMenu(null);
+  };
+
+  const handleApplyPartTimeJob = (simId: string, jobId: PartTimeJobId) => {
+    const job = getPartTimeJobDef(jobId);
+    if (!job) return;
+    soundEngine.playCelebrate();
+    setState((prev) => ({
+      ...prev,
+      sims: prev.sims.map((s) =>
+        s.id === simId
+          ? {
+              ...s,
+              partTimeJobId: jobId,
+              partTimeLevel: 1,
+              memories: appendMemory(
+                s.memories,
+                prev.day,
+                `Перший підробіток: ${job.name} (${job.titles[0]})`,
+                'confident'
+              ),
+            }
+          : s
+      ),
+    }));
+    pushToast(`Підробіток: ${job.name}`, `${job.titles[0]} · ${job.shiftLabel} · §${job.salaries[0]}/зміна`, 'success');
+  };
+
+  const handleGoToPartTimeJob = (simId: string) => {
+    const cur = stateRef.current;
+    const sim = cur.sims.find((s) => s.id === simId);
+    if (!sim || getSimAgeGroup(sim) !== 'teen') return;
+    const job = getPartTimeJobDef(sim.partTimeJobId);
+    if (!job) {
+      setActiveDrawer('skills');
+      return;
+    }
+    const lvl = Math.min(3, Math.max(1, sim.partTimeLevel ?? 1));
+    const title = job.titles[lvl - 1];
+    const pay = job.salaries[lvl - 1];
+    soundEngine.playTap();
+    const label = `Підробіток: ${title}`;
+    enqueueForSim(
+      simId,
+      [
+        {
+          id: `part_time_shift_${Date.now()}`,
+          label,
+          targetX: LOT_GATE_CELL.x + 0.5,
+          targetZ: LOT_GATE_CELL.z + 0.5,
+          durationSec: PART_TIME_SHIFT_MINUTES,
+          elapsedSec: 0,
+          needEffects: {},
+          animation: 'idle',
+          hobbyKind: 'part_time_shift',
+        },
+      ],
+      label
+    );
+    setContextMenu(null);
+    setActiveDrawer(null);
+    pushToast(`${sim.name.split(' ')[0]}: ${label}`, `${job.name} · ${job.shiftLabel} · +§${pay}`, 'info');
+  };
+
+  // Lifecycle handlers: Birthday age-up, Elder retirement, Aging toggle & Lifespan preset
+  const handleCelebrateBirthday = (simId: string) => {
+    const cur = stateRef.current;
+    const sim = cur.sims.find((s) => s.id === simId);
+    if (!sim) return;
+    const lifespan = cur.lifespan ?? DEFAULT_LIFESPAN;
+    const grown = transitionSimToNextStage(sim, lifespan);
+    if (!grown) {
+      pushToast('Максимальний етап життя', `${sim.name.split(' ')[0]} вже у літньому віці`, 'info');
+      return;
+    }
+    const dayTime = cur.day * 24 + cur.timeOfDay;
+    soundEngine.playCelebrate();
+    setState((prev) => ({
+      ...prev,
+      sims: prev.sims.map((s) =>
+        s.id === simId
+          ? {
+              ...grown.updated,
+              moodlets: appendMoodlet(grown.updated.moodlets, 'excited', 'День народження!', dayTime, 8),
+              memories: appendMemory(
+                grown.updated.memories,
+                prev.day,
+                `День народження: новий етап «${AGE_STAGE_META[grown.toStage].label}»`,
+                'excited'
+              ),
+            }
+          : s
+      ),
+    }));
+    pushToast(grown.headline, grown.detail, 'reward');
+    pushFeedbacks([
+      {
+        id: `fb_bday_manual_${Date.now()}`,
+        worldX: sim.x,
+        worldY: 2.35,
+        worldZ: sim.z,
+        text: `★ ${AGE_STAGE_META[grown.toStage].label}!`,
+        color: '#fbbf24',
+        createdAt: performance.now(),
+      },
+    ]);
+  };
+
+  const handleToggleRetire = (simId: string) => {
+    const cur = stateRef.current;
+    const sim = cur.sims.find((s) => s.id === simId);
+    if (!sim) return;
+    const tier = getCareerLevelDef(sim.careerId, sim.careerLevel);
+    const pension = calculateDailyPension(sim, tier.salary);
+    const nextRetired = !sim.isRetired;
+    soundEngine.playCelebrate();
+    setState((prev) => ({
+      ...prev,
+      sims: prev.sims.map((s) =>
+        s.id === simId
+          ? {
+              ...s,
+              isRetired: nextRetired,
+              pensionAmount: pension,
+              memories: appendMemory(
+                s.memories,
+                prev.day,
+                nextRetired ? `Вихід на пенсію (§${pension}/день)` : 'Повернення до активної кар’єри',
+                'happy'
+              ),
+            }
+          : s
+      ),
+    }));
+    pushToast(
+      nextRetired ? `${sim.name.split(' ')[0]} на пенсії` : `${sim.name.split(' ')[0]} повернувся(лась) до роботи`,
+      nextRetired ? `Щоденна пенсія §${pension} о 09:00` : `${tier.title} · §${tier.salary}/зміна`,
+      'success'
+    );
+  };
+
+  const handleToggleAging = () => {
+    soundEngine.playTap();
+    setState((prev) => {
+      const next = !(prev.agingEnabled ?? DEFAULT_AGING_ENABLED);
+      pushToast(
+        next ? 'Старіння увімкнено' : 'Старіння вимкнено',
+        next ? 'Персонажі ростуть і старіють із кожним днем' : 'Вік усіх персонажів на паузі',
+        'info'
+      );
+      return { ...prev, agingEnabled: next };
+    });
+  };
+
+  const handleChangeLifespan = (nextMode: LifespanMode) => {
+    soundEngine.playTap();
+    const preset = LIFESPAN_PRESETS.find((p) => p.id === nextMode);
+    setState((prev) => {
+      const prevMode = prev.lifespan ?? DEFAULT_LIFESPAN;
+      return {
+        ...prev,
+        lifespan: nextMode,
+        sims: rescaleSimsForLifespanChange(prev.sims, prevMode, nextMode),
+      };
+    });
+    if (preset) {
+      pushToast(`Тривалість життя: ${preset.label}`, `${preset.totalDaysLabel} за повний цикл`, 'info');
+    }
+  };
+
   const handleSetMode = (nextMode: GameMode) => {
     soundEngine.playTap();
     setMode(nextMode);
@@ -2252,27 +3594,27 @@ export default function App() {
   const handleChangeWallStyle = (styleId: string) => {
     const ws = WALL_STYLES.find((w) => w.id === styleId);
     if (!ws) return;
-    if (state.house.wallStyleId === styleId && !state.house.wallColor) return;
-    const cost = state.house.wallStyleId === styleId ? 0 : ws.price;
-    if (state.money < cost) {
-      pushToast('Недостатньо коштів', `Потрібно §${cost}`, 'warning');
-      return;
-    }
-    pushBuildSnapshot();
-    soundEngine.playPlace();
-    setState((prev) => ({
-      ...prev,
-      money: prev.money - cost,
-      house: { ...prev.house, wallStyleId: styleId, wallColor: undefined },
+    soundEngine.playTap();
+    setSelectedFurnitureId(null);
+    setBuildTool((prev) => ({
+      kind: 'wall_paint',
+      wallStyleId: styleId,
+      wallColor: prev.kind === 'wall_paint' ? prev.wallColor : undefined,
+      rotation: 0,
     }));
   };
 
   const handleChangeWallColor = (color?: string) => {
-    pushBuildSnapshot();
     soundEngine.playTap();
-    setState((prev) => ({
-      ...prev,
-      house: { ...prev.house, wallColor: color },
+    setSelectedFurnitureId(null);
+    setBuildTool((prev) => ({
+      kind: 'wall_paint',
+      wallStyleId:
+        prev.kind === 'wall_paint' && prev.wallStyleId && prev.wallStyleId !== '__reset__'
+          ? prev.wallStyleId
+          : '__color_only__',
+      wallColor: color,
+      rotation: 0,
     }));
   };
 
@@ -2313,13 +3655,14 @@ export default function App() {
   };
 
   const handleResetWallCoating = () => {
-    pushBuildSnapshot();
     soundEngine.playTap();
-    setState((prev) => ({
-      ...prev,
-      house: { ...prev.house, wallStyleId: 'cream', wallColor: undefined },
-    }));
-    pushToast('Покриття стін знято', 'Повернуто чисту базову штукатурку', 'info');
+    setSelectedFurnitureId(null);
+    setBuildTool({
+      kind: 'wall_paint',
+      wallStyleId: '__reset__',
+      wallColor: undefined,
+      rotation: 0,
+    });
   };
 
   // Community / Events / Packs / Friends handlers
@@ -2512,10 +3855,17 @@ export default function App() {
         onWallStroke={handleWallStroke}
         onFenceStroke={handleFenceStroke}
         onFloorPaintCells={handleFloorPaintCells}
+        onWallPaintFaces={handleWallPaintFaces}
+        onBeginDragMove={handleBeginDragMove}
+        onFinishDragMove={handleFinishDragMove}
+        onDeleteFurnitureAt={handleDeleteFurnitureAt}
+        onDeleteFloorAt={handleDeleteFloorAt}
         onFurnitureClick={handleFurnitureClick}
         onSimClick={handleSimClick}
         onWallEdgeClick={handleWallEdgeClick}
         onPickWallOpening={handlePickWallOpening}
+        onRoofSectionAdd={handleRoofSectionAdd}
+        onRoofSectionEraseAt={handleRoofSectionEraseAt}
       />
 
       {/* Top-Left Compact HUD Strip (Zero viewport occlusion, no backdrop-blur over WebGL) */}
@@ -2665,17 +4015,66 @@ export default function App() {
           const fid = liveFurn.instanceId;
           const skills = activeSim.skills;
 
-          // A served plate goes first: the Sim is probably here to eat
+          if (liveFurn.catalogId === 'memorial_urn' && liveFurn.memorialEpitaph) {
+            info = liveFurn.memorialEpitaph;
+            infoColor = '#cbd5e1';
+          }
+
+          // A served plate or birthday cake goes first
           if (liveFurn.servedMeal && liveFurn.servedMeal.servingsLeft > 0) {
-            nodes.push({
-              id: 'eat_served',
-              label: `Поїсти: ${liveFurn.servedMeal.dishName}`,
-              hint: `${liveFurn.servedMeal.servingsLeft} порц.`,
-              icon: '🍽️',
-              title: `Якість: ${getMealQualityLabel(liveFurn.servedMeal.quality)}`,
-              onSelect: () => handleEatServedMeal(fid),
-            });
-            nodes.push({ id: 'clear_served', label: 'Прибрати посуд', tone: 'danger', onSelect: () => handleClearServedMeal(fid) });
+            if (liveFurn.servedMeal.isBirthdayCake) {
+              const curStage = getSimAgeGroup(activeSim);
+              const nextSt = getNextAgeStage(curStage);
+              info = liveFurn.servedMeal.candlesLit
+                ? `Святковий торт · свічки горять`
+                : `Святковий торт · ${liveFurn.servedMeal.servingsLeft} порц.`;
+              infoColor = '#fcd34d';
+              if (liveFurn.servedMeal.candlesLit) {
+                nodes.push({
+                  id: 'blow_candles',
+                  label: 'Задути свічки',
+                  hint: nextSt ? `→ ${AGE_STAGE_META[nextSt].label}` : 'Ювілей',
+                  icon: '🎂',
+                  tone: 'skill',
+                  title: nextSt
+                    ? `Святкувати день народження та перейти на етап «${AGE_STAGE_META[nextSt].label}»`
+                    : 'Загадати бажання та задути свічки',
+                  onSelect: () => handleBlowCandlesOnTable(fid),
+                });
+              } else {
+                nodes.push({
+                  id: 'relight_candles',
+                  label: 'Запалити свічки знову',
+                  hint: 'День народження',
+                  icon: '🎂',
+                  onSelect: () => handleRelightCandlesOnTable(fid),
+                });
+              }
+              nodes.push({
+                id: 'eat_served',
+                label: 'З’їсти шматочок торта',
+                hint: `${liveFurn.servedMeal.servingsLeft} порц.`,
+                icon: '🍰',
+                title: `Якість: ${getMealQualityLabel(liveFurn.servedMeal.quality)}`,
+                onSelect: () => handleEatServedMeal(fid),
+              });
+              nodes.push({
+                id: 'clear_served',
+                label: 'Прибрати торт',
+                tone: 'danger',
+                onSelect: () => handleClearServedMeal(fid),
+              });
+            } else {
+              nodes.push({
+                id: 'eat_served',
+                label: `Поїсти: ${liveFurn.servedMeal.dishName}`,
+                hint: `${liveFurn.servedMeal.servingsLeft} порц.`,
+                icon: '🍽️',
+                title: `Якість: ${getMealQualityLabel(liveFurn.servedMeal.quality)}`,
+                onSelect: () => handleEatServedMeal(fid),
+              });
+              nodes.push({ id: 'clear_served', label: 'Прибрати посуд', tone: 'danger', onSelect: () => handleClearServedMeal(fid) });
+            }
           }
 
           if (liveItem.isEasel) {
@@ -2770,27 +4169,386 @@ export default function App() {
             nodes.push(...sortedInteractions(liveItem.interactions.filter((ia) => ia.id !== 'work')).map((ia) => furnNode(fid, ia)));
             if (cs && cs.progress < 100) nodes.push({ id: 'code_clear', label: 'Видалити проєкт', tone: 'danger', onSelect: () => handleClearCodingProject(fid) });
           } else if (liveItem.isFridge || liveItem.isStove) {
-            info = `Кулінарія р.${skills.cooking.level}`;
-            nodes.push({
-              id: 'cook',
-              label: 'Приготувати…',
-              icon: '🍳',
-              children: MEAL_RECIPES.map((rec) => ({
-                id: rec.id,
-                label: rec.label,
-                hint: `${MEAL_TOTAL_MINUTES} хв`,
-                title: `Голод +${rec.hungerRestore} · ${rec.servings} порц.`,
-                locked: skills.cooking.level < rec.minSkill ? `Кулінарія ${rec.minSkill}` : undefined,
-                onSelect: () =>
-                  handleCookAndEatRecipe(rec.id, {
-                    preferredFridgeId: liveItem.isFridge ? fid : undefined,
-                    preferredStoveId: liveItem.isStove ? fid : undefined,
-                  }),
-              })),
+            if (getSimAgeGroup(activeSim) === 'toddler') {
+              info = 'Малюк ще не готує сам';
+              nodes.push({
+                id: 'toddler_ask_food',
+                label: 'Попросити поїсти',
+                icon: '🥣',
+                tone: 'skill',
+                title: 'Дорослий підійде й погодує малюка',
+                onSelect: () => handleBabyCare(activeSim.id, 'feed'),
+              });
+            } else {
+              info = `Кулінарія р.${skills.cooking.level}`;
+              nodes.push({
+                id: 'cook',
+                label: 'Приготувати…',
+                icon: '🍳',
+                children: MEAL_RECIPES.map((rec) => ({
+                  id: rec.id,
+                  label: rec.isBirthdayCake ? '🎂 Святковий торт' : rec.label,
+                  hint: rec.isBirthdayCake ? `§${rec.cost}` : `${MEAL_TOTAL_MINUTES} хв`,
+                  title: rec.isBirthdayCake
+                    ? `Спекти в духовці й поставити на стіл · Задути свічки на день народження (${rec.servings} порц.)`
+                    : `Голод +${rec.hungerRestore} · ${rec.servings} порц.`,
+                  locked: skills.cooking.level < rec.minSkill ? `Кулінарія ${rec.minSkill}` : undefined,
+                  onSelect: () =>
+                    handleCookAndEatRecipe(rec.id, {
+                      preferredFridgeId: liveItem.isFridge ? fid : undefined,
+                      preferredStoveId: liveItem.isStove ? fid : undefined,
+                    }),
+                })),
+              });
+              if (liveItem.isFridge) nodes.push(...sortedInteractions(liveItem.interactions).map((ia) => furnNode(fid, ia)));
+            }
+          } else if (liveFurn.catalogId === 'toddler_potty') {
+            const activeSt = getSimAgeGroup(activeSim);
+            const householdToddler =
+              activeSt === 'toddler'
+                ? activeSim
+                : state.sims.find((s) => !s.isVisitor && getSimAgeGroup(s) === 'toddler');
+            if (activeSt === 'toddler') {
+              const pottyLvl = getToddlerSkillLevel(activeSim, 'potty');
+              info = `Навичка «Горщик» р.${pottyLvl}/5`;
+              infoColor = '#fbbf24';
+              nodes.push({
+                id: 'potty_solo',
+                label: 'Сходити на горщик',
+                hint: pottyLvl >= 2 ? `р.${pottyLvl}/5` : 'Потрібен р.2',
+                icon: '🚽',
+                tone: 'skill',
+                locked: pottyLvl < 2 ? 'Горщик р.2' : undefined,
+                onSelect: () => handleToddlerPractice(activeSim.id, 'potty', fid),
+              });
+              nodes.push({
+                id: 'potty_ask_help',
+                label: 'Попросити допомоги батьків',
+                icon: '🙋',
+                tone: 'romantic',
+                title: 'Дорослий допоможе з горщиком (+навичка «Горщик»)',
+                onSelect: () => handleTeachToddler(activeSim.id, 'potty', fid),
+              });
+            } else if (householdToddler) {
+              const tFirst = householdToddler.name.split(' ')[0];
+              const pottyLvl = getToddlerSkillLevel(householdToddler, 'potty');
+              info = `${tFirst}: горщик р.${pottyLvl}/5`;
+              infoColor = '#fbbf24';
+              nodes.push({
+                id: 'potty_teach',
+                label: `Привчити до горщика (${tFirst})`,
+                hint: `р.${pottyLvl}/5`,
+                icon: '🚽',
+                tone: 'skill',
+                onSelect: () => handleTeachToddler(householdToddler.id, 'potty', fid),
+              });
+            } else {
+              info = 'Для малюків (етап «Малюк»)';
+            }
+          } else if (liveFurn.catalogId === 'toddler_blocks') {
+            const activeSt = getSimAgeGroup(activeSim);
+            const householdToddler =
+              activeSt === 'toddler'
+                ? activeSim
+                : state.sims.find((s) => !s.isVisitor && getSimAgeGroup(s) === 'toddler');
+            if (activeSt === 'toddler') {
+              const thinkLvl = getToddlerSkillLevel(activeSim, 'thinking');
+              const imagLvl = getToddlerSkillLevel(activeSim, 'imagination');
+              info = `Мислення р.${thinkLvl} · Уява р.${imagLvl}`;
+              infoColor = '#a78bfa';
+              nodes.push(
+                {
+                  id: 'blocks_think',
+                  label: 'Складати кубики',
+                  hint: `Мислення р.${thinkLvl}/5`,
+                  icon: '🧱',
+                  tone: 'skill',
+                  onSelect: () => handleToddlerPractice(activeSim.id, 'thinking', fid),
+                },
+                {
+                  id: 'blocks_imagine',
+                  label: 'Уявна гра з кубиками',
+                  hint: `Уява р.${imagLvl}/5`,
+                  icon: '✨',
+                  tone: 'romantic',
+                  onSelect: () => handleToddlerPractice(activeSim.id, 'imagination', fid),
+                }
+              );
+            } else if (householdToddler) {
+              const tFirst = householdToddler.name.split(' ')[0];
+              info = `Розвиток малюка: ${tFirst}`;
+              infoColor = '#a78bfa';
+              nodes.push(
+                {
+                  id: 'blocks_teach_think',
+                  label: `Складати кубики з ${tFirst}`,
+                  hint: `р.${getToddlerSkillLevel(householdToddler, 'thinking')}/5`,
+                  icon: '🧱',
+                  tone: 'skill',
+                  onSelect: () => handleTeachToddler(householdToddler.id, 'thinking', fid),
+                },
+                {
+                  id: 'blocks_teach_imag',
+                  label: `Казкова гра з ${tFirst}`,
+                  hint: `р.${getToddlerSkillLevel(householdToddler, 'imagination')}/5`,
+                  icon: '✨',
+                  tone: 'romantic',
+                  onSelect: () => handleTeachToddler(householdToddler.id, 'imagination', fid),
+                }
+              );
+            } else {
+              nodes.push(...sortedInteractions(liveItem.interactions).map((ia) => furnNode(fid, ia)));
+            }
+          } else if (liveFurn.catalogId === 'baby_crib') {
+            const activeSt = getSimAgeGroup(activeSim);
+            const householdYoung = state.sims.find((s) => {
+              if (s.isVisitor) return false;
+              const st = getSimAgeGroup(s);
+              return st === 'toddler' || st === 'infant' || st === 'newborn';
             });
-            if (liveItem.isFridge) nodes.push(...sortedInteractions(liveItem.interactions).map((ia) => furnNode(fid, ia)));
+            if (activeSt === 'toddler') {
+              nodes.push(...sortedInteractions(liveItem.interactions).map((ia) => furnNode(fid, ia)));
+            } else if (householdYoung) {
+              const yStage = getSimAgeGroup(householdYoung);
+              const yFirst = householdYoung.name.split(' ')[0];
+              info = `Ліжечко для ${yFirst}`;
+              infoColor = '#93c5fd';
+              if (yStage === 'toddler') {
+                nodes.push({
+                  id: 'crib_read_story',
+                  label: `Почитати казку на ніч (${yFirst})`,
+                  hint: `Уява р.${getToddlerSkillLevel(householdYoung, 'imagination')}/5`,
+                  icon: '📖',
+                  tone: 'skill',
+                  onSelect: () => handleTeachToddler(householdYoung.id, 'imagination', fid),
+                });
+              } else if (activeSt === 'child') {
+                nodes.push(
+                  {
+                    id: 'crib_child_rock',
+                    label: `Колисати в ліжечку (${yFirst})`,
+                    hint: 'Не беручи на руки',
+                    icon: '🛏️',
+                    onSelect: () => handleBabyCare(householdYoung.id, 'crib_rock'),
+                  },
+                  {
+                    id: 'crib_child_smile',
+                    label: 'Посміхнутися малюку',
+                    icon: '😊',
+                    tone: 'romantic',
+                    onSelect: () => handleBabyCare(householdYoung.id, 'smile'),
+                  },
+                  {
+                    id: 'crib_child_coo',
+                    label: 'Поговорити з малюком',
+                    icon: '💬',
+                    onSelect: () => handleBabyCare(householdYoung.id, 'coo'),
+                  }
+                );
+              } else {
+                nodes.push(
+                  {
+                    id: 'crib_feed_bottle',
+                    label: `Погодувати пляшечкою (${yFirst})`,
+                    hint: 'На руках',
+                    icon: '🍼',
+                    tone: 'skill',
+                    onSelect: () => handleBabyCare(householdYoung.id, 'feed'),
+                  },
+                  {
+                    id: 'crib_rock_arms',
+                    label: 'Поколисати на руках',
+                    hint: 'На руках',
+                    icon: '🤱',
+                    onSelect: () => handleBabyCare(householdYoung.id, 'rock'),
+                  },
+                  {
+                    id: 'crib_diaper',
+                    label: 'Змінити підгузок',
+                    icon: '🧷',
+                    onSelect: () => handleBabyCare(householdYoung.id, 'diaper'),
+                  },
+                  {
+                    id: 'crib_rock_only',
+                    label: 'Поколисати в ліжечку',
+                    icon: '🛏️',
+                    onSelect: () => handleBabyCare(householdYoung.id, 'crib_rock'),
+                  },
+                  {
+                    id: 'crib_smile',
+                    label: 'Посміхнутися й поговорити',
+                    icon: '😊',
+                    tone: 'romantic',
+                    onSelect: () => handleBabyCare(householdYoung.id, 'smile'),
+                  }
+                );
+              }
+            } else {
+              info = 'Для немовлят і малюків';
+            }
           } else {
             nodes.push(...sortedInteractions(liveItem.interactions).map((ia) => furnNode(fid, ia)));
+          }
+
+          // Double bed shortcut: «Зачати дитину» with an eligible household partner
+          if (liveFurn.catalogId === 'bed_double' && !visiting && !activeSim.isVisitor) {
+            const tryBabyDef = SOCIAL_INTERACTIONS.find((ia) => ia.id === 'try_for_baby');
+            const householdCount = state.sims.filter((s) => !s.isVisitor).length;
+            if (tryBabyDef) {
+              const eligiblePartner = state.sims.find((other) => {
+                if (other.id === activeSim.id || other.isVisitor) return false;
+                const pairRel = getRelationship(state.relationships, activeSim.id, other.id);
+                return canTryForBaby(activeSim, other, pairRel, householdCount).allowed;
+              });
+              if (eligiblePartner) {
+                nodes.push({
+                  id: 'bed_try_for_baby',
+                  label: `Зачати дитину (${eligiblePartner.name.split(' ')[0]})`,
+                  hint: 'Сім’я',
+                  icon: '👶',
+                  tone: 'romantic',
+                  title: 'Спробувати завести дитину разом',
+                  onSelect: () => handleRunSocialInteraction(eligiblePartner.id, tryBabyDef),
+                });
+              }
+            }
+          }
+
+          // Baby bassinet shortcut: age-gated care for household newborn/infant
+          if (liveFurn.catalogId === 'baby_bassinet' && !visiting) {
+            const householdBaby = state.sims.find(
+              (s) => !s.isVisitor && (getSimAgeGroup(s) === 'newborn' || getSimAgeGroup(s) === 'infant')
+            );
+            if (householdBaby) {
+              const babyFirst = householdBaby.name.split(' ')[0];
+              const actorSt = getSimAgeGroup(activeSim);
+              info = `Малюк: ${babyFirst}`;
+              infoColor = '#f9a8d4';
+              if (actorSt === 'child') {
+                nodes.unshift(
+                  {
+                    id: 'bassinet_crib_rock',
+                    label: `Колисати в колисці (${babyFirst})`,
+                    hint: 'Без підняття',
+                    icon: '🛏️',
+                    onSelect: () => handleBabyCare(householdBaby.id, 'crib_rock'),
+                  },
+                  {
+                    id: 'bassinet_smile',
+                    label: 'Посміхнутися малюку',
+                    icon: '😊',
+                    tone: 'romantic',
+                    onSelect: () => handleBabyCare(householdBaby.id, 'smile'),
+                  },
+                  {
+                    id: 'bassinet_coo',
+                    label: 'Поговорити з малюком',
+                    icon: '💬',
+                    onSelect: () => handleBabyCare(householdBaby.id, 'coo'),
+                  }
+                );
+              } else {
+                nodes.unshift(
+                  {
+                    id: 'bassinet_feed',
+                    label: `Погодувати пляшечкою (${babyFirst})`,
+                    hint: 'На руках',
+                    icon: '🍼',
+                    tone: 'skill',
+                    onSelect: () => handleBabyCare(householdBaby.id, 'feed'),
+                  },
+                  {
+                    id: 'bassinet_rock',
+                    label: 'Поколисати на руках',
+                    hint: 'На руках',
+                    icon: '🤱',
+                    onSelect: () => handleBabyCare(householdBaby.id, 'rock'),
+                  },
+                  {
+                    id: 'bassinet_diaper',
+                    label: 'Змінити підгузок',
+                    icon: '🧷',
+                    onSelect: () => handleBabyCare(householdBaby.id, 'diaper'),
+                  },
+                  {
+                    id: 'bassinet_crib_rock',
+                    label: 'Поколисати в колисці',
+                    icon: '🛏️',
+                    onSelect: () => handleBabyCare(householdBaby.id, 'crib_rock'),
+                  },
+                  {
+                    id: 'bassinet_coo',
+                    label: 'Посміхнутися й поговорити',
+                    icon: '💛',
+                    tone: 'romantic',
+                    onSelect: () => handleBabyCare(householdBaby.id, 'coo'),
+                  }
+                );
+              }
+            }
+          }
+
+          // School study desk & dining/office tables: Homework & School Projects for Children & Teens!
+          const STUDY_FURN_IDS = [
+            'school_desk',
+            'desk_simple',
+            'desk_computer',
+            'dining_table',
+            'dining_table_long',
+            'cafe_table',
+            'bookshelf_tall',
+          ];
+          if (STUDY_FURN_IDS.includes(liveFurn.catalogId) && !visiting && activeSim) {
+            const activeSt = getSimAgeGroup(activeSim);
+            if (activeSt === 'child' || activeSt === 'teen') {
+              const sc = ensureSchoolProgress(activeSim);
+              const hwDone = sc.homeworkDoneDay === state.day;
+              nodes.unshift(
+                {
+                  id: 'furn_do_homework',
+                  label: hwDone ? 'Повторити домашнє завдання' : 'Виконати домашнє завдання',
+                  hint: hwDone ? 'ДЗ готове ✓' : `Оцінка ${sc.grade}`,
+                  icon: '📘',
+                  tone: 'skill',
+                  onSelect: () => handleDoHomework(activeSim.id, fid),
+                },
+                {
+                  id: 'furn_school_project',
+                  label: 'Шкільний проєкт…',
+                  hint: sc.projectKind ? `${sc.projectProgress}%` : '+Оцінка',
+                  icon: '🧪',
+                  tone: 'skill',
+                  children: SCHOOL_PROJECTS.map((p) => {
+                    const isCur = sc.projectKind === p.id;
+                    return {
+                      id: `proj_${p.id}`,
+                      label: `${p.icon} ${p.label}`,
+                      hint: isCur ? `${sc.projectProgress}%` : '+50%',
+                      tone: 'skill' as PieTone,
+                      onSelect: () => handleWorkSchoolProject(activeSim.id, p.id, fid),
+                    };
+                  }),
+                }
+              );
+            } else if (
+              liveFurn.catalogId === 'school_desk' &&
+              (activeSt === 'young_adult' || activeSt === 'adult' || activeSt === 'elder')
+            ) {
+              const student = state.sims.find(
+                (s) => !s.isVisitor && (getSimAgeGroup(s) === 'child' || getSimAgeGroup(s) === 'teen')
+              );
+              if (student) {
+                const stFirst = student.name.split(' ')[0];
+                nodes.unshift({
+                  id: 'desk_help_hw',
+                  label: `Допомогти з уроками (${stFirst})`,
+                  hint: '+Успішність',
+                  icon: '📚',
+                  tone: 'skill',
+                  onSelect: () => handleHelpWithHomework(student.id),
+                });
+              }
+            }
           }
 
           if (MIRROR_ITEM_IDS.includes(liveFurn.catalogId) && !visiting) {
@@ -2805,23 +4563,116 @@ export default function App() {
         }
 
         if (contextMenu.kind === 'self' && activeSim) {
-          const isNight = state.timeOfDay >= 19 || state.timeOfDay < 6;
-          info = 'Дії для себе';
-          nodes.push(
-            ...SELF_INTERACTIONS.map((def) => ({
-              id: def.id,
-              label: isNight && def.nightLabel ? def.nightLabel : def.label,
-              hint: formatGameMinutes(
-                applyTimeRules(
-                  { id: `${def.id}_0`, label: def.label, targetX: 0, targetZ: 0, durationSec: def.durationSec, elapsedSec: 0, needEffects: def.needEffects, animation: def.animation } as SimAction,
-                  activeHouse
-                ).durationSec
-              ),
-              title: def.hint,
-              tone: (def.skillGain ? 'skill' : 'default') as PieTone,
-              onSelect: () => handleRunSelfInteraction(def),
-            }))
-          );
+          const selfStage = getSimAgeGroup(activeSim);
+          if (selfStage === 'newborn' || selfStage === 'infant') {
+            info =
+              selfStage === 'infant'
+                ? `Етапи розвитку: ${(activeSim.infantMilestones ?? []).length}/4`
+                : 'Малюк потребує турботи дорослих';
+            infoColor = '#f9a8d4';
+          } else if (selfStage === 'toddler') {
+            info = 'Розвиток малюка';
+            infoColor = '#34d399';
+            nodes.push(
+              {
+                id: 'self_toddler_walk',
+                label: 'Тренуватися ходити',
+                hint: `р.${getToddlerSkillLevel(activeSim, 'walking')}/5`,
+                icon: '👣',
+                tone: 'skill',
+                onSelect: () => handleToddlerPractice(activeSim.id, 'walking'),
+              },
+              {
+                id: 'self_toddler_talk',
+                label: 'Белькотіти й вчити слова',
+                hint: `р.${getToddlerSkillLevel(activeSim, 'talking')}/5`,
+                icon: '🗣️',
+                tone: 'skill',
+                onSelect: () => handleToddlerPractice(activeSim.id, 'talking'),
+              },
+              {
+                id: 'self_toddler_imag',
+                label: 'Фантазувати',
+                hint: `р.${getToddlerSkillLevel(activeSim, 'imagination')}/5`,
+                icon: '✨',
+                tone: 'romantic',
+                onSelect: () => handleToddlerPractice(activeSim.id, 'imagination'),
+              }
+            );
+          } else {
+            const isNight = state.timeOfDay >= 19 || state.timeOfDay < 6;
+            info =
+              selfStage === 'child'
+                ? `Молодша школа · Оцінка ${ensureSchoolProgress(activeSim).grade}`
+                : selfStage === 'teen'
+                ? `Старша школа · Оцінка ${ensureSchoolProgress(activeSim).grade}`
+                : 'Дії для себе';
+
+            if ((selfStage === 'child' || selfStage === 'teen') && !activeSim.isVisitor) {
+              const sc = ensureSchoolProgress(activeSim);
+              const sched = selfStage === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
+              const hwDone = sc.homeworkDoneDay === state.day;
+              nodes.push(
+                {
+                  id: 'self_go_school',
+                  label: 'Піти до школи',
+                  hint: sched.scheduleLabel,
+                  icon: '🎒',
+                  tone: 'skill',
+                  onSelect: () => handleGoToSchool(activeSim.id),
+                },
+                {
+                  id: 'self_do_homework',
+                  label: hwDone ? 'Повторити ДЗ' : 'Домашнє завдання',
+                  hint: hwDone ? 'Готово ✓' : `Оцінка ${sc.grade}`,
+                  icon: '📘',
+                  tone: 'skill',
+                  onSelect: () => handleDoHomework(activeSim.id),
+                },
+                {
+                  id: 'self_school_project',
+                  label: 'Шкільний проєкт…',
+                  hint: sc.projectKind ? `${sc.projectProgress}%` : '+50%',
+                  icon: '🧪',
+                  tone: 'skill',
+                  children: SCHOOL_PROJECTS.map((p) => ({
+                    id: `self_proj_${p.id}`,
+                    label: `${p.icon} ${p.label}`,
+                    hint: sc.projectKind === p.id ? `${sc.projectProgress}%` : '+50%',
+                    tone: 'skill' as PieTone,
+                    onSelect: () => handleWorkSchoolProject(activeSim.id, p.id),
+                  })),
+                }
+              );
+              if (selfStage === 'teen') {
+                const ptJob = getPartTimeJobDef(activeSim.partTimeJobId);
+                nodes.push({
+                  id: 'self_part_time',
+                  label: ptJob ? `Підробіток: ${ptJob.name}` : 'Обрати підробіток',
+                  hint: ptJob ? ptJob.shiftLabel : '15:00–19:00',
+                  icon: '💼',
+                  tone: 'money',
+                  onSelect: () => handleGoToPartTimeJob(activeSim.id),
+                });
+              }
+            }
+
+            nodes.push(
+              ...SELF_INTERACTIONS.map((def) => ({
+                id: def.id,
+                label: isNight && def.nightLabel ? def.nightLabel : def.label,
+                hint: formatGameMinutes(
+                  applyTimeRules(
+                    { id: `${def.id}_0`, label: def.label, targetX: 0, targetZ: 0, durationSec: def.durationSec, elapsedSec: 0, needEffects: def.needEffects, animation: def.animation } as SimAction,
+                    activeHouse
+                  ).durationSec
+                ),
+                title: def.hint,
+                tone: (def.skillGain ? 'skill' : 'default') as PieTone,
+                onSelect: () => handleRunSelfInteraction(def),
+              }))
+            );
+          }
           if (!activeSim.isVisitor) {
             nodes.push({
               id: 'cas',
@@ -2837,41 +4688,369 @@ export default function App() {
           }
         }
 
-        if (contextMenu.kind === 'sim' && liveTargetSim && liveRel && liveRelStatus) {
-          const role = getFamilyRoleLabel(liveRel.familyRole);
+        if (contextMenu.kind === 'sim' && liveTargetSim && liveRel && liveRelStatus && activeSim) {
+          const activeStage = getSimAgeGroup(activeSim);
+          const targetStage = getSimAgeGroup(liveTargetSim);
+          const isTargetNewborn = targetStage === 'newborn';
+          const isTargetInfant = targetStage === 'infant';
+          const isTargetToddler = targetStage === 'toddler';
+          const dirRole =
+            getDirectionalFamilyLabel(activeSim, liveTargetSim, liveRel) ??
+            getFamilyRoleLabel(liveRel.familyRole);
+          const canRomancePair = canSimsRomance(activeSim, liveTargetSim, liveRel);
+
           info = [
-            liveRelStatus.label + (role ? ` · ${role}` : ''),
+            liveRelStatus.label + (dirRole ? ` · ${dirRole}` : ''),
             `Дружба ${liveRel.friendship > 0 ? '+' : ''}${liveRel.friendship}`,
-            `♥ ${liveRel.romance}%`,
-          ].join(' · ');
+            canRomancePair ? `♥ ${liveRel.romance}%` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ');
           infoColor = liveRelStatus.color;
-          for (const cat of SOCIAL_CATEGORIES) {
-            nodes.push({
-              id: `tone_${cat.id}`,
-              label: `${cat.label}…`,
-              icon: cat.icon,
-              tone: cat.tone,
-              children: SOCIAL_INTERACTIONS.filter((ia) => ia.tone === cat.id).map((ia) => {
-                const lockedFriend = ia.minFriendship !== undefined && liveRel.friendship < ia.minFriendship;
-                const lockedRomance = ia.minRomance !== undefined && liveRel.romance < ia.minRomance;
-                return {
-                  id: ia.id,
-                  label: ia.label,
-                  tone: cat.tone,
-                  title: [
-                    ia.friendshipDelta ? `${ia.friendshipDelta > 0 ? '+' : ''}${ia.friendshipDelta} дружба` : '',
-                    ia.romanceDelta > 0 ? `+${ia.romanceDelta} ♥` : '',
-                  ].filter(Boolean).join(' · '),
-                  locked: lockedRomance
-                    ? `♥ ${ia.minRomance}%`
-                    : lockedFriend
-                    ? `Дружба ${ia.minFriendship}`
-                    : undefined,
-                  onSelect: () => handleRunSocialInteraction(liveTargetSim.id, ia),
-                };
-              }).sort((a, b) => Number(!!a.locked) - Number(!!b.locked)),
-            });
+
+          if (isTargetNewborn || isTargetInfant) {
+            const actorIsChildOnly = activeStage === 'child';
+            if (actorIsChildOnly) {
+              nodes.push(
+                {
+                  id: 'child_crib_rock',
+                  label: 'Колисати в ліжечку',
+                  hint: 'Не беручи на руки',
+                  icon: '🛏️',
+                  title: 'Школярі можуть ніжно поколисати малюка в ліжечку',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'crib_rock'),
+                },
+                {
+                  id: 'child_smile',
+                  label: 'Посміхнутися малюку',
+                  icon: '😊',
+                  tone: 'romantic',
+                  title: '+Спілкування · +Дозвілля',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'smile'),
+                },
+                {
+                  id: 'child_coo',
+                  label: 'Поговорити з малюком',
+                  icon: '💬',
+                  title: '+Спілкування · +Дружба',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'coo'),
+                }
+              );
+            } else if (isTargetNewborn) {
+              nodes.push(
+                {
+                  id: 'baby_feed',
+                  label: 'Погодувати пляшечкою',
+                  hint: 'На руках',
+                  icon: '🍼',
+                  tone: 'skill',
+                  title: 'Взяти на руки й погодувати пляшечкою',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'feed'),
+                },
+                {
+                  id: 'baby_rock',
+                  label: 'Поколисати на руках',
+                  hint: 'На руках',
+                  icon: '🤱',
+                  title: 'Взяти немовля на руки й поколисати',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'rock'),
+                },
+                {
+                  id: 'baby_diaper',
+                  label: 'Змінити підгузок',
+                  icon: '🧷',
+                  title: '+Гігієна · +Сечовий міхур малюка',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'diaper'),
+                },
+                {
+                  id: 'baby_crib_rock',
+                  label: 'Колисати в колисці',
+                  icon: '🛏️',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'crib_rock'),
+                },
+                {
+                  id: 'baby_coo',
+                  label: 'Посміхнутися й поговорити',
+                  icon: '💛',
+                  tone: 'romantic',
+                  title: '+Спілкування · +Дозвілля · +Дружба',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'coo'),
+                }
+              );
+            } else {
+              const nextMotor = getNextMotorMilestone(liveTargetSim);
+              const hasPuree = (liveTargetSim.infantMilestones ?? []).includes('first_puree');
+              nodes.push(
+                {
+                  id: 'infant_feed_bottle',
+                  label: 'Погодувати пляшечкою',
+                  hint: 'На руках',
+                  icon: '🍼',
+                  tone: 'skill',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'feed'),
+                },
+                {
+                  id: 'infant_puree',
+                  label: hasPuree ? 'Погодувати пюре' : 'Дати перше пюре',
+                  hint: hasPuree ? 'На руках' : '→ Етап',
+                  icon: '🥣',
+                  tone: 'skill',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'first_food'),
+                },
+                {
+                  id: 'infant_rock',
+                  label: 'Поколисати на руках',
+                  hint: 'На руках',
+                  icon: '🤱',
+                  tone: 'romantic',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'rock'),
+                },
+                {
+                  id: 'infant_diaper',
+                  label: 'Змінити підгузок',
+                  icon: '🧷',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'diaper'),
+                },
+                {
+                  id: 'infant_tummy',
+                  label: 'Вправа на животику',
+                  hint: nextMotor ? `→ ${INFANT_MILESTONE_META[nextMotor].label}` : 'Етапи ✓',
+                  icon: '🤸',
+                  tone: 'skill',
+                  title: 'Розвиває тримання голівки, перевертання та повзання',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'tummy_time'),
+                },
+                {
+                  id: 'infant_crib_rock',
+                  label: 'Колисати в ліжечку',
+                  icon: '🛏️',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'crib_rock'),
+                },
+                {
+                  id: 'infant_smile',
+                  label: 'Посміхнутися малюку',
+                  icon: '😊',
+                  onSelect: () => handleBabyCare(liveTargetSim.id, 'smile'),
+                }
+              );
+            }
+          } else if (isTargetToddler) {
+            const walkLvl = getToddlerSkillLevel(liveTargetSim, 'walking');
+            const talkLvl = getToddlerSkillLevel(liveTargetSim, 'talking');
+            const pottyLvl = getToddlerSkillLevel(liveTargetSim, 'potty');
+            const imagLvl = getToddlerSkillLevel(liveTargetSim, 'imagination');
+            nodes.push(
+              {
+                id: 'teach_walk',
+                label: 'Вчити ходити',
+                hint: `р.${walkLvl}/5`,
+                icon: '👣',
+                tone: 'skill',
+                onSelect: () => handleTeachToddler(liveTargetSim.id, 'walking'),
+              },
+              {
+                id: 'teach_talk',
+                label: 'Вчити говорити',
+                hint: `р.${talkLvl}/5`,
+                icon: '🗣️',
+                tone: 'skill',
+                onSelect: () => handleTeachToddler(liveTargetSim.id, 'talking'),
+              },
+              {
+                id: 'teach_potty',
+                label: 'Привчити до горщика',
+                hint: `р.${pottyLvl}/5`,
+                icon: '🚽',
+                tone: 'skill',
+                onSelect: () => handleTeachToddler(liveTargetSim.id, 'potty'),
+              },
+              {
+                id: 'teach_story',
+                label: 'Почитати казку',
+                hint: `р.${imagLvl}/5`,
+                icon: '📖',
+                tone: 'romantic',
+                onSelect: () => handleTeachToddler(liveTargetSim.id, 'imagination'),
+              },
+              {
+                id: 'toddler_feed',
+                label: 'Погодувати малюка',
+                icon: '🥣',
+                onSelect: () => handleBabyCare(liveTargetSim.id, 'feed'),
+              },
+              {
+                id: 'toddler_diaper',
+                label: 'Змінити підгузок',
+                icon: '🧷',
+                onSelect: () => handleBabyCare(liveTargetSim.id, 'diaper'),
+              }
+            );
+          } else if (!AGE_STAGE_META[activeStage].canWalkFreely) {
+            // Active Sim is a newborn or infant tapping an older Sim: invite that Sim to care/comfort them!
+            if (targetStage === 'child') {
+              nodes.push(
+                {
+                  id: 'baby_ask_child_rock',
+                  label: 'Поколисати в ліжечку',
+                  icon: '🛏️',
+                  onSelect: () => handleBabyCare(activeSim.id, 'crib_rock', liveTargetSim.id),
+                },
+                {
+                  id: 'baby_ask_child_smile',
+                  label: 'Посміхнутися мені',
+                  icon: '😊',
+                  tone: 'romantic',
+                  onSelect: () => handleBabyCare(activeSim.id, 'smile', liveTargetSim.id),
+                },
+                {
+                  id: 'baby_ask_child_coo',
+                  label: 'Поговорити зі мною',
+                  icon: '💬',
+                  onSelect: () => handleBabyCare(activeSim.id, 'coo', liveTargetSim.id),
+                }
+              );
+            } else if (canPickUpBaby(liveTargetSim)) {
+              nodes.push(
+                {
+                  id: 'baby_ask_feed',
+                  label: 'Попросити пляшечку',
+                  icon: '🍼',
+                  tone: 'skill',
+                  onSelect: () => handleBabyCare(activeSim.id, 'feed', liveTargetSim.id),
+                },
+                {
+                  id: 'baby_ask_rock',
+                  label: 'На ручки!',
+                  icon: '🤱',
+                  tone: 'romantic',
+                  onSelect: () => handleBabyCare(activeSim.id, 'rock', liveTargetSim.id),
+                },
+                {
+                  id: 'baby_ask_diaper',
+                  label: 'Змінити підгузок',
+                  icon: '🧷',
+                  onSelect: () => handleBabyCare(activeSim.id, 'diaper', liveTargetSim.id),
+                }
+              );
+            } else {
+              info = 'Малюк ще замалий для самостійного спілкування';
+            }
+          } else if (activeStage === 'toddler') {
+            nodes.push(
+              {
+                id: 'toddler_ask_talk',
+                label: 'Попросити навчити говорити',
+                hint: `р.${getToddlerSkillLevel(activeSim, 'talking')}/5`,
+                icon: '🗣️',
+                tone: 'skill',
+                onSelect: () => handleTeachToddler(activeSim.id, 'talking'),
+              },
+              {
+                id: 'toddler_ask_walk',
+                label: 'Попросити навчити ходити',
+                hint: `р.${getToddlerSkillLevel(activeSim, 'walking')}/5`,
+                icon: '👣',
+                tone: 'skill',
+                onSelect: () => handleTeachToddler(activeSim.id, 'walking'),
+              },
+              {
+                id: 'toddler_ask_potty',
+                label: 'Попросити на горщик',
+                hint: `р.${getToddlerSkillLevel(activeSim, 'potty')}/5`,
+                icon: '🚽',
+                onSelect: () => handleTeachToddler(activeSim.id, 'potty'),
+              },
+              {
+                id: 'toddler_ask_feed',
+                label: 'Попросити поїсти',
+                icon: '🥣',
+                onSelect: () => handleBabyCare(activeSim.id, 'feed'),
+              }
+            );
+          } else {
+            const householdCount = state.sims.filter((s) => !s.isVisitor).length;
+            if (
+              (activeStage === 'young_adult' || activeStage === 'adult' || activeStage === 'elder') &&
+              (targetStage === 'child' || targetStage === 'teen') &&
+              !liveTargetSim.isVisitor
+            ) {
+              const tSchool = ensureSchoolProgress(liveTargetSim);
+              const hwDone = tSchool.homeworkDoneDay === state.day;
+              nodes.push({
+                id: 'quick_help_homework',
+                label: hwDone ? 'Перевірити домашнє завдання' : 'Допомогти з уроками',
+                hint: hwDone ? 'ДЗ ✓' : `Оцінка ${tSchool.grade}`,
+                icon: '📚',
+                tone: 'skill',
+                title: 'Допомагає виконати ДЗ швидше й покращити оцінки',
+                onSelect: () => handleHelpWithHomework(liveTargetSim.id),
+              });
+            }
+
+            const feelBellyDef = SOCIAL_INTERACTIONS.find((ia) => ia.id === 'feel_belly');
+            if (liveTargetSim.pregnancy && feelBellyDef) {
+              nodes.push({
+                id: 'quick_feel_belly',
+                label: 'Погладити животик',
+                hint: 'Малюк',
+                icon: '🤰',
+                tone: 'romantic',
+                title: 'Поговорити з малюком у животику · +Дружба',
+                onSelect: () => handleRunSocialInteraction(liveTargetSim.id, feelBellyDef),
+              });
+            }
+
+            for (const cat of SOCIAL_CATEGORIES) {
+              if (cat.id === 'romantic' && !canRomancePair) continue;
+              const catItems = SOCIAL_INTERACTIONS.filter((ia) => {
+                if (ia.tone !== cat.id) return false;
+                if (ia.isBellyTalk && !liveTargetSim.pregnancy) return false;
+                return true;
+              });
+              if (catItems.length === 0) continue;
+
+              nodes.push({
+                id: `tone_${cat.id}`,
+                label: `${cat.label}…`,
+                icon: cat.icon,
+                tone: cat.tone,
+                children: catItems
+                  .map((ia) => {
+                    let locked: string | undefined;
+                    if (ia.triggersPregnancy) {
+                      const check = canTryForBaby(activeSim, liveTargetSim, liveRel, householdCount);
+                      if (!check.allowed) locked = check.reason;
+                    } else if (
+                      ia.setsFamilyRole === 'spouse' &&
+                      (activeStage === 'teen' || targetStage === 'teen')
+                    ) {
+                      locked = 'З дорослого віку';
+                    } else {
+                      const lockedFriend = ia.minFriendship !== undefined && liveRel.friendship < ia.minFriendship;
+                      const lockedRomance = ia.minRomance !== undefined && liveRel.romance < ia.minRomance;
+                      if (lockedRomance) locked = `♥ ${ia.minRomance}%`;
+                      else if (lockedFriend) locked = `Дружба ${ia.minFriendship}`;
+                    }
+                    return {
+                      id: ia.id,
+                      label: ia.label,
+                      icon: ia.triggersPregnancy ? '👶' : ia.isBellyTalk ? '🤰' : undefined,
+                      tone: cat.tone,
+                      title: [
+                        ia.friendshipDelta ? `${ia.friendshipDelta > 0 ? '+' : ''}${ia.friendshipDelta} дружба` : '',
+                        ia.romanceDelta > 0 ? `+${ia.romanceDelta} ♥` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · '),
+                      locked,
+                      onSelect: () => handleRunSocialInteraction(liveTargetSim.id, ia),
+                    };
+                  })
+                  .sort((a, b) => Number(!!a.locked) - Number(!!b.locked)),
+              });
+            }
           }
+
           if (!liveTargetSim.isVisitor) {
             nodes.push({
               id: 'switch_sim',
@@ -2892,7 +5071,11 @@ export default function App() {
             key={`${contextMenu.kind}-${contextMenu.furnitureId ?? contextMenu.targetSimId ?? ''}-${contextMenu.screenX}-${contextMenu.screenY}`}
             x={contextMenu.screenX}
             y={contextMenu.screenY}
-            title={contextMenu.title}
+            title={
+              liveFurn?.catalogId === 'memorial_urn' && liveFurn.memorialSimName
+                ? `Пам’ять: ${liveFurn.memorialSimName}`
+                : contextMenu.title
+            }
             info={info}
             infoColor={infoColor}
             nodes={nodes}
@@ -2919,6 +5102,18 @@ export default function App() {
       <OfflineBanner />
 
       {/* Live mode: Sims-style HUD. Build mode: catalog build panel. */}
+      {mode === 'live' && !activeSim && (
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-4 z-20 flex items-center gap-3 px-4 py-3 rounded-2xl bg-[#101b1a]/95 border border-white/14 shadow-2xl text-slate-100 pointer-events-auto">
+          <span className="text-xs text-slate-200">Оселя чекає на нове покоління</span>
+          <button
+            type="button"
+            onClick={() => handleOpenDrawer('cas')}
+            className="min-h-[36px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+          >
+            Оселити мешканця
+          </button>
+        </div>
+      )}
       {mode === 'live' ? (
         <LiveHud
           state={state}
@@ -2941,6 +5136,11 @@ export default function App() {
           onSelectSim={handleSelectSim}
           onOpenDrawer={handleOpenDrawer}
           onGoToWork={handleGoToWork}
+          onGoToSchool={handleGoToSchool}
+          onDoHomework={(id) => handleDoHomework(id)}
+          onGoToPartTimeJob={handleGoToPartTimeJob}
+          onCelebrateBirthday={handleCelebrateBirthday}
+          onDeliverBaby={handleDeliverBaby}
           onTap={() => soundEngine.playTap()}
         />
       ) : (
@@ -2971,6 +5171,10 @@ export default function App() {
         onChangeWindowColor={handleChangeWindowColor}
         onResetWallCoating={handleResetWallCoating}
         onFillInteriorFloors={handleFillInteriorFloors}
+        onChangeRoofStyle={handleChangeRoofStyle}
+        onChangeRoofColor={handleChangeRoofColor}
+        onAutoFitRoof={handleAutoFitRoof}
+        onShowRoofView={() => setWallMode('roof')}
         canUndo={buildUndoStack.length > 0}
         canRedo={buildRedoStack.length > 0}
         onUndo={handleBuildUndo}
@@ -3031,12 +5235,20 @@ export default function App() {
         />
       )}
 
-      {activeDrawer === 'skills' && activeSim && (
+      {(activeDrawer === 'skills' || activeDrawer === 'family') && activeSim && (
         <ProgressionDrawer
+          initialTab={activeDrawer === 'family' ? 'family' : 'career'}
           state={state}
           activeSim={activeSim}
+          onSelectSim={handleSelectSim}
           onApplyCareer={handleApplyCareer}
           onGoToWork={handleGoToWork}
+          onGoToSchool={handleGoToSchool}
+          onDoHomework={(id) => handleDoHomework(id)}
+          onWorkSchoolProject={(id, kind) => handleWorkSchoolProject(id, kind)}
+          onApplyPartTimeJob={handleApplyPartTimeJob}
+          onGoToPartTimeJob={handleGoToPartTimeJob}
+          onToggleRetire={handleToggleRetire}
           onClose={() => setActiveDrawer(null)}
         />
       )}
@@ -3114,6 +5326,8 @@ export default function App() {
               void syncToCloudNow(stateRef.current, { force: true });
             }
           }}
+          onToggleAging={handleToggleAging}
+          onChangeLifespan={handleChangeLifespan}
           onResetGame={() => {
             const fresh = createInitialGameState();
             storageReadyRef.current = true;
@@ -3154,6 +5368,19 @@ export default function App() {
             }
           }}
           onClose={() => setActiveDrawer(null)}
+        />
+      )}
+
+      {/* Celebratory Birth & Baby Naming Modal */}
+      {activeBirthMother && (
+        <BabyBirthModal
+          mother={activeBirthMother}
+          partner={
+            activeBirthMother.pregnancy?.partnerId
+              ? state.sims.find((s) => s.id === activeBirthMother.pregnancy?.partnerId)
+              : undefined
+          }
+          onConfirmBirth={handleConfirmBirth}
         />
       )}
     </div>

@@ -553,3 +553,66 @@ export function getRoomCells(
   }
   return zone;
 }
+
+/**
+ * Returns all lot cells reachable from (startX, startZ) without crossing any wall, door, or window.
+ * Enclosed rooms return strictly their interior cells; exterior cells return the outdoor perimeter
+ * (never entering enclosed rooms).
+ */
+export function getWallZoneCells(
+  house: HouseLayout,
+  startX: number,
+  startZ: number
+): { cells: Set<string>; isExterior: boolean } {
+  const inLot = (x: number, z: number) =>
+    x >= LOT.minX && z >= LOT.minZ && x < LOT.maxX && z < LOT.maxZ;
+  const visited = new Set<string>();
+  if (!inLot(startX, startZ)) {
+    return { cells: visited, isExterior: true };
+  }
+
+  const hBounds = new Set<string>();
+  const vBounds = new Set<string>();
+  for (const w of house.walls) {
+    if (w.orientation === 'h') hBounds.add(`${w.x},${w.z}`);
+    else vBounds.add(`${w.x},${w.z}`);
+  }
+
+  const canCross = (x1: number, z1: number, x2: number, z2: number): boolean => {
+    if (x2 === x1 && z2 === z1 + 1) return !hBounds.has(`${x1},${z2}`);
+    if (x2 === x1 && z2 === z1 - 1) return !hBounds.has(`${x1},${z1}`);
+    if (x2 === x1 + 1 && z2 === z1) return !vBounds.has(`${x2},${z1}`);
+    if (x2 === x1 - 1 && z2 === z1) return !vBounds.has(`${x1},${z1}`);
+    return false;
+  };
+
+  const queue: Array<[number, number]> = [[startX, startZ]];
+  visited.add(`${startX},${startZ}`);
+  let touchesOuterBorder = false;
+
+  while (queue.length > 0) {
+    const [cx, cz] = queue.shift()!;
+    if (cx === LOT.minX || cz === LOT.minZ || cx === LOT.maxX - 1 || cz === LOT.maxZ - 1) {
+      touchesOuterBorder = true;
+    }
+    const dirs: Array<[number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    for (const [dx, dz] of dirs) {
+      const nx = cx + dx;
+      const nz = cz + dz;
+      if (!inLot(nx, nz)) continue;
+      const nKey = `${nx},${nz}`;
+      if (visited.has(nKey)) continue;
+      if (!canCross(cx, cz, nx, nz)) continue;
+      visited.add(nKey);
+      queue.push([nx, nz]);
+    }
+  }
+
+  return { cells: visited, isExterior: touchesOuterBorder };
+}
+

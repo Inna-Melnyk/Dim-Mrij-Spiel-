@@ -244,10 +244,14 @@ export const GENDER_OPTIONS: { id: GenderId; label: string }[] = [
 ];
 
 export const AGE_GROUP_OPTIONS: { id: AgeGroupId; label: string }[] = [
+  { id: 'newborn', label: 'Новонароджений' },
+  { id: 'infant', label: 'Немовля' },
+  { id: 'toddler', label: 'Малюк' },
   { id: 'child', label: 'Дитина' },
   { id: 'teen', label: 'Підліток' },
+  { id: 'young_adult', label: 'Молодий' },
   { id: 'adult', label: 'Дорослий' },
-  { id: 'elder', label: 'Сеньйор' },
+  { id: 'elder', label: 'Літній' },
 ];
 
 export const BODY_BUILD_OPTIONS: { id: BodyBuildId; label: string }[] = [
@@ -617,6 +621,7 @@ export interface MealRecipeDef {
   needsStove: boolean;
   dishColor: string;
   servings: number;
+  isBirthdayCake?: boolean;
 }
 
 export const MEAL_RECIPES: MealRecipeDef[] = [
@@ -682,7 +687,7 @@ export const MEAL_RECIPES: MealRecipeDef[] = [
   },
   {
     id: 'berry_cake',
-    label: 'Святковий ягідний торт',
+    label: 'Ягідний торт',
     minSkill: 6,
     cost: 35,
     hungerRestore: 88,
@@ -691,6 +696,19 @@ export const MEAL_RECIPES: MealRecipeDef[] = [
     needsStove: true,
     dishColor: '#f472b6',
     servings: 4,
+  },
+  {
+    id: 'birthday_cake',
+    label: 'Святковий торт (День народження)',
+    minSkill: 1,
+    cost: 25,
+    hungerRestore: 44,
+    funBonus: 28,
+    xpReward: 42,
+    needsStove: true,
+    dishColor: '#fda4af',
+    servings: 6,
+    isBirthdayCake: true,
   },
 ];
 
@@ -851,6 +869,35 @@ const BASE_SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
     minRomance: 70,
     setsFamilyRole: 'spouse',
     triggersEmotion: 'excited',
+  },
+  {
+    id: 'try_for_baby',
+    label: 'Зачати дитину',
+    tone: 'romantic',
+    durationSec: 5.5,
+    friendshipDelta: 16,
+    romanceDelta: 24,
+    trustDelta: 18,
+    needEffects: { social: 42, fun: 34, comfort: 26 },
+    charismaXp: 30,
+    animation: 'hug',
+    minRomance: 60,
+    triggersEmotion: 'romantic',
+    triggersPregnancy: true,
+  },
+  {
+    id: 'feel_belly',
+    label: 'Погладити животик і поговорити з малюком',
+    tone: 'romantic',
+    durationSec: 4.5,
+    friendshipDelta: 14,
+    romanceDelta: 12,
+    trustDelta: 14,
+    needEffects: { social: 32, comfort: 22, fun: 16 },
+    charismaXp: 20,
+    animation: 'hug',
+    triggersEmotion: 'happy',
+    isBellyTalk: true,
   },
   // Conflict & Make up
   {

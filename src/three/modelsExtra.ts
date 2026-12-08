@@ -48,7 +48,11 @@ export function buildExtraFurniture(g: THREE.Group, id: string, color: string, m
       addContactShadow(g, 0.4, 0.4);
       addPart(g, cyl(0.09, 0.11, 0.06, 18), brass, 0, 0.03, 0);
       addPart(g, cyl(0.015, 0.015, 0.36, 8), brass, 0, 0.24, 0);
-      addPart(g, cyl(0.11, 0.17, 0.2, 20), glow(color), 0, 0.48, 0);
+      const shadeGlow = glow(color);
+      shadeGlow.emissiveIntensity = 0.12;
+      addPart(g, cyl(0.11, 0.17, 0.2, 20), shadeGlow, 0, 0.48, 0);
+      g.userData.lampGlowMat = shadeGlow;
+      g.userData.lampGlowNight = 1.5;
       return [0.36, 0.6, 0.36];
     }
     case 'vase_flowers': {
@@ -440,6 +444,315 @@ export function buildExtraFurniture(g: THREE.Group, id: string, color: string, m
         addPart(g, rb(0.05, 0.05, 1.0, 0.01), wood, x, 0.4, 0);
       });
       return [1.8, 0.8, 0.94];
+    }
+    case 'birthday_cake': {
+      addContactShadow(g, 0.58, 0.58);
+      // Ceramic pedestal stand
+      addPart(g, cyl(0.14, 0.17, 0.03, 22), white, 0, 0.015, 0);
+      addPart(g, cyl(0.045, 0.06, 0.1, 16), white, 0, 0.08, 0);
+      addPart(g, cyl(0.24, 0.22, 0.03, 24), white, 0, 0.145, 0);
+      // Two festive frosting tiers
+      const frosting = makeStandard(color, 0.55, 0.02);
+      const cream = makeStandard('#fffbeb', 0.5, 0.02);
+      addPart(g, cyl(0.2, 0.2, 0.15, 24), frosting, 0, 0.235, 0);
+      addPart(g, new THREE.TorusGeometry(0.195, 0.018, 8, 24), cream, 0, 0.31, 0).rotation.x = Math.PI / 2;
+      addPart(g, cyl(0.135, 0.135, 0.11, 22), cream, 0, 0.365, 0);
+      addPart(g, new THREE.TorusGeometry(0.13, 0.014, 8, 20), frosting, 0, 0.42, 0).rotation.x = Math.PI / 2;
+      // 5 candles with glowing warm flames
+      const candleCols = ['#f472b6', '#38bdf8', '#fbbf24', '#34d399', '#a78bfa'];
+      const flameMat = glow('#fbbf24');
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const r = i === 0 ? 0 : 0.072;
+        const cx = Math.cos(a) * r;
+        const cz = Math.sin(a) * r;
+        addPart(g, cyl(0.008, 0.008, 0.095, 8), makeStandard(candleCols[i], 0.45), cx, 0.47, cz);
+        addPart(g, new THREE.ConeGeometry(0.012, 0.032, 8), flameMat, cx, 0.535, cz);
+      }
+      return [0.52, 0.58, 0.52];
+    }
+    case 'baby_bassinet': {
+      addContactShadow(g, 0.96, 0.68);
+      const oak = makeWoodMat('#d8b48a', maxAniso);
+      const linen = makeFabricMat(color, maxAniso);
+      const blanket = makeFabricMat('#fffbeb', maxAniso);
+      const gold = makeStandard('#fbbf24', 0.35, 0.4);
+
+      // Curved rocking runners & 4 tapered legs
+      [-0.36, 0.36].forEach((x) => {
+        const rocker = addPart(g, rb(0.045, 0.035, 0.64, 0.014), oak, x, 0.025, 0);
+        rocker.castShadow = true;
+        [-0.2, 0.2].forEach((z) => {
+          addPart(g, cyl(0.02, 0.024, 0.38, 10), oak, x, 0.22, z);
+        });
+      });
+
+      // Wooden bassinet basket base & slatted rails
+      addPart(g, rb(0.84, 0.05, 0.54, 0.015), oak, 0, 0.41, 0);
+      // End headboards (higher curved sides)
+      [-0.4, 0.4].forEach((x) => {
+        addPart(g, rb(0.04, 0.32, 0.54, 0.015), oak, x, 0.57, 0);
+      });
+      // Front and back top rails + vertical wooden spindles
+      [-0.25, 0.25].forEach((z) => {
+        addPart(g, rb(0.82, 0.035, 0.035, 0.01), oak, 0, 0.72, z);
+        for (let i = -3; i <= 3; i++) {
+          addPart(g, cyl(0.01, 0.01, 0.28, 8), oak, i * 0.105, 0.565, z);
+        }
+      });
+
+      // Soft quilted mattress, pillow & folded pastel blanket
+      addPart(g, rb(0.75, 0.09, 0.46, 0.035), blanket, 0, 0.475, 0);
+      addPart(g, rb(0.2, 0.055, 0.32, 0.025), white, -0.24, 0.535, 0);
+      addPart(g, rb(0.46, 0.05, 0.44, 0.024), linen, 0.11, 0.535, 0);
+
+      // Cozy canopy arch + hanging star mobile at head end
+      const hood = addPart(g, new THREE.CylinderGeometry(0.26, 0.26, 0.34, 16, 1, true, 0, Math.PI), linen, -0.24, 0.72, 0);
+      hood.rotation.z = Math.PI / 2;
+      addPart(g, cyl(0.008, 0.008, 0.32, 8), oak, 0.32, 0.87, -0.22);
+      addPart(g, rb(0.24, 0.016, 0.016, 0.005), oak, 0.2, 1.02, -0.1);
+      // Hanging mobile stars
+      [
+        [0.14, 0.91, -0.06],
+        [0.24, 0.88, -0.14],
+        [0.19, 0.86, 0.01],
+      ].forEach(([sx, sy, sz]) => {
+        addPart(g, cyl(0.002, 0.002, 0.12, 6), white, sx, sy + 0.06, sz, false);
+        addPart(g, new THREE.OctahedronGeometry(0.028, 0), gold, sx, sy, sz, false);
+      });
+      return [0.92, 1.06, 0.64];
+    }
+    case 'baby_crib': {
+      addContactShadow(g, 0.96, 0.72);
+      const wood = makeWoodMat(color === '#f8fafc' ? '#f1f5f9' : '#d8b48a', maxAniso);
+      const quilt = makeFabricMat(color, maxAniso);
+      const sheet = makeFabricMat('#fffdf8', maxAniso);
+      const bearMat = makeFabricMat('#b47b4e', maxAniso);
+      const bearSnout = makeFabricMat('#e9c9a8', maxAniso);
+
+      // 4 sturdy corner posts with rounded finial tops
+      [-0.43, 0.43].forEach((x) => {
+        [-0.29, 0.29].forEach((z) => {
+          addPart(g, rb(0.048, 0.88, 0.048, 0.012), wood, x, 0.44, z);
+          addPart(g, new THREE.SphereGeometry(0.032, 12, 10), wood, x, 0.895, z);
+        });
+      });
+
+      // Lower mattress frame deck
+      addPart(g, rb(0.86, 0.055, 0.58, 0.014), wood, 0, 0.28, 0);
+      // Solid end panels + horizontal rails
+      [-0.43, 0.43].forEach((x) => {
+        addPart(g, rb(0.036, 0.46, 0.56, 0.012), wood, x, 0.54, 0);
+        addPart(g, rb(0.05, 0.04, 0.58, 0.012), wood, x, 0.78, 0);
+      });
+      // Front & back horizontal top/bottom rails + safety spindles
+      [-0.29, 0.29].forEach((z) => {
+        addPart(g, rb(0.86, 0.038, 0.038, 0.01), wood, 0, 0.78, z);
+        addPart(g, rb(0.86, 0.032, 0.032, 0.008), wood, 0, 0.34, z);
+        for (let i = -3; i <= 3; i++) {
+          addPart(g, cyl(0.011, 0.011, 0.42, 8), wood, i * 0.11, 0.56, z);
+        }
+      });
+
+      // Quilted mattress, soft pillow & folded cozy blanket
+      addPart(g, rb(0.8, 0.1, 0.52, 0.035), sheet, 0, 0.36, 0);
+      addPart(g, rb(0.22, 0.06, 0.36, 0.025), white, -0.26, 0.43, 0);
+      addPart(g, rb(0.46, 0.045, 0.5, 0.02), quilt, 0.14, 0.425, 0);
+
+      // Cute plush teddy bear nestled at the head corner
+      addPart(g, new THREE.SphereGeometry(0.065, 12, 10), bearMat, -0.28, 0.49, -0.13);
+      addPart(g, new THREE.SphereGeometry(0.052, 12, 10), bearMat, -0.28, 0.585, -0.13);
+      addPart(g, new THREE.SphereGeometry(0.022, 10, 8), bearSnout, -0.24, 0.575, -0.11);
+      [-0.034, 0.034].forEach((ez) => {
+        addPart(g, new THREE.SphereGeometry(0.02, 8, 8), bearMat, -0.28, 0.632, -0.13 + ez);
+      });
+      return [0.94, 0.94, 0.66];
+    }
+    case 'toddler_potty': {
+      addContactShadow(g, 0.48, 0.5);
+      const shell = makeStandard(color, 0.48, 0.02);
+      const trim = makeCeramicMat('#f8fafc');
+      const grip = makeStandard('#475569', 0.82, 0.05);
+
+      // Non-slip base ring
+      addPart(g, cyl(0.18, 0.2, 0.035, 22), grip, 0, 0.018, 0.01);
+      // Contoured pastel potty body via LatheGeometry
+      const bodyPts = [
+        new THREE.Vector2(0.0, 0.03),
+        new THREE.Vector2(0.19, 0.03),
+        new THREE.Vector2(0.175, 0.12),
+        new THREE.Vector2(0.16, 0.2),
+        new THREE.Vector2(0.17, 0.22),
+        new THREE.Vector2(0.0, 0.22),
+      ];
+      addPart(g, new THREE.LatheGeometry(bodyPts, 24), shell, 0, 0, 0.01);
+      // Glossy inner removable bowl + ergonomic seat ring
+      addPart(g, cyl(0.115, 0.095, 0.08, 20), trim, 0, 0.19, 0.015);
+      addPart(g, new THREE.TorusGeometry(0.135, 0.032, 12, 24), trim, 0, 0.225, 0.015).rotation.x = Math.PI / 2;
+      // Gentle front splash guard
+      addPart(g, new THREE.SphereGeometry(0.038, 12, 10), shell, 0, 0.255, 0.135);
+      // Rounded toddler backrest
+      addPart(g, rb(0.24, 0.16, 0.042, 0.02), shell, 0, 0.305, -0.135);
+      // Left & right side safety grab handles
+      [-0.175, 0.175].forEach((hx) => {
+        const handle = addPart(g, new THREE.TorusGeometry(0.038, 0.012, 8, 14, Math.PI), trim, hx, 0.23, -0.01);
+        handle.rotation.y = Math.PI / 2;
+      });
+      return [0.44, 0.39, 0.44];
+    }
+    case 'toddler_blocks': {
+      addContactShadow(g, 0.86, 0.82);
+      const matFabric = makeFabricMat('#f5f0e6', maxAniso);
+      const matTrim = makeFabricMat(color, maxAniso);
+      const oak = makeWoodMat('#d8b48a', maxAniso);
+
+      // Soft circular quilted playmat resting flush on floor
+      addPart(g, cyl(0.41, 0.42, 0.022, 28), matTrim, 0, 0.011, 0);
+      addPart(g, cyl(0.36, 0.365, 0.026, 28), matFabric, 0, 0.014, 0);
+
+      // Wooden low toy tray on back-left
+      addPart(g, rb(0.32, 0.025, 0.22, 0.008), oak, -0.14, 0.038, -0.12);
+      [-0.105, 0.105].forEach((rz) => addPart(g, rb(0.32, 0.06, 0.02, 0.006), oak, -0.14, 0.065, -0.12 + rz));
+      [-0.155, 0.155].forEach((rx) => addPart(g, rb(0.02, 0.06, 0.22, 0.006), oak, -0.14 + rx, 0.065, -0.12));
+
+      // Colorful beveled wooden blocks (tower + scattered cubes)
+      const blockDefs: Array<[number, number, number, string, number]> = [
+        [-0.08, 0.072, 0.08, '#f472b6', 0.18],
+        [0.02, 0.072, 0.11, '#60a5fa', -0.25],
+        [-0.03, 0.156, 0.095, '#fbbf24', 0.42],
+        [-0.18, 0.072, -0.11, '#34d399', 0.1],
+        [-0.09, 0.072, -0.12, '#a78bfa', -0.12],
+        [-0.14, 0.154, -0.115, '#fb923c', 0.3],
+      ];
+      blockDefs.forEach(([bx, by, bz, bc, rot]) => {
+        const b = addPart(g, rb(0.084, 0.084, 0.084, 0.014), makeStandard(bc, 0.42, 0.02), bx, by, bz);
+        b.rotation.y = rot;
+      });
+
+      // Classic wooden stacking-ring pyramid on right side
+      const px = 0.19;
+      const pz = -0.02;
+      addPart(g, cyl(0.085, 0.092, 0.024, 18), oak, px, 0.038, pz);
+      addPart(g, cyl(0.016, 0.018, 0.22, 12), oak, px, 0.15, pz);
+      const ringCols = ['#f87171', '#fbbf24', '#34d399', '#60a5fa'];
+      ringCols.forEach((rc, i) => {
+        const r = 0.072 - i * 0.012;
+        const ring = addPart(
+          g,
+          new THREE.TorusGeometry(r, 0.018, 10, 20),
+          makeStandard(rc, 0.36, 0.04),
+          px,
+          0.068 + i * 0.038,
+          pz
+        );
+        ring.rotation.x = Math.PI / 2;
+      });
+      addPart(g, new THREE.SphereGeometry(0.028, 12, 10), makeStandard('#a78bfa', 0.35, 0.05), px, 0.245, pz);
+      return [0.84, 0.32, 0.84];
+    }
+    case 'school_desk': {
+      addContactShadow(g, 0.94, 0.72);
+      const frame = makeMetalMat('#475569', 0.34);
+      const oak = makeWoodMat(color, maxAniso, 0.32);
+      const trim = makeStandard('#f8fafc', 0.45, 0.04);
+
+      // Sturdy side steel frames & cross-brace
+      legs(g, frame, 0.4, 0.26, 0.72, 0.022);
+      addPart(g, rb(0.82, 0.028, 0.028, 0.008), frame, 0, 0.2, -0.26);
+      [-0.4, 0.4].forEach((lx) => {
+        addPart(g, rb(0.026, 0.026, 0.52, 0.006), frame, lx, 0.2, 0);
+      });
+
+      // Left under-desk drawer pedestal
+      addPart(g, rb(0.26, 0.34, 0.46, 0.015), oak, -0.26, 0.53, -0.02);
+      addPart(g, rb(0.22, 0.13, 0.018, 0.006), trim, -0.26, 0.61, 0.215);
+      addPart(g, rb(0.22, 0.13, 0.018, 0.006), trim, -0.26, 0.45, 0.215);
+      addPart(g, rb(0.06, 0.014, 0.02, 0.004), brass, -0.26, 0.61, 0.228);
+      addPart(g, rb(0.06, 0.014, 0.02, 0.004), brass, -0.26, 0.45, 0.228);
+
+      // Wide rounded desktop
+      addPart(g, rb(0.92, 0.045, 0.6, 0.016), oak, 0, 0.74, 0);
+
+      // Back organizer hutch shelf with books
+      addPart(g, rb(0.88, 0.24, 0.026, 0.008), oak, 0, 0.88, -0.27);
+      addPart(g, rb(0.54, 0.028, 0.16, 0.008), oak, -0.16, 0.99, -0.2);
+      [-0.42, 0.1].forEach((sx) => {
+        addPart(g, rb(0.026, 0.24, 0.16, 0.008), oak, sx, 0.88, -0.2);
+      });
+      const bookCols = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6'];
+      bookCols.forEach((bc, idx) => {
+        const bh = 0.14 + (idx % 2) * 0.03;
+        addPart(g, rb(0.034, bh, 0.12, 0.005), makeStandard(bc, 0.52), -0.36 + idx * 0.042, 1.005 + bh / 2, -0.2);
+      });
+
+      // Articulated study lamp on left-back corner
+      addPart(g, cyl(0.052, 0.058, 0.02, 14), frame, -0.35, 0.77, -0.1);
+      const arm1 = addPart(g, cyl(0.01, 0.01, 0.24, 8), chrome, -0.35, 0.88, -0.13);
+      arm1.rotation.x = -0.22;
+      const shade = addPart(g, cyl(0.03, 0.065, 0.075, 14), makeStandard('#38bdf8', 0.35, 0.1), -0.32, 0.98, -0.07);
+      shade.rotation.z = -0.38;
+      shade.rotation.x = 0.25;
+      addPart(g, new THREE.SphereGeometry(0.028, 10, 8), glow('#fde68a'), -0.31, 0.955, -0.06);
+
+      // Open school notebook + pen cup in center-left workspace
+      addPart(g, rb(0.24, 0.012, 0.17, 0.003), trim, -0.08, 0.768, 0.09);
+      addPart(g, rb(0.11, 0.014, 0.16, 0.002), makeStandard('#e0f2fe', 0.6), -0.14, 0.77, 0.09);
+      addPart(g, cyl(0.028, 0.024, 0.075, 12), makeStandard('#fb923c', 0.45), -0.24, 0.8, 0.02);
+      addPart(g, cyl(0.005, 0.005, 0.11, 6), makeStandard('#facc15', 0.4), -0.235, 0.835, 0.025).rotation.z = 0.18;
+      addPart(g, cyl(0.005, 0.005, 0.11, 6), makeStandard('#3b82f6', 0.4), -0.248, 0.832, 0.012).rotation.z = -0.15;
+
+      // Miniature Solar-System Science Project Diorama on right side of desk
+      const dx = 0.26;
+      const dz = -0.02;
+      addPart(g, rb(0.26, 0.024, 0.24, 0.008), makeStandard('#1e293b', 0.55, 0.08), dx, 0.774, dz);
+      addPart(g, cyl(0.008, 0.01, 0.13, 8), brass, dx, 0.845, dz);
+      // Glowing miniature Sun
+      addPart(g, new THREE.SphereGeometry(0.036, 14, 12), glow('#fbbf24'), dx, 0.92, dz);
+      // Brass orbit rings + Earth + Saturn
+      const orbit1 = addPart(g, new THREE.TorusGeometry(0.075, 0.004, 8, 22), brass, dx, 0.91, dz);
+      orbit1.rotation.x = Math.PI / 2 - 0.18;
+      const orbit2 = addPart(g, new THREE.TorusGeometry(0.11, 0.004, 8, 24), brass, dx, 0.9, dz);
+      orbit2.rotation.x = Math.PI / 2 + 0.14;
+      addPart(g, new THREE.SphereGeometry(0.018, 10, 8), makeStandard('#38bdf8', 0.35), dx + 0.072, 0.92, dz + 0.015);
+      addPart(g, new THREE.SphereGeometry(0.02, 10, 8), makeStandard('#f59e0b', 0.42), dx - 0.095, 0.89, dz + 0.045);
+      const satRing = addPart(g, new THREE.TorusGeometry(0.032, 0.004, 6, 16), makeStandard('#fde68a', 0.4), dx - 0.095, 0.89, dz + 0.045);
+      satRing.rotation.x = Math.PI / 2 - 0.35;
+
+      return [0.94, 1.15, 0.66];
+    }
+    case 'memorial_urn': {
+      addContactShadow(g, 0.68, 0.68);
+      const stone = makeStandard(color, 0.78, 0.04);
+      const stoneDark = makeStandard('#64748b', 0.82, 0.05);
+      // Stepped memorial plinth
+      addPart(g, rb(0.56, 0.08, 0.56, 0.02), stoneDark, 0, 0.04, 0);
+      addPart(g, rb(0.42, 0.44, 0.42, 0.025), stone, 0, 0.3, 0);
+      addPart(g, rb(0.46, 0.05, 0.46, 0.015), stoneDark, 0, 0.545, 0);
+      // Engraved brass nameplate on front (+Z)
+      addPart(g, rb(0.24, 0.12, 0.018, 0.006), brass, 0, 0.34, 0.21);
+      // Sculpted Lathe urn resting on pedestal
+      const urnPts = [
+        new THREE.Vector2(0.0, 0.0),
+        new THREE.Vector2(0.095, 0.0),
+        new THREE.Vector2(0.065, 0.05),
+        new THREE.Vector2(0.135, 0.16),
+        new THREE.Vector2(0.14, 0.24),
+        new THREE.Vector2(0.085, 0.31),
+        new THREE.Vector2(0.105, 0.34),
+        new THREE.Vector2(0.045, 0.37),
+        new THREE.Vector2(0.0, 0.39),
+      ];
+      addPart(g, new THREE.LatheGeometry(urnPts, 24), makeCeramicMat('#e2e8f0'), 0, 0.57, 0);
+      addPart(g, new THREE.TorusGeometry(0.138, 0.01, 8, 24), brass, 0, 0.78, 0).rotation.x = Math.PI / 2;
+      addPart(g, new THREE.SphereGeometry(0.026, 12, 10), brass, 0, 0.98, 0);
+      // Gentle floral tribute at the foot of the pedestal
+      const flowerCols = ['#f8fafc', '#c4b5fd', '#fda4af'];
+      flowerCols.forEach((fc, idx) => {
+        const fx = -0.14 + idx * 0.14;
+        addPart(g, new THREE.SphereGeometry(0.036, 10, 8), leaf, fx, 0.1, 0.22);
+        addPart(g, new THREE.SphereGeometry(0.026, 10, 8), makeStandard(fc, 0.55), fx, 0.13, 0.23);
+      });
+      return [0.6, 1.04, 0.6];
     }
     default:
       return null;

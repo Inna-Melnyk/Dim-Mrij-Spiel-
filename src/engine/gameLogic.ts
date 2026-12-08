@@ -4,6 +4,7 @@ import {
   decayNeeds,
   fitMealChain,
   gameMinutesFor,
+  MINUTES_PER_DAY,
   needsRestoredBy,
   AT_WORK_DECAY,
   CROP_PROGRESS_PER_MINUTE,
@@ -13,6 +14,35 @@ import {
   practicedSkill,
   xpPerPracticeMinute,
 } from './gameTime';
+import {
+  addToddlerSkillXp,
+  advanceSchoolGrade,
+  AGE_STAGE_META,
+  buildDeceasedRecord,
+  buildFamilyTreeData,
+  calculateDailyPension,
+  calculateElderInheritance,
+  canTryForBaby,
+  createPregnancyState,
+  DEFAULT_AGING_ENABLED,
+  DEFAULT_LIFESPAN,
+  ensureSchoolProgress,
+  getNextAgeStage,
+  getNextMotorMilestone,
+  getPartTimeJobDef,
+  getPregnancyProgress,
+  getSchoolGradeLabel,
+  getSimAgeGroup,
+  getStageDurationDays,
+  getToddlerSkillLevel,
+  INFANT_MILESTONE_META,
+  pickCarrierForBaby,
+  SCHOOL_PROJECTS,
+  SCHOOL_SCHEDULES,
+  TODDLER_SKILL_META,
+  transitionSimToNextStage,
+  unlockInfantMilestone,
+} from './lifecycle';
 import {
   CAREERS,
   CATALOG_MAP,
@@ -46,19 +76,24 @@ import {
   GameState,
   GardenPlantState,
   HouseLayout,
+  InfantMilestoneId,
   MaterialFinishId,
   MealRecipeId,
   PaintingStyleId,
   PlacedFurniture,
+  PregnancyState,
   ProgrammingProjectTypeId,
+  RoofSection,
   ScenarioGoal,
   SimAction,
   SimCharacter,
   SimEmotionId,
   SimMemory,
   SimMoodlet,
+  SimNeeds,
   SimRelationship,
   SkillKey,
+  ToddlerSkillKey,
   WeatherType,
 } from '../types/game';
 import {
@@ -378,9 +413,12 @@ function hydrateSim(sim: SimCharacter, fallback: SimCharacter): SimCharacter {
     careerPerformance: sim.careerPerformance ?? 25,
     moodlets: Array.isArray(sim.moodlets) ? sim.moodlets : [],
     memories: Array.isArray(sim.memories) ? sim.memories : fallback.memories ?? [],
+    ageDays: typeof sim.ageDays === 'number' && Number.isFinite(sim.ageDays) ? Math.max(0, sim.ageDays) : 0,
+    bornOnDay: typeof sim.bornOnDay === 'number' ? sim.bornOnDay : 1,
+    isRetired: Boolean(sim.isRetired),
     appearance: {
       gender: 'female',
-      ageGroup: 'adult',
+      ageGroup: 'young_adult',
       bodyBuild: 'average',
       faceShape: 'oval',
       eyeColor: '#3b82f6',
@@ -509,6 +547,9 @@ export function hydrateGameState(parsed: GameState): GameState {
       ...fresh.stats,
       ...(parsed.stats ?? {}),
     },
+    agingEnabled: parsed.agingEnabled ?? DEFAULT_AGING_ENABLED,
+    lifespan: parsed.lifespan ?? DEFAULT_LIFESPAN,
+    deceasedSims: Array.isArray(parsed.deceasedSims) ? parsed.deceasedSims : [],
   };
 }
 
@@ -696,6 +737,222 @@ export function canPlaceFurniture(
     if (occupied.has(`${c.x},${c.z}`)) return false;
   }
   return true;
+}
+
+/**
+ * Checks whether a window can be placed on the given wall edge:
+ * windows may only be installed on an already-existing wall segment.
+ */
+export function canPlaceWindowOnWall(
+  house: HouseLayout,
+  edge: { x: number; z: number; orientation: 'h' | 'v' }
+): { ok: boolean; reason?: 'no_wall' } {
+  const id = `${edge.orientation}_${edge.x}_${edge.z}`;
+  const exists = house.walls.some((w) => w.id === id);
+  if (!exists) return { ok: false, reason: 'no_wall' };
+  return { ok: true };
+}
+
+/**
+ * Checks whether a door can be placed on the given wall edge:
+ * 1) The wall segment must already exist.
+ * 2) Neither of the two adjacent cells on either side of the wall may be occupied by
+ *    a solid blocking furniture piece (flat walkable rugs/mats do not block doors).
+ */
+export function canPlaceDoorOnWall(
+  house: HouseLayout,
+  edge: { x: number; z: number; orientation: 'h' | 'v' }
+): { ok: boolean; reason?: 'no_wall' | 'blocked'; blockerName?: string } {
+  const id = `${edge.orientation}_${edge.x}_${edge.z}`;
+  const exists = house.walls.some((w) => w.id === id);
+  if (!exists) return { ok: false, reason: 'no_wall' };
+
+  const cellA =
+    edge.orientation === 'h' ? { x: edge.x, z: edge.z - 1 } : { x: edge.x - 1, z: edge.z };
+  const cellB = { x: edge.x, z: edge.z };
+
+  for (const placed of house.furniture) {
+    const item = CATALOG_MAP[placed.catalogId];
+    if (
+      item?.isWalkable ||
+      placed.catalogId === 'rug_woven' ||
+      placed.catalogId === 'yoga_mat'
+    ) {
+      continue;
+    }
+    const fp = getFurnitureFootprint(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation);
+    for (const c of fp.cells) {
+      if ((c.x === cellA.x && c.z === cellA.z) || (c.x === cellB.x && c.z === cellB.z)) {
+        return { ok: false, reason: 'blocked', blockerName: item?.name ?? 'Меблі' };
+      }
+    }
+  }
+  return { ok: true };
+}
+
+/**
+ * Returns the set of all lot cells ("x,z") that are fully enclosed by wall segments
+ * (unreachable from outside the lot boundary without crossing a wall, door, or window).
+ */
+export function getEnclosedIndoorCells(house: HouseLayout): Set<string> {
+  const minX = LOT.minX - 1;
+  const maxX = LOT.maxX; // inclusive virtual ring around lot
+  const minZ = LOT.minZ - 1;
+  const maxZ = LOT.maxZ;
+
+  const hWalls = new Set<string>();
+  const vWalls = new Set<string>();
+  for (const w of house.walls) {
+    if (w.orientation === 'h') hWalls.add(`${w.x},${w.z}`);
+    else vWalls.add(`${w.x},${w.z}`);
+  }
+
+  const canCross = (x1: number, z1: number, x2: number, z2: number): boolean => {
+    if (x2 === x1 && z2 === z1 + 1) return !hWalls.has(`${x1},${z2}`);
+    if (x2 === x1 && z2 === z1 - 1) return !hWalls.has(`${x1},${z1}`);
+    if (x2 === x1 + 1 && z2 === z1) return !vWalls.has(`${x2},${z1}`);
+    if (x2 === x1 - 1 && z2 === z1) return !vWalls.has(`${x1},${z1}`);
+    return false;
+  };
+
+  const wSpan = maxX - minX + 1;
+  const dSpan = maxZ - minZ + 1;
+  const outdoor = new Uint8Array(wSpan * dSpan);
+  const idx = (x: number, z: number) => (z - minZ) * wSpan + (x - minX);
+
+  const queueX: number[] = [];
+  const queueZ: number[] = [];
+  const push = (x: number, z: number) => {
+    const i = idx(x, z);
+    if (outdoor[i]) return;
+    outdoor[i] = 1;
+    queueX.push(x);
+    queueZ.push(z);
+  };
+
+  for (let x = minX; x <= maxX; x++) {
+    push(x, minZ);
+    push(x, maxZ);
+  }
+  for (let z = minZ; z <= maxZ; z++) {
+    push(minX, z);
+    push(maxX, z);
+  }
+
+  let head = 0;
+  const dirs: Array<[number, number]> = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  while (head < queueX.length) {
+    const cx = queueX[head];
+    const cz = queueZ[head];
+    head++;
+    for (const [dx, dz] of dirs) {
+      const nx = cx + dx;
+      const nz = cz + dz;
+      if (nx < minX || nx > maxX || nz < minZ || nz > maxZ) continue;
+      if (outdoor[idx(nx, nz)]) continue;
+      if (!canCross(cx, cz, nx, nz)) continue;
+      outdoor[idx(nx, nz)] = 1;
+      queueX.push(nx);
+      queueZ.push(nz);
+    }
+  }
+
+  const indoor = new Set<string>();
+  for (let x = LOT.minX; x < LOT.maxX; x++) {
+    for (let z = LOT.minZ; z < LOT.maxZ; z++) {
+      if (!outdoor[idx(x, z)]) {
+        indoor.add(`${x},${z}`);
+      }
+    }
+  }
+  return indoor;
+}
+
+/**
+ * Decomposes all enclosed indoor cells into clean maximal non-overlapping rectangles so
+ * L-shaped rooms, extensions, and separate wings each get a crisp architectural roof automatically.
+ */
+export function computeAutoRoofRects(house: HouseLayout): RoofSection[] {
+  const indoor = getEnclosedIndoorCells(house);
+  if (indoor.size === 0) return [];
+
+  const cols = LOT.maxX - LOT.minX;
+  const rows = LOT.maxZ - LOT.minZ;
+  const grid = new Uint8Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (indoor.has(`${LOT.minX + c},${LOT.minZ + r}`)) {
+        grid[r * cols + c] = 1;
+      }
+    }
+  }
+
+  const sections: RoofSection[] = [];
+  const heights = new Int32Array(cols);
+
+  for (let guard = 0; guard < 24; guard++) {
+    heights.fill(0);
+    let bestArea = 0;
+    let bestMinC = 0;
+    let bestMaxC = 0;
+    let bestMinR = 0;
+    let bestMaxR = 0;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        heights[c] = grid[r * cols + c] ? heights[c] + 1 : 0;
+      }
+      // Largest rectangle in histogram for row r
+      for (let c = 0; c < cols; c++) {
+        let minH = heights[c];
+        if (minH === 0) continue;
+        for (let c2 = c; c2 < cols; c2++) {
+          if (heights[c2] === 0) break;
+          if (heights[c2] < minH) minH = heights[c2];
+          const w = c2 - c + 1;
+          const area = w * minH;
+          if (area > bestArea) {
+            bestArea = area;
+            bestMinC = c;
+            bestMaxC = c2 + 1;
+            bestMinR = r - minH + 1;
+            bestMaxR = r + 1;
+          }
+        }
+      }
+    }
+
+    if (bestArea === 0) break;
+
+    for (let r = bestMinR; r < bestMaxR; r++) {
+      for (let c = bestMinC; c < bestMaxC; c++) {
+        grid[r * cols + c] = 0;
+      }
+    }
+
+    const minX = LOT.minX + bestMinC;
+    const maxX = LOT.minX + bestMaxC;
+    const minZ = LOT.minZ + bestMinR;
+    const maxZ = LOT.minZ + bestMaxR;
+    const w = maxX - minX;
+    const d = maxZ - minZ;
+
+    sections.push({
+      id: `auto_${minX}_${minZ}_${maxX}_${maxZ}`,
+      minX,
+      minZ,
+      maxX,
+      maxZ,
+      orientation: w >= d ? 'x' : 'z',
+    });
+  }
+
+  return sections;
 }
 
 /**
@@ -976,7 +1233,7 @@ export function buildCookAndEatActions(
     actions.push({
       id: `${chainId}_2_prep`,
       chainId,
-      label: `Підготувати продукти: ${recipe.label}`,
+      label: recipe.isBirthdayCake ? `Замісити тісто: ${recipe.label}` : `Підготувати продукти: ${recipe.label}`,
       furnitureId: counter.instanceId,
       targetX: spot.x,
       targetZ: spot.z,
@@ -996,7 +1253,7 @@ export function buildCookAndEatActions(
     actions.push({
       id: `${chainId}_3_stove`,
       chainId,
-      label: `Готувати на плиті: ${recipe.label}`,
+      label: recipe.isBirthdayCake ? `Випекти в духовці: ${recipe.label}` : `Готувати на плиті: ${recipe.label}`,
       furnitureId: stove.instanceId,
       targetX: spot.x,
       targetZ: spot.z,
@@ -1019,7 +1276,7 @@ export function buildCookAndEatActions(
     actions.push({
       id: `${chainId}_4_serve`,
       chainId,
-      label: `Поставити на стіл: ${recipe.label}`,
+      label: recipe.isBirthdayCake ? `Поставити торт зі свічками на стіл` : `Поставити на стіл: ${recipe.label}`,
       furnitureId: serveTarget.instanceId,
       targetX: spot.x,
       targetZ: spot.z,
@@ -1034,29 +1291,32 @@ export function buildCookAndEatActions(
     });
   }
 
-  const eatTarget = dining ?? fallbackSeat ?? fridge;
-  if (eatTarget) {
-    const spot = findWalkableInteractionSpot(house, eatTarget);
-    actions.push({
-      id: `${chainId}_5_eat`,
-      chainId,
-      label: `Їсти страву: ${recipe.label}`,
-      furnitureId: eatTarget.instanceId,
-      targetX: spot.x,
-      targetZ: spot.z,
-      durationSec: 5.0,
-      elapsedSec: 0,
-      needEffects: {
-        hunger: recipe.hungerRestore,
-        fun: recipe.funBonus,
-        comfort: 18,
-      },
-      animation: 'eat',
-      hobbyKind: 'eat_meal',
-      recipeId: recipe.id,
-      carryProp: 'plate',
-      carryColor: recipe.dishColor,
-    });
+  // Birthday cake stays intact on the table with lit candles until a Sim blows them out!
+  if (!recipe.isBirthdayCake) {
+    const eatTarget = dining ?? fallbackSeat ?? fridge;
+    if (eatTarget) {
+      const spot = findWalkableInteractionSpot(house, eatTarget);
+      actions.push({
+        id: `${chainId}_5_eat`,
+        chainId,
+        label: `Їсти страву: ${recipe.label}`,
+        furnitureId: eatTarget.instanceId,
+        targetX: spot.x,
+        targetZ: spot.z,
+        durationSec: 5.0,
+        elapsedSec: 0,
+        needEffects: {
+          hunger: recipe.hungerRestore,
+          fun: recipe.funBonus,
+          comfort: 18,
+        },
+        animation: 'eat',
+        hobbyKind: 'eat_meal',
+        recipeId: recipe.id,
+        carryProp: 'plate',
+        carryColor: recipe.dishColor,
+      });
+    }
   }
 
   // Cooking + eating always takes MEAL_TOTAL_MINUTES game minutes and gives +60 hunger
@@ -1143,6 +1403,14 @@ export function getAchievementMetricValue(state: GameState, metric: AchievementD
       return state.stats.visitsMade;
     case 'daysPlayed':
       return state.day;
+    case 'maxGeneration':
+      return buildFamilyTreeData(state.sims, state.deceasedSims ?? [], state.relationships).maxGeneration;
+    case 'schoolProjectsCompleted':
+      return household.reduce((acc, s) => acc + (s.school?.projectCompletedCount ?? 0), 0);
+    case 'honorStudents':
+      return household.filter((s) => s.school?.grade === 'A' || s.school?.honorRollEarned).length;
+    case 'eldersHonored':
+      return (state.deceasedSims ?? []).length;
     default:
       return 0;
   }
@@ -1230,7 +1498,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
   // Clone active furniture array so progressive paintings, coding projects, cooking states & growing garden plants update cleanly
   const isVisiting = Boolean(prev.visitingFriendId);
   const activeHouse = getActiveHouse(prev);
-  let houseFurniture = prev.house.furniture.map((f) => ({
+  let houseFurniture: PlacedFurniture[] = prev.house.furniture.map((f) => ({
     ...f,
     isOpen: false,
     activeCookingColor: undefined as string | undefined,
@@ -1271,6 +1539,16 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
 
   // Track Sims currently being targeted by another Sim's social action so they turn to face each other
   const socialPartnerAngles = new Map<string, number>();
+  // Track new pregnancies triggered during this tick (carrierId -> pregnancy)
+  const newlyPregnant = new Map<string, { pregnancy: PregnancyState; partnerName: string }>();
+  // Track newborn/infant/toddler care need restorations applied to target baby Sims
+  const babyCareDeltas = new Map<string, Partial<SimNeeds>>();
+  // Track toddler skill XP gains (solo practice or parent teaching)
+  const toddlerSkillXpDeltas = new Map<string, Array<{ skill: ToddlerSkillKey; xp: number }>>();
+  // Track infant development milestones unlocked during this tick
+  const infantMilestoneUnlocks = new Map<string, InfantMilestoneId[]>();
+  // Track students whose daily homework was helped by an adult/elder
+  const homeworkHelped = new Map<string, { helperName: string }>();
 
   const sims = prev.sims.map((sim) => {
     let {
@@ -1283,6 +1561,10 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
       careerLevel,
       careerTitle,
       lastWorkedDay,
+      school,
+      partTimeJobId,
+      partTimeLevel,
+      lastPartTimeDay,
     } = sim;
     let path = Array.isArray(sim.path) ? [...sim.path] : [];
     let actionQueue = Array.isArray(sim.actionQueue) ? [...sim.actionQueue] : [];
@@ -1313,18 +1595,27 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
 
     const hasNeat = sim.traits.includes('neat');
     const hasActive = sim.traits.includes('active');
+    const simStage = getSimAgeGroup(sim);
+    const isElder = simStage === 'elder';
+    const isPregnant = Boolean(sim.pregnancy);
+    const canWalkFreely = AGE_STAGE_META[simStage].canWalkFreely;
 
     // Passive need decay: per whole game minute, rates per game hour live in engine/gameTime.ts.
     // A need that the running action is refilling (sleep -> energy, meal -> hunger) does not drop meanwhile.
     const running = isActionRunning(currentAction) ? currentAction : null;
-    const atWork = running?.hobbyKind === 'work_shift';
+    const atWork =
+      running?.hobbyKind === 'work_shift' ||
+      running?.hobbyKind === 'school_day' ||
+      running?.hobbyKind === 'part_time_shift';
     const asleep = running?.animation === 'sleep';
     Object.assign(
       needs,
       decayNeeds(needs, minutesTicked, {
         global: decayMult,
         perNeed: {
-          energy: hasActive ? 0.75 : 1,
+          hunger: isPregnant ? 1.35 : 1,
+          bladder: isPregnant ? 1.45 : 1,
+          energy: (hasActive ? 0.75 : 1) * (isElder ? 1.22 : 1) * (isPregnant ? 1.22 : 1),
           hygiene: hasNeat ? 0.65 : 1,
           ...(asleep ? SLEEP_DECAY : {}),
           ...(atWork ? AT_WORK_DECAY : {}),
@@ -1398,9 +1689,17 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     }
 
     // Follow collision-free A* waypoints smoothly!
+    // Toddlers walk at a cute wobbly pace that speeds up as their Walking skill improves (1..5)
     let isWalkingNow = false;
     if (path.length > 0) {
-      let remainingStep = 2.75 * dt;
+      const simWalkStage = getSimAgeGroup(sim);
+      const walkSpeed =
+        simWalkStage === 'toddler'
+          ? 1.55 + (getToddlerSkillLevel(sim, 'walking') - 1) * 0.22
+          : simWalkStage === 'elder'
+          ? 2.25
+          : 2.75;
+      let remainingStep = walkSpeed * dt;
       while (path.length > 0 && remainingStep > 0.0001) {
         const wp = path[0];
         const wdx = wp.x - x;
@@ -1484,9 +1783,18 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
       // and each level needs longer practice (see practiceHoursForLevel in engine/gameTime.ts)
       if (minutesTicked > 0 && !sim.isVisitor) {
         const working = currentAction.hobbyKind === 'work_shift';
-        const practiced = working ? getCareerDef(sim.careerId).primarySkill : practicedSkill(currentAction);
+        const schooling = currentAction.hobbyKind === 'school_day';
+        const partTiming = currentAction.hobbyKind === 'part_time_shift';
+        const partTimeDef = partTiming ? getPartTimeJobDef(partTimeJobId) : undefined;
+        const practiced = working
+          ? getCareerDef(sim.careerId).primarySkill
+          : schooling
+          ? 'logic'
+          : partTimeDef
+          ? partTimeDef.skill
+          : practicedSkill(currentAction);
         if (practiced) {
-          const efficiency = working ? WORK_PRACTICE_EFFICIENCY : 1;
+          const efficiency = working || schooling || partTiming ? WORK_PRACTICE_EFFICIENCY : 1;
           for (let m = 0; m < minutesTicked; m++) {
             const gain = xpPerPracticeMinute(skills[practiced].level) * efficiency;
             if (awardSkillXp(sim, skills, practiced, gain, xpMult * emotionXpMult, stats, events, feedbacks)) celebrated = true;
@@ -1631,6 +1939,217 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 });
               }
             }
+          }
+
+          // 1B. Elementary & High School Day Completion (Grades F..A, Homework & Project Turn-in)
+          else if (currentAction.hobbyKind === 'school_day') {
+            const curSchool = ensureSchoolProgress({ ...sim, school });
+            const schedule = simStage === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
+            const hwBonus = curSchool.homeworkDoneDay === day ? 18 : 0;
+            const moodBonus =
+              currentEmotion.id === 'happy' ||
+              currentEmotion.id === 'confident' ||
+              currentEmotion.id === 'excited'
+                ? 10
+                : 0;
+            let projBonus = 0;
+            let workingSchool = { ...curSchool };
+            let turnedInProjectLabel: string | null = null;
+            if (workingSchool.projectProgress >= 100 && workingSchool.projectKind) {
+              const pDef = SCHOOL_PROJECTS.find((p) => p.id === workingSchool.projectKind);
+              turnedInProjectLabel = pDef?.label ?? 'Шкільний проєкт';
+              projBonus = 30;
+              workingSchool = {
+                ...workingSchool,
+                projectKind: undefined,
+                projectProgress: 0,
+                projectCompletedCount: workingSchool.projectCompletedCount + 1,
+              };
+            }
+            const totalGain = 28 + hwBonus + moodBonus + projBonus;
+            const res = advanceSchoolGrade(workingSchool, totalGain);
+            school = { ...res.school, attendedDay: day };
+
+            const firstName = sim.name.split(' ')[0];
+            if (turnedInProjectLabel) {
+              celebrated = true;
+              moodlets = appendMoodlet(moodlets, 'confident', `Захист проєкту «${turnedInProjectLabel}»`, currentDayTime, 6);
+              events.push({
+                title: `${firstName} захистив(ла) проєкт «${turnedInProjectLabel}»!`,
+                subtitle: `Успішність значно зросла · Оцінка: ${school.grade}`,
+                kind: 'reward',
+              });
+            }
+
+            if (res.gradeImproved) {
+              celebrated = true;
+              moodlets = appendMoodlet(moodlets, 'excited', `Нова оцінка: ${school.grade}!`, currentDayTime, 6);
+              if (school.grade === 'A') {
+                const scholarship = Math.round(120 * incomeMult);
+                money += scholarship;
+                stats.moneyEarned += scholarship;
+                memories = appendMemory(memories, day, `Став(ла) відмінником(цею) у ${schedule.title.toLowerCase()}`, 'excited');
+                events.push({
+                  title: `${firstName} — відмінник(ця) (A)!`,
+                  subtitle: `Шкільна стипендія +§${scholarship} · ${simStage === 'teen' ? 'Кар’єра дорослого стартує з 2-го рівня!' : 'Чудова підготовка до старшої школи!'}`,
+                  kind: 'reward',
+                });
+              } else {
+                events.push({
+                  title: `${firstName} підвищив(ла) оцінку до ${school.grade}!`,
+                  subtitle: `${schedule.title} · ${getSchoolGradeLabel(school.grade)}`,
+                  kind: 'reward',
+                });
+              }
+            } else {
+              events.push({
+                title: `${firstName} повернувся(лась) зі школи`,
+                subtitle: `${schedule.title} · Оцінка ${school.grade} (${Math.round(school.performance)}%)${hwBonus > 0 ? ' · ДЗ зараховано' : ''}`,
+                kind: 'success',
+              });
+            }
+            feedbacks.push({
+              id: `fb_school_${Date.now()}_${sim.id}`,
+              worldX: x,
+              worldY: 2.15,
+              worldZ: z,
+              text: res.gradeImproved ? `★ Оцінка ${school.grade}!` : `🎓 Школа: ${school.grade}`,
+              color: res.gradeImproved ? '#fbbf24' : '#38bdf8',
+              createdAt: performance.now(),
+            });
+          }
+
+          // 1C. Teen Part-Time Job Shift Completion (15:00–19:00)
+          else if (currentAction.hobbyKind === 'part_time_shift') {
+            const job = getPartTimeJobDef(partTimeJobId);
+            if (job) {
+              const curLvl = Math.min(3, Math.max(1, partTimeLevel ?? 1));
+              const pay = Math.round(job.salaries[curLvl - 1] * incomeMult);
+              money += pay;
+              stats.moneyEarned += pay;
+              lastPartTimeDay = day;
+
+              const title = job.titles[curLvl - 1];
+              const firstName = sim.name.split(' ')[0];
+              events.push({
+                title: `${firstName} завершив(ла) підробіток: +§${pay}`,
+                subtitle: `${job.name} · ${title}`,
+                kind: 'success',
+              });
+              feedbacks.push({
+                id: `fb_pt_${Date.now()}_${sim.id}`,
+                worldX: x,
+                worldY: 2.15,
+                worldZ: z,
+                text: `+§${pay} (${title})`,
+                color: '#34d399',
+                createdAt: performance.now(),
+              });
+              moodlets = appendMoodlet(moodlets, 'confident', `Власний заробіток: §${pay}`, currentDayTime, 5);
+
+              // Auto-promotion across teen part-time levels (1 -> 2 -> 3) based on skill level
+              const reqSkillForNext = curLvl === 1 ? 2 : 4;
+              if (curLvl < 3 && skills[job.skill].level >= reqSkillForNext) {
+                partTimeLevel = curLvl + 1;
+                const nextTitle = job.titles[partTimeLevel - 1];
+                const bonus = Math.round(60 * partTimeLevel * incomeMult);
+                money += bonus;
+                stats.moneyEarned += bonus;
+                celebrated = true;
+                events.push({
+                  title: `Підвищення на підробітку: ${nextTitle}!`,
+                  subtitle: `Премія +§${bonus} · Нова оплата §${job.salaries[partTimeLevel - 1]}/зміна`,
+                  kind: 'reward',
+                });
+              }
+            }
+          }
+
+          // 1D. Daily Homework Completion
+          else if (currentAction.hobbyKind === 'do_homework') {
+            const curSchool = ensureSchoolProgress({ ...sim, school });
+            const res = advanceSchoolGrade({ ...curSchool, homeworkDoneDay: day }, 20);
+            school = res.school;
+            awardSkillXp(sim, skills, 'logic', 22, xpMult * emotionXpMult, stats, events, feedbacks);
+            moodlets = appendMoodlet(moodlets, 'confident', 'Домашнє завдання виконано', currentDayTime, 5);
+            feedbacks.push({
+              id: `fb_hw_${Date.now()}_${sim.id}`,
+              worldX: x,
+              worldY: 2.05,
+              worldZ: z,
+              text: res.gradeImproved ? `★ Оцінка ${school.grade}!` : '📘 ДЗ виконано!',
+              color: '#38bdf8',
+              createdAt: performance.now(),
+            });
+            events.push({
+              title: `${sim.name.split(' ')[0]} виконав(ла) домашнє завдання`,
+              subtitle: `Шкільна успішність зросла · Оцінка ${school.grade} (${Math.round(school.performance)}%)`,
+              kind: 'success',
+            });
+          }
+
+          // 1E. School Project Work Completion (+50% per session; 100% ready for turn-in!)
+          else if (currentAction.hobbyKind === 'school_project') {
+            const curSchool = ensureSchoolProgress({ ...sim, school });
+            const kind = currentAction.schoolProjectKind ?? curSchool.projectKind ?? 'solar_system';
+            const projDef = SCHOOL_PROJECTS.find((p) => p.id === kind) ?? SCHOOL_PROJECTS[0];
+            const prevProg = curSchool.projectKind === kind ? curSchool.projectProgress : 0;
+            const nextProg = Math.min(100, prevProg + 50);
+            const res = advanceSchoolGrade(
+              { ...curSchool, projectKind: kind, projectProgress: nextProg },
+              nextProg >= 100 ? 24 : 10
+            );
+            school = res.school;
+            awardSkillXp(sim, skills, projDef.skill, 28, xpMult * emotionXpMult, stats, events, feedbacks);
+
+            if (nextProg >= 100) {
+              celebrated = true;
+              moodlets = appendMoodlet(moodlets, 'excited', `Проєкт «${projDef.label}» готовий!`, currentDayTime, 6);
+              events.push({
+                title: `Шкільний проєкт «${projDef.label}» готовий!`,
+                subtitle: 'Віднесіть його на наступний урок у школі для великого бонусу до оцінки',
+                kind: 'reward',
+              });
+              feedbacks.push({
+                id: `fb_proj_${Date.now()}_${sim.id}`,
+                worldX: x,
+                worldY: 2.15,
+                worldZ: z,
+                text: `🧪 Проєкт 100%!`,
+                color: '#a78bfa',
+                createdAt: performance.now(),
+              });
+            } else {
+              feedbacks.push({
+                id: `fb_proj_${Date.now()}_${sim.id}`,
+                worldX: x,
+                worldY: 2.05,
+                worldZ: z,
+                text: `🧪 ${projDef.label}: ${nextProg}%`,
+                color: '#a78bfa',
+                createdAt: performance.now(),
+              });
+            }
+          }
+
+          // 1F. Parent / Elder Helping Student with Homework
+          else if (currentAction.hobbyKind === 'help_homework' && currentAction.targetSimId) {
+            const student = prev.sims.find((s) => s.id === currentAction!.targetSimId);
+            homeworkHelped.set(currentAction.targetSimId, { helperName: sim.name.split(' ')[0] });
+            if (student) {
+              const existingRel = getRelationship(relationships, sim.id, student.id);
+              const updatedRel: SimRelationship = {
+                ...existingRel,
+                friendship: Math.min(100, existingRel.friendship + 10),
+                trust: Math.min(100, (existingRel.trust ?? 70) + 6),
+                lastInteractionLabel: 'Допомога з уроками',
+                updatedAt: Date.now(),
+              };
+              const rIdx = relationships.findIndex((r) => r.pairKey === existingRel.pairKey);
+              if (rIdx >= 0) relationships[rIdx] = updatedRel;
+              else relationships.push(updatedRel);
+            }
+            moodlets = appendMoodlet(moodlets, 'happy', 'Допомога з домашнім завданням', currentDayTime, 4);
           }
 
           // 1. Progressive Easel Painting completion
@@ -1845,14 +2364,23 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                     : mealQuality === 'tasty'
                     ? Math.min(100, recipe.hungerRestore + 10)
                     : recipe.hungerRestore,
+                isBirthdayCake: recipe.isBirthdayCake ? true : undefined,
+                candlesLit: recipe.isBirthdayCake ? true : undefined,
               };
               const fc = getFurnitureCenterWorld(table);
+              if (recipe.isBirthdayCake) {
+                events.push({
+                  title: 'Святковий торт готовий!',
+                  subtitle: 'Натисніть на торт на столі, щоб задути свічки на день народження',
+                  kind: 'reward',
+                });
+              }
               feedbacks.push({
                 id: `fb_srv_${Date.now()}`,
                 worldX: fc.x,
                 worldY: 1.5,
                 worldZ: fc.z,
-                text: `Подано на стіл (${recipe.servings} порц.)`,
+                text: recipe.isBirthdayCake ? '🎂 Торт зі свічками готовий!' : `Подано на стіл (${recipe.servings} порц.)`,
                 color: '#fbbf24',
                 createdAt: performance.now(),
               });
@@ -1978,6 +2506,54 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                   title: `${sim.name.split(' ')[0]} і ${partnerFirst} розсталися`,
                   subtitle: 'Романтичні стосунки завершено',
                   kind: 'warning',
+                });
+              }
+
+              // Romantic "Try for Baby" conception
+              if (currentAction.socialPayload.triggersPregnancy) {
+                const householdCount = prev.sims.filter((s) => !s.isVisitor).length;
+                const check = canTryForBaby(sim, partner, updatedRel, householdCount);
+                if (check.allowed) {
+                  const carrier = pickCarrierForBaby(sim, partner);
+                  const otherParent = carrier.id === sim.id ? partner : sim;
+                  const curLifespan = prev.lifespan ?? DEFAULT_LIFESPAN;
+                  const preg = createPregnancyState(otherParent, currentDayTime, curLifespan);
+                  newlyPregnant.set(carrier.id, { pregnancy: preg, partnerName: otherParent.name });
+                  celebrated = true;
+                  moodlets = appendMoodlet(moodlets, 'excited', 'Очікування малюка!', currentDayTime, 12);
+                  memories = appendMemory(
+                    memories,
+                    day,
+                    `Чудова новина: чекаємо на дитину (${partner.name})`,
+                    'excited'
+                  );
+                  events.push({
+                    title: `Чудова новина: ${carrier.name.split(' ')[0]} вагітна!`,
+                    subtitle: `Малюк з’явиться приблизно через ${String(preg.durationDays).replace('.', ',')} дн.`,
+                    kind: 'reward',
+                  });
+                  feedbacks.push({
+                    id: `fb_preg_${Date.now()}`,
+                    worldX: carrier.x,
+                    worldY: 2.35,
+                    worldZ: carrier.z,
+                    text: '👶 Чекаємо малюка!',
+                    color: '#f9a8d4',
+                    createdAt: performance.now(),
+                  });
+                }
+              }
+
+              if (currentAction.socialPayload.isBellyTalk) {
+                moodlets = appendMoodlet(moodlets, 'happy', 'Теплі миті з малюком', currentDayTime, 5);
+                feedbacks.push({
+                  id: `fb_belly_${Date.now()}`,
+                  worldX: partner.x,
+                  worldY: 2.2,
+                  worldZ: partner.z,
+                  text: '💛 Малюк штовхається!',
+                  color: '#fbcfe8',
+                  createdAt: performance.now(),
                 });
               }
 
@@ -2125,6 +2701,248 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 }
               }
             }
+
+            // Elder overexertion check on intense workouts
+            if (isElder && currentAction.animation === 'workout' && needs.energy < 28) {
+              moodlets = appendMoodlet(moodlets, 'stressed', 'Перевтома — потрібен відпочинок', currentDayTime, 4);
+              events.push({
+                title: `${sim.name.split(' ')[0]} перевтомився(лась)`,
+                subtitle: 'У літньому віці краще берегти сили та відпочивати',
+                kind: 'warning',
+              });
+            }
+
+            // Memorial urn reflection
+            if (
+              (currentAction.id.startsWith('mourn_memorial_') ||
+                currentAction.id.startsWith('recall_memories_')) &&
+              currentAction.furnitureId
+            ) {
+              const urn = currentFurnList.find((f) => f.instanceId === currentAction!.furnitureId);
+              const who = urn?.memorialSimName ? ` ${urn.memorialSimName}` : '';
+              const isWarm = currentAction.id.startsWith('recall_memories_');
+              moodlets = appendMoodlet(
+                moodlets,
+                isWarm ? 'happy' : 'sad',
+                isWarm ? `Теплі спогади${who ? `: ${who.trim()}` : ''}` : `Пам’ять про близьких`,
+                currentDayTime,
+                4
+              );
+              if (urn?.memorialEpitaph) {
+                events.push({
+                  title: urn.memorialSimName ?? 'Пам’ятна урна',
+                  subtitle: urn.memorialEpitaph,
+                  kind: 'info',
+                });
+              }
+            }
+
+            // Birthday cake candles: extinguishes candles on the table & triggers celebratory stage advancement!
+            if (currentAction.hobbyKind === 'blow_candles' || currentAction.id.startsWith('blow_candles_')) {
+              if (!isVisiting && currentAction.furnitureId) {
+                const cakeTable = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
+                if (cakeTable?.servedMeal?.isBirthdayCake) {
+                  cakeTable.servedMeal = { ...cakeTable.servedMeal, candlesLit: false };
+                }
+              }
+              const curLifespan = prev.lifespan ?? DEFAULT_LIFESPAN;
+              const grown = transitionSimToNextStage(
+                { ...sim, careerLevel, careerTitle, skills, moodlets, memories },
+                curLifespan
+              );
+              if (grown) {
+                sim = { ...sim, ...grown.updated };
+                careerLevel = grown.updated.careerLevel ?? careerLevel;
+                careerTitle = grown.updated.careerTitle;
+                school = grown.updated.school;
+                partTimeJobId = grown.updated.partTimeJobId;
+                partTimeLevel = grown.updated.partTimeLevel;
+                celebrated = true;
+                moodlets = appendMoodlet(moodlets, 'excited', 'Святковий день народження!', currentDayTime, 8);
+                memories = appendMemory(
+                  memories,
+                  day,
+                  `День народження: новий етап «${AGE_STAGE_META[grown.toStage].label}»`,
+                  'excited'
+                );
+                events.push({ title: grown.headline, subtitle: grown.detail, kind: 'reward' });
+                feedbacks.push({
+                  id: `fb_bday_${Date.now()}_${sim.id}`,
+                  worldX: x,
+                  worldY: 2.3,
+                  worldZ: z,
+                  text: `★ ${AGE_STAGE_META[grown.toStage].label}!`,
+                  color: '#fbbf24',
+                  createdAt: performance.now(),
+                });
+              } else {
+                celebrated = true;
+                moodlets = appendMoodlet(moodlets, 'happy', 'Золотий ювілей!', currentDayTime, 8);
+                events.push({
+                  title: `${sim.name.split(' ')[0]} святкує ювілей!`,
+                  subtitle: 'Свічки задуто з теплим побажанням для всієї родини',
+                  kind: 'reward',
+                });
+              }
+            }
+
+            // Newborn & Infant care completion (feed, diaper, rock, crib_rock, smile, coo, tummy_time, first_food)
+            if (currentAction.hobbyKind === 'baby_care' && currentAction.targetSimId) {
+              const baby = prev.sims.find((s) => s.id === currentAction!.targetSimId);
+              const kind = currentAction.babyCareKind ?? 'coo';
+              const delta: Partial<SimNeeds> =
+                kind === 'feed'
+                  ? { hunger: 65, social: 18, comfort: 12 }
+                  : kind === 'first_food'
+                  ? { hunger: 85, social: 20, fun: 16, comfort: 14 }
+                  : kind === 'tummy_time'
+                  ? { fun: 34, social: 26, comfort: 12, energy: -8 }
+                  : kind === 'diaper'
+                  ? { hygiene: 85, bladder: 82, comfort: 22 }
+                  : kind === 'rock'
+                  ? { energy: 55, social: 22, comfort: 26, fun: 16 }
+                  : kind === 'crib_rock'
+                  ? { energy: 46, comfort: 24, social: 16, fun: 10 }
+                  : kind === 'smile'
+                  ? { social: 32, fun: 30, comfort: 12 }
+                  : { social: 44, fun: 34, comfort: 14 };
+              const prevDelta = babyCareDeltas.get(currentAction.targetSimId) ?? {};
+              const merged: Partial<SimNeeds> = { ...prevDelta };
+              (Object.keys(delta) as Array<keyof SimNeeds>).forEach((k) => {
+                merged[k] = (merged[k] ?? 0) + (delta[k] ?? 0);
+              });
+              babyCareDeltas.set(currentAction.targetSimId, merged);
+
+              if (baby) {
+                const existingRel = getRelationship(relationships, sim.id, baby.id);
+                const updatedRel: SimRelationship = {
+                  ...existingRel,
+                  friendship: Math.min(100, existingRel.friendship + 8),
+                  trust: Math.min(100, (existingRel.trust ?? 70) + 5),
+                  lastInteractionLabel: currentAction.label,
+                  updatedAt: Date.now(),
+                };
+                const rIdx = relationships.findIndex((r) => r.pairKey === existingRel.pairKey);
+                if (rIdx >= 0) relationships[rIdx] = updatedRel;
+                else relationships.push(updatedRel);
+
+                // Unlock Infant development milestones!
+                if (getSimAgeGroup(baby) === 'infant') {
+                  if (kind === 'tummy_time') {
+                    const nextMs = getNextMotorMilestone(baby);
+                    if (nextMs) {
+                      const list = infantMilestoneUnlocks.get(baby.id) ?? [];
+                      list.push(nextMs);
+                      infantMilestoneUnlocks.set(baby.id, list);
+                    }
+                  } else if (kind === 'first_food') {
+                    const list = infantMilestoneUnlocks.get(baby.id) ?? [];
+                    list.push('first_puree');
+                    infantMilestoneUnlocks.set(baby.id, list);
+                  }
+                }
+
+                const careMsg =
+                  kind === 'feed'
+                    ? '🍼 Малюк ситий!'
+                    : kind === 'first_food'
+                    ? '🥣 Смачне перше пюре!'
+                    : kind === 'tummy_time'
+                    ? '🤸 Вправа на животику!'
+                    : kind === 'diaper'
+                    ? '🧷 Підгузок чистий!'
+                    : kind === 'rock'
+                    ? '🤱 Заколисано на руках!'
+                    : kind === 'crib_rock'
+                    ? '🛏️ Заколисано в ліжечку!'
+                    : kind === 'smile'
+                    ? '😊 Тепла усмішка малюку!'
+                    : '💛 Малюк усміхається!';
+                feedbacks.push({
+                  id: `fb_care_${Date.now()}`,
+                  worldX: baby.x,
+                  worldY: 1.35,
+                  worldZ: baby.z,
+                  text: careMsg,
+                  color: '#f9a8d4',
+                  createdAt: performance.now(),
+                });
+              }
+              moodlets = appendMoodlet(moodlets, 'happy', 'Турбота про малюка', currentDayTime, 4);
+            }
+
+            // Parent teaching a Toddler (walking, talking, potty, thinking, imagination)
+            if (
+              currentAction.hobbyKind === 'teach_toddler' &&
+              currentAction.targetSimId &&
+              currentAction.toddlerSkill
+            ) {
+              const toddler = prev.sims.find((s) => s.id === currentAction!.targetSimId);
+              const tSkill = currentAction.toddlerSkill;
+              const xpGain = currentAction.toddlerSkillXp ?? 48;
+              const list = toddlerSkillXpDeltas.get(currentAction.targetSimId) ?? [];
+              list.push({ skill: tSkill, xp: xpGain });
+              toddlerSkillXpDeltas.set(currentAction.targetSimId, list);
+
+              const teachNeedDelta: Partial<SimNeeds> =
+                tSkill === 'potty'
+                  ? { bladder: 90, hygiene: 28, social: 14, comfort: 16 }
+                  : tSkill === 'walking'
+                  ? { fun: 26, social: 28, comfort: 10 }
+                  : tSkill === 'talking'
+                  ? { social: 36, fun: 22, comfort: 12 }
+                  : { fun: 32, social: 24, comfort: 16 };
+              const prevDelta = babyCareDeltas.get(currentAction.targetSimId) ?? {};
+              const merged: Partial<SimNeeds> = { ...prevDelta };
+              (Object.keys(teachNeedDelta) as Array<keyof SimNeeds>).forEach((k) => {
+                merged[k] = (merged[k] ?? 0) + (teachNeedDelta[k] ?? 0);
+              });
+              babyCareDeltas.set(currentAction.targetSimId, merged);
+
+              if (toddler) {
+                const existingRel = getRelationship(relationships, sim.id, toddler.id);
+                const updatedRel: SimRelationship = {
+                  ...existingRel,
+                  friendship: Math.min(100, existingRel.friendship + 10),
+                  trust: Math.min(100, (existingRel.trust ?? 72) + 6),
+                  lastInteractionLabel: currentAction.label,
+                  updatedAt: Date.now(),
+                };
+                const rIdx = relationships.findIndex((r) => r.pairKey === existingRel.pairKey);
+                if (rIdx >= 0) relationships[rIdx] = updatedRel;
+                else relationships.push(updatedRel);
+
+                feedbacks.push({
+                  id: `fb_teach_${Date.now()}`,
+                  worldX: toddler.x,
+                  worldY: 1.65,
+                  worldZ: toddler.z,
+                  text: `+${TODDLER_SKILL_META[tSkill].label}`,
+                  color: TODDLER_SKILL_META[tSkill].color,
+                  createdAt: performance.now(),
+                });
+              }
+              moodlets = appendMoodlet(moodlets, 'happy', 'Виховання малюка', currentDayTime, 4);
+            }
+
+            // Solo Toddler skill practice (potty, blocks, solo walking/talking/imagination)
+            if (currentAction.hobbyKind === 'toddler_practice' && currentAction.toddlerSkill) {
+              const tSkill = currentAction.toddlerSkill;
+              const xpGain = currentAction.toddlerSkillXp ?? 36;
+              const list = toddlerSkillXpDeltas.get(sim.id) ?? [];
+              list.push({ skill: tSkill, xp: xpGain });
+              toddlerSkillXpDeltas.set(sim.id, list);
+
+              feedbacks.push({
+                id: `fb_tprac_${Date.now()}`,
+                worldX: x,
+                worldY: 1.5,
+                worldZ: z,
+                text: `+${TODDLER_SKILL_META[tSkill].label}`,
+                color: TODDLER_SKILL_META[tSkill].color,
+                createdAt: performance.now(),
+              });
+            }
           }
         }
         // Automatically promote next action in the Sim's Action Queue!
@@ -2135,13 +2953,15 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
       }
     } else if (!isWalkingNow && !currentAction && actionQueue.length > 0) {
       advanceToNextQueued();
-    } else if (!isWalkingNow && !currentAction) {
+    } else if (!isWalkingNow && !currentAction && canWalkFreely) {
       // Emotion- & need-aware autonomy (only when completely idle with empty queue!)
       const lowestNeed = (Object.entries(needs) as Array<[keyof typeof needs, number]>).sort((a, b) => a[1] - b[1])[0];
       if (!sim.isVisitor && lowestNeed[1] < 32 && Math.random() < dt * 0.34) {
         // Hungry Sim autonomously cooks real food (fridge -> prep -> stove -> table -> eat) or eats served meal!
         if (lowestNeed[0] === 'hunger') {
-          const servedTable = currentFurnList.find((f) => f.servedMeal && f.servedMeal.servingsLeft > 0);
+          const servedTable = currentFurnList.find(
+            (f) => f.servedMeal && f.servedMeal.servingsLeft > 0 && !f.servedMeal.candlesLit
+          );
           if (servedTable && servedTable.servedMeal) {
             const spot = findWalkableInteractionSpot(navHouse, servedTable, x, z);
             const eatAct: SimAction = {
@@ -2162,8 +2982,10 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             targetX = prep.targetX;
             targetZ = prep.targetZ;
             path = prep.path;
-          } else {
-            const availRecipes = MEAL_RECIPES.filter((r) => skills.cooking.level >= r.minSkill && r.cost <= money);
+          } else if (getSimAgeGroup(sim) !== 'toddler') {
+            const availRecipes = MEAL_RECIPES.filter(
+              (r) => !r.isBirthdayCake && skills.cooking.level >= r.minSkill && r.cost <= money
+            );
             const picked = availRecipes[0] ?? MEAL_RECIPES[0];
             const chain = buildCookAndEatActions(navHouse, picked);
             if (chain.length > 0) {
@@ -2287,13 +3109,17 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
       careerTitle,
       careerPerformance,
       lastWorkedDay,
+      school,
+      partTimeJobId,
+      partTimeLevel,
+      lastPartTimeDay,
       moodlets,
       memories,
     };
   });
 
   // Apply partner facing & social need bump to Sims currently engaged in conversation
-  const finalSims = sims.map((s) => {
+  let finalSims: SimCharacter[] = sims.map((s) => {
     const faceAngle = socialPartnerAngles.get(s.id);
     if (faceAngle !== undefined && !s.currentAction) {
       return {
@@ -2310,17 +3136,423 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     return s;
   });
 
+  // Daily retirement pension payout at 09:00 for retired elders
+  finalSims = finalSims.map((s) => {
+    if (!s.isVisitor && s.isRetired && timeOfDay >= 9 && s.lastPensionDay !== day) {
+      const tier = getCareerLevelDef(s.careerId, s.careerLevel);
+      const payout = Math.round(calculateDailyPension(s, tier.salary) * incomeMult);
+      money += payout;
+      stats.moneyEarned += payout;
+      events.push({
+        title: `Пенсія: +§${payout}`,
+        subtitle: `${s.name.split(' ')[0]} отримав(ла) щоденну пенсію`,
+        kind: 'success',
+      });
+      feedbacks.push({
+        id: `fb_pen_${Date.now()}_${s.id}`,
+        worldX: s.x,
+        worldY: 2.1,
+        worldZ: s.z,
+        text: `+§${payout} пенсія`,
+        color: '#c4b5fd',
+        createdAt: performance.now(),
+      });
+      return { ...s, lastPensionDay: day, pensionAmount: calculateDailyPension(s, tier.salary) };
+    }
+    return s;
+  });
+
+  // Apply newly conceived pregnancies, newborn care need boosts, and advance pregnancy trimesters
+  finalSims = finalSims.map((s) => {
+    let nextSim = s;
+    const conceived = newlyPregnant.get(s.id);
+    if (conceived && !nextSim.pregnancy) {
+      nextSim = {
+        ...nextSim,
+        pregnancy: conceived.pregnancy,
+        moodlets: appendMoodlet(nextSim.moodlets, 'excited', 'Очікування малюка!', currentDayTime, 12),
+        memories: appendMemory(
+          nextSim.memories,
+          day,
+          `Чудова новина: очікуємо на малюка (${conceived.partnerName})`,
+          'excited'
+        ),
+      };
+    }
+
+    const careBoost = babyCareDeltas.get(s.id);
+    if (careBoost) {
+      const updatedNeeds = { ...nextSim.needs };
+      (Object.keys(careBoost) as Array<keyof SimNeeds>).forEach((k) => {
+        updatedNeeds[k] = Math.min(100, Math.max(0, (updatedNeeds[k] ?? 80) + (careBoost[k] ?? 0)));
+      });
+      nextSim = { ...nextSim, needs: updatedNeeds };
+    }
+
+    // Apply toddler skill XP gains (walking, talking, potty, thinking, imagination)
+    const tXpList = toddlerSkillXpDeltas.get(s.id);
+    if (tXpList && tXpList.length > 0) {
+      for (const entry of tXpList) {
+        const res = addToddlerSkillXp(nextSim, entry.skill, entry.xp);
+        nextSim = { ...nextSim, toddlerSkills: res.toddlerSkills };
+        if (res.leveledUp) {
+          celebrated = true;
+          const meta = TODDLER_SKILL_META[entry.skill];
+          const firstName = nextSim.name.split(' ')[0];
+          const extraNote =
+            entry.skill === 'potty' && res.newLevel === 2
+              ? 'Тепер малюк може ходити на горщик самостійно!'
+              : res.newLevel === 5
+              ? `Навичку «${meta.label}» повністю опановано!`
+              : meta.summary;
+          events.push({
+            title: `${firstName}: ${meta.label} — рівень ${res.newLevel}/5!`,
+            subtitle: extraNote,
+            kind: 'reward',
+          });
+          feedbacks.push({
+            id: `fb_tslvl_${Date.now()}_${s.id}_${entry.skill}`,
+            worldX: nextSim.x,
+            worldY: 1.9,
+            worldZ: nextSim.z,
+            text: `${meta.label} р.${res.newLevel}!`,
+            color: meta.color,
+            createdAt: performance.now(),
+          });
+          if (res.newLevel === 5) {
+            nextSim = {
+              ...nextSim,
+              memories: appendMemory(
+                nextSim.memories,
+                day,
+                `Опанував(ла) навичку малюка: ${meta.label}`,
+                'excited'
+              ),
+            };
+          }
+        }
+      }
+    }
+
+    // Apply parent/elder homework help to student Sims
+    const helpedBy = homeworkHelped.get(s.id);
+    if (helpedBy) {
+      const curSchool = ensureSchoolProgress(nextSim);
+      const res = advanceSchoolGrade({ ...curSchool, homeworkDoneDay: day }, 26);
+      nextSim = {
+        ...nextSim,
+        school: res.school,
+        moodlets: appendMoodlet(nextSim.moodlets, 'confident', `Уроки з ${helpedBy.helperName}`, currentDayTime, 5),
+      };
+      feedbacks.push({
+        id: `fb_hwhelp_${Date.now()}_${s.id}`,
+        worldX: nextSim.x,
+        worldY: 2.05,
+        worldZ: nextSim.z,
+        text: res.gradeImproved ? `★ Оцінка ${res.school.grade}!` : '📚 ДЗ виконано разом!',
+        color: '#38bdf8',
+        createdAt: performance.now(),
+      });
+      events.push({
+        title: `${helpedBy.helperName} допоміг(ла) ${nextSim.name.split(' ')[0]} з уроками!`,
+        subtitle: `Домашнє завдання готове · Оцінка ${res.school.grade} (${Math.round(res.school.performance)}%)`,
+        kind: 'reward',
+      });
+    }
+
+    // Apply unlocked Infant development milestones
+    const msUnlocks = infantMilestoneUnlocks.get(s.id);
+    if (msUnlocks && msUnlocks.length > 0) {
+      for (const msId of msUnlocks) {
+        const res = unlockInfantMilestone(nextSim, msId);
+        if (res.unlockedNow) {
+          celebrated = true;
+          const meta = INFANT_MILESTONE_META[msId];
+          const firstName = nextSim.name.split(' ')[0];
+          nextSim = {
+            ...nextSim,
+            infantMilestones: res.infantMilestones,
+            moodlets: appendMoodlet(nextSim.moodlets, 'excited', `Етап: ${meta.label}`, currentDayTime, 6),
+            memories: appendMemory(nextSim.memories, day, `Перший етап розвитку: ${meta.label}`, 'excited'),
+          };
+          events.push({
+            title: `${firstName}: новий етап — «${meta.label}»!`,
+            subtitle: meta.hint,
+            kind: 'reward',
+          });
+          feedbacks.push({
+            id: `fb_ms_${Date.now()}_${s.id}_${msId}`,
+            worldX: nextSim.x,
+            worldY: 1.85,
+            worldZ: nextSim.z,
+            text: `★ ${meta.label}!`,
+            color: meta.color,
+            createdAt: performance.now(),
+          });
+        }
+      }
+    }
+
+    // Gentle toddler diaper mishap if bladder hits 0 before potty level 4
+    if (
+      !nextSim.isVisitor &&
+      getSimAgeGroup(nextSim) === 'toddler' &&
+      nextSim.needs.bladder <= 2 &&
+      getToddlerSkillLevel(nextSim, 'potty') < 4
+    ) {
+      nextSim = {
+        ...nextSim,
+        needs: {
+          ...nextSim.needs,
+          bladder: 48,
+          hygiene: Math.max(0, nextSim.needs.hygiene - 18),
+        },
+      };
+      events.push({
+        title: `${nextSim.name.split(' ')[0]} потребує горщика!`,
+        subtitle: 'Час змінити підгузок або привчити малюка до горщика',
+        kind: 'warning',
+      });
+    }
+
+    if (nextSim.pregnancy && !nextSim.isVisitor) {
+      const prog = getPregnancyProgress(nextSim, currentDayTime);
+      if (prog) {
+        const firstName = nextSim.name.split(' ')[0];
+        let preg = nextSim.pregnancy;
+        let nextMoodlets = nextSim.moodlets;
+        if (prog.trimester >= 2 && preg.trimesterNotified < 2) {
+          preg = { ...preg, trimesterNotified: 2 };
+          nextMoodlets = appendMoodlet(nextMoodlets, 'happy', '2-й триместр вагітності', currentDayTime, 8);
+          events.push({
+            title: `${firstName}: 2-й триместр вагітності`,
+            subtitle: 'Животик помітно підріс — час підготувати дитячу колиску!',
+            kind: 'info',
+          });
+        }
+        if (prog.trimester >= 3 && preg.trimesterNotified < 3) {
+          preg = { ...preg, trimesterNotified: 3 };
+          nextMoodlets = appendMoodlet(nextMoodlets, 'excited', '3-й триместр — скоро пологи!', currentDayTime, 10);
+          events.push({
+            title: `${firstName}: 3-й триместр!`,
+            subtitle: 'Малюк з’явиться зовсім скоро — менше доби до народження',
+            kind: 'reward',
+          });
+        }
+        if (prog.isReadyForBirth && !preg.readyForBirth) {
+          preg = { ...preg, readyForBirth: true };
+          celebrated = true;
+          events.push({
+            title: `Час народжувати: ${firstName}!`,
+            subtitle: 'Зустріньте нового члена родини!',
+            kind: 'reward',
+          });
+        }
+        if (preg !== nextSim.pregnancy || nextMoodlets !== nextSim.moodlets) {
+          nextSim = { ...nextSim, pregnancy: preg, moodlets: nextMoodlets };
+        }
+      }
+    }
+    return nextSim;
+  });
+
+  // Lifecycle aging, automatic birthdays & natural passing at end of Elder stage
+  const agingEnabled = prev.agingEnabled ?? DEFAULT_AGING_ENABLED;
+  const lifespan = prev.lifespan ?? DEFAULT_LIFESPAN;
+  let deceasedSims = [...(prev.deceasedSims ?? [])];
+  let selectedSimId = prev.selectedSimId;
+  const passedIds = new Set<string>();
+  const passedNames: string[] = [];
+
+  if (agingEnabled) {
+    const ageDeltaDays = dt / MINUTES_PER_DAY;
+    finalSims = finalSims.map((s) => {
+      if (s.isVisitor) return s;
+      const stage = getSimAgeGroup(s);
+      const duration = getStageDurationDays(stage, lifespan, s);
+      const nextAgeDays = (s.ageDays ?? 0) + ageDeltaDays;
+      const remaining = duration - nextAgeDays;
+      const warnThreshold = duration <= 1 ? 0.25 : 1;
+
+      let birthdayWarnedStage = s.birthdayWarnedStage;
+      if (remaining > 0 && remaining <= warnThreshold && birthdayWarnedStage !== stage) {
+        birthdayWarnedStage = stage;
+        const firstName = s.name.split(' ')[0];
+        const nextSt = getNextAgeStage(stage);
+        if (nextSt) {
+          events.push({
+            title: `Скоро день народження: ${firstName}`,
+            subtitle: `Незабаром перехід на етап «${AGE_STAGE_META[nextSt].label}»`,
+            kind: 'info',
+          });
+        } else {
+          events.push({
+            title: `${firstName}: завершення життєвого шляху`,
+            subtitle: 'Залишився приблизно 1 день — проведіть час із близькими',
+            kind: 'warning',
+          });
+        }
+      }
+
+      if (nextAgeDays >= duration) {
+        const grown = transitionSimToNextStage({ ...s, ageDays: nextAgeDays }, lifespan);
+        if (grown) {
+          celebrated = true;
+          const nextMoodlets = appendMoodlet(
+            grown.updated.moodlets,
+            'excited',
+            'День народження!',
+            currentDayTime,
+            8
+          );
+          const nextMemories = appendMemory(
+            grown.updated.memories,
+            day,
+            `День народження: етап «${AGE_STAGE_META[grown.toStage].label}»`,
+            'excited'
+          );
+          events.push({ title: grown.headline, subtitle: grown.detail, kind: 'reward' });
+          feedbacks.push({
+            id: `fb_age_${Date.now()}_${s.id}`,
+            worldX: s.x,
+            worldY: 2.35,
+            worldZ: s.z,
+            text: `★ ${AGE_STAGE_META[grown.toStage].label}!`,
+            color: '#fbbf24',
+            createdAt: performance.now(),
+          });
+          return { ...grown.updated, moodlets: nextMoodlets, memories: nextMemories };
+        }
+
+        // Elder reached the natural end of their lifespan
+        passedIds.add(s.id);
+        passedNames.push(s.name);
+        const inheritance = Math.round(calculateElderInheritance(s) * incomeMult);
+        money += inheritance;
+        stats.moneyEarned += inheritance;
+        deceasedSims = [
+          buildDeceasedRecord(s, { ...prev, day, sims: finalSims, relationships, deceasedSims }),
+          ...deceasedSims,
+        ].slice(0, 40);
+        events.push({
+          title: `Світла пам’ять: ${s.name}`,
+          subtitle: `Завершив(ла) життєвий шлях на ${day}-й день. Спадок родині: +§${inheritance}. Встановлено пам’ятну урну.`,
+          kind: 'warning',
+        });
+
+        // Place a memorial urn on the home lot in a free spot
+        if (!isVisiting) {
+          const tempHouse: HouseLayout = { ...prev.house, furniture: houseFurniture };
+          const candidates: Array<[number, number]> = [
+            [Math.round(s.x), Math.round(s.z)],
+            [2, 10],
+            [3, 10],
+            [4, 10],
+            [8, 10],
+            [9, 10],
+            [1, 10],
+            [10, 9],
+          ];
+          let placedUrn = false;
+          for (const [gx, gz] of candidates) {
+            if (canPlaceFurniture(tempHouse, 'memorial_urn', gx, gz, 0)) {
+              houseFurniture.push({
+                instanceId: `urn_${s.id}_${day}`,
+                catalogId: 'memorial_urn',
+                gridX: gx,
+                gridZ: gz,
+                rotation: 0,
+                color: '#cbd5e1',
+                memorialSimName: s.name,
+                memorialEpitaph: `Світла пам’ять · Дні ${s.bornOnDay ?? 1}–${day} · ${s.aspiration}`,
+              });
+              placedUrn = true;
+              break;
+            }
+          }
+          if (!placedUrn) {
+            // Fallback scan across the yard perimeter
+            outer: for (let gz = LOT.maxZ - 1; gz >= LOT.minZ; gz--) {
+              for (let gx = LOT.minX; gx < LOT.maxX; gx++) {
+                if (canPlaceFurniture(tempHouse, 'memorial_urn', gx, gz, 0)) {
+                  houseFurniture.push({
+                    instanceId: `urn_${s.id}_${day}`,
+                    catalogId: 'memorial_urn',
+                    gridX: gx,
+                    gridZ: gz,
+                    rotation: 0,
+                    color: '#cbd5e1',
+                    memorialSimName: s.name,
+                    memorialEpitaph: `Світла пам’ять · Дні ${s.bornOnDay ?? 1}–${day} · ${s.aspiration}`,
+                  });
+                  break outer;
+                }
+              }
+            }
+          }
+        }
+        return s;
+      }
+
+      return { ...s, ageDays: nextAgeDays, birthdayWarnedStage };
+    });
+
+    // Gentle morning school reminder (07:30–08:15) once per day for students not yet in class
+    if (timeOfDay >= 7.5 && timeOfDay <= 8.25) {
+      finalSims = finalSims.map((s) => {
+        if (s.isVisitor || s.schoolRemindedDay === day) return s;
+        const st = getSimAgeGroup(s);
+        if (st !== 'child' && st !== 'teen') return s;
+        if (s.school?.attendedDay === day || s.currentAction?.hobbyKind === 'school_day') return s;
+        const sched = st === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
+        events.push({
+          title: `Час до школи: ${s.name.split(' ')[0]}!`,
+          subtitle: `${sched.title} (${sched.scheduleLabel}) — відкрийте вкладку «Школа» або торкніться персонажа`,
+          kind: 'info',
+        });
+        return { ...s, schoolRemindedDay: day };
+      });
+    }
+
+    if (passedIds.size > 0) {
+      const survivors = finalSims.filter((s) => !passedIds.has(s.id));
+      const joinedNames = passedNames.map((n) => n.split(' ')[0]).join(', ');
+      finalSims = survivors.map((s) =>
+        s.isVisitor
+          ? s
+          : {
+              ...s,
+              moodlets: appendMoodlet(s.moodlets, 'sad', `Світла пам’ять: ${joinedNames}`, currentDayTime, 24),
+              memories: appendMemory(s.memories, day, `Прощання з ${joinedNames}`, 'sad'),
+            }
+      );
+      if (passedIds.has(selectedSimId)) {
+        selectedSimId =
+          finalSims.find((s) => !s.isVisitor)?.id ?? finalSims[0]?.id ?? '';
+      }
+      if (finalSims.filter((s) => !s.isVisitor).length === 0) {
+        events.push({
+          title: 'Оселя чекає на нове покоління',
+          subtitle: 'Відкрийте «Персонажі», щоб оселити нового мешканця у родинному домі',
+          kind: 'info',
+        });
+      }
+    }
+  }
+
   let nextState: GameState = {
     ...prev,
     money,
     day,
     timeOfDay,
     weather,
+    selectedSimId,
     sims: finalSims,
     relationships,
     friends,
     house: isVisiting ? prev.house : { ...prev.house, furniture: houseFurniture },
     stats,
+    deceasedSims,
   };
 
   // Check achievements

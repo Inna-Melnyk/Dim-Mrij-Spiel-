@@ -1,4 +1,4 @@
-import React, { useSyncExternalStore } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { ActiveDrawer, GameState } from '../../types/game';
 import { HudSection, setUiPrefs, useUiPrefs } from '../uiPrefs';
 import { BottomClock } from './BottomClock';
@@ -12,6 +12,11 @@ interface Props {
   onSelectSim: (id: string) => void;
   onOpenDrawer: (d: ActiveDrawer) => void;
   onGoToWork: (simId: string) => void;
+  onGoToSchool?: (simId: string) => void;
+  onDoHomework?: (simId: string) => void;
+  onGoToPartTimeJob?: (simId: string) => void;
+  onCelebrateBirthday: (simId: string) => void;
+  onDeliverBaby?: (simId: string) => void;
   onTogglePause: () => void;
   onSetSpeed: (speed: 1 | 2 | 3) => void;
   onCycleWeather: () => void;
@@ -24,16 +29,21 @@ const subscribeResize = (cb: () => void) => {
 };
 const useViewportWidth = () =>
   useSyncExternalStore(subscribeResize, () => window.innerWidth, () => 1024);
+const useViewportHeight = () =>
+  useSyncExternalStore(subscribeResize, () => window.innerHeight, () => 768);
 
 // Approximate widths (unscaled px) of the fixed parts of the bottom row
-const CLOCK_W = 370;
+const CLOCK_W_DEFAULT = 370;
+const CLOCK_W_COMPACT = 294;
 const GAP = 12;
 
 /**
  * Live-mode interface in the style of life-simulation games, all along the bottom edge:
- * family portraits on the left, clock / speed / money in the centre, and on the right the six
- * section icons as a tab row and the always-open, low info panel below it, in one card.
- * The top bar holds build, view and world tools. The build panel (ui/build/BuildPanel) is shown only in build mode.
+ * - On phones / narrow viewports: a clean full-width bottom dock with collapsible needs/info panel,
+ *   section tabs, and full-width time/speed/money bar stacked vertically (zero overlap), with a compact
+ *   household portrait strip sitting neatly above on the left.
+ * - On tablets / desktop: family portraits on the left, clock / speed / money in the centre (or above
+ *   portraits on medium widths), and the section tabs + info panel on the right.
  */
 export const LiveHud: React.FC<Props> = ({
   state,
@@ -41,6 +51,11 @@ export const LiveHud: React.FC<Props> = ({
   onSelectSim,
   onOpenDrawer,
   onGoToWork,
+  onGoToSchool,
+  onDoHomework,
+  onGoToPartTimeJob,
+  onCelebrateBirthday,
+  onDeliverBaby,
   onTogglePause,
   onSetSpeed,
   onCycleWeather,
@@ -48,83 +63,210 @@ export const LiveHud: React.FC<Props> = ({
 }) => {
   const prefs = useUiPrefs();
   const vw = useViewportWidth();
+  const vh = useViewportHeight();
+  const [panelOpen, setPanelOpen] = useState(true);
+
   const household = state.sims.filter((s) => !s.isVisitor);
   const active = household.find((s) => s.id === state.selectedSimId) ?? household[0];
   if (!active) return null;
+
   const dayTime = state.day * 24 + state.timeOfDay;
   const lowNeeds = Object.values(active.needs).filter((v) => v < 30).length;
   const scale = prefs.hudScale;
   const section = prefs.openSection;
 
+  const rowW = (vw - 24) / scale;
+  const isMobileStacked = vw < 680 || rowW < CLOCK_W_COMPACT + GAP + 280;
+  const isShortLandscape = !isMobileStacked && vh < 460;
+
   const select = (s: HudSection) => {
-    if (s === section) return;
     onTap?.();
+    if (isMobileStacked || isShortLandscape) {
+      if (s === section) {
+        setPanelOpen((open) => !open);
+        return;
+      }
+      setUiPrefs({ openSection: s });
+      setPanelOpen(true);
+      return;
+    }
+    if (s === section) return;
     setUiPrefs({ openSection: s });
   };
 
-  // Row width in unscaled px. The portrait bar is sized from the household (scrolls beyond ~400px);
-  // on narrow screens the clock moves above the portraits.
+  if (isMobileStacked) {
+    const mobileMaxPanelH = Math.max(156, Math.min(prefs.panelHeight, Math.round(vh * 0.34)));
+    return (
+      <div className="fixed left-2 right-2 bottom-2 z-20 flex flex-col gap-1.5 pointer-events-none [&>*]:pointer-events-auto pb-[env(safe-area-inset-bottom)]">
+        <div className="self-start max-w-full">
+          <HouseholdBar
+            household={household}
+            activeSimId={active.id}
+            dayTime={dayTime}
+            portraitScale={prefs.portraitScale}
+            compact
+            onSelectSim={onSelectSim}
+            onAddMember={() => onOpenDrawer('cas')}
+          />
+        </div>
+
+        <div className="hud-panel w-full rounded-[20px] overflow-hidden flex flex-col">
+          {panelOpen && (
+            <SimInfoPanel
+              section={section}
+              sim={active}
+              state={state}
+              dayTime={dayTime}
+              width="100%"
+              height={mobileMaxPanelH}
+              hudScale={1}
+              mobile
+              onCollapse={() => {
+                onTap?.();
+                setPanelOpen(false);
+              }}
+              onResize={(h) => setUiPrefs({ panelHeight: h })}
+              onOpenSkillsDrawer={() => onOpenDrawer('skills')}
+              onOpenSocialDrawer={() => onOpenDrawer('social')}
+              onOpenFamilyTree={() => onOpenDrawer('family')}
+              onGoToWork={onGoToWork}
+              onGoToSchool={onGoToSchool}
+              onDoHomework={onDoHomework}
+              onGoToPartTimeJob={onGoToPartTimeJob}
+              onCelebrateBirthday={onCelebrateBirthday}
+              onDeliverBaby={onDeliverBaby}
+              onSelectSim={onSelectSim}
+            />
+          )}
+
+          <SimControlBar
+            openSection={section}
+            panelOpen={panelOpen}
+            lowNeeds={lowNeeds}
+            borderClass={panelOpen ? 'border-t border-b border-white/10' : 'border-b border-white/10'}
+            onSelectSection={select}
+          />
+
+          <BottomClock
+            day={state.day}
+            clock={clock}
+            timeOfDay={state.timeOfDay}
+            speed={state.speed}
+            money={state.money}
+            weather={state.weather ?? 'sunny'}
+            variant="mobile"
+            onTogglePause={onTogglePause}
+            onSetSpeed={onSetSpeed}
+            onCycleWeather={onCycleWeather}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  // Wide tablet / landscape phone / desktop horizontal layout
   const ps = prefs.portraitScale;
   const others = household.length - 1;
   const leftNeed = Math.min(400, 30 + 68 * ps + others * (48 * ps + 18) + (household.length < 6 ? 46 : 0));
-  const rowW = (vw - 24) / scale;
-  const clockInRow = rowW - leftNeed - CLOCK_W - GAP * 3 >= 330;
-  // When the clock sits above the portraits, the left column is at least as wide as the clock
-  const leftCol = clockInRow ? leftNeed : Math.max(leftNeed, CLOCK_W);
-  const free = rowW - leftCol - GAP * 2 - (clockInRow ? CLOCK_W + GAP : 0);
-  const panelW = Math.round(Math.max(300, Math.min(460, free)));
-  const leftMax = rowW - panelW - GAP * 2 - (clockInRow ? CLOCK_W + GAP : 0);
+  const useCompactClock = rowW < 780;
+  const clockW = useCompactClock ? CLOCK_W_COMPACT : CLOCK_W_DEFAULT;
+  const clockInRow = rowW - leftNeed - clockW - GAP * 2 >= 330;
+
+  let panelW: number;
+  let leftMax: number;
+  if (clockInRow) {
+    const free = rowW - leftNeed - clockW - GAP * 2;
+    panelW = Math.round(Math.max(300, Math.min(460, free)));
+    leftMax = Math.max(150, Math.floor(rowW - panelW - clockW - GAP * 2));
+  } else {
+    const leftDesired = Math.max(leftNeed, clockW);
+    panelW = Math.round(Math.max(280, Math.min(440, rowW - leftDesired - GAP)));
+    leftMax = Math.max(clockW, Math.floor(rowW - panelW - GAP));
+    // Re-clamp panelW so leftMax + GAP + panelW never exceeds rowW
+    panelW = Math.max(260, Math.min(panelW, Math.floor(rowW - leftMax - GAP)));
+  }
 
   const clockEl = (
     <BottomClock
       day={state.day}
       clock={clock}
+      timeOfDay={state.timeOfDay}
       speed={state.speed}
       money={state.money}
       weather={state.weather ?? 'sunny'}
+      variant={useCompactClock ? 'compact' : 'default'}
       onTogglePause={onTogglePause}
       onSetSpeed={onSetSpeed}
       onCycleWeather={onCycleWeather}
     />
   );
 
+  const showPanel = !isShortLandscape || panelOpen;
+
   return (
     <div
-      className="fixed left-3 bottom-3 z-20 origin-bottom-left flex items-end gap-3 pointer-events-none [&>*]:pointer-events-auto"
+      className={`fixed left-3 bottom-3 z-20 origin-bottom-left flex items-end ${
+        clockInRow ? 'gap-3' : 'justify-between gap-3'
+      } pointer-events-none [&>*]:pointer-events-auto`}
       style={{ width: rowW, transform: `scale(${scale})` }}
     >
-      <div className="min-w-0 shrink-0 flex flex-col items-start gap-2" style={{ maxWidth: Math.max(150, leftMax) }}>
+      <div className="min-w-0 shrink-0 flex flex-col items-start gap-2" style={{ maxWidth: leftMax }}>
         {!clockInRow && clockEl}
         <HouseholdBar
           household={household}
           activeSimId={active.id}
           dayTime={dayTime}
           portraitScale={prefs.portraitScale}
+          compact={isShortLandscape}
           onSelectSim={onSelectSim}
           onAddMember={() => onOpenDrawer('cas')}
         />
       </div>
 
-      <div className="flex-1 min-w-0 flex justify-center !pointer-events-none [&>*]:pointer-events-auto">
-        {clockInRow && clockEl}
-      </div>
+      {clockInRow && (
+        <div className="flex-1 min-w-0 flex justify-center !pointer-events-none [&>*]:pointer-events-auto">
+          {clockEl}
+        </div>
+      )}
 
       <div className="hud-panel shrink-0 rounded-[22px] overflow-hidden flex flex-col" style={{ width: panelW }}>
-        <SimControlBar openSection={section} lowNeeds={lowNeeds} onSelectSection={select} />
-        <SimInfoPanel
-          section={section}
-          sim={active}
-          state={state}
-          dayTime={dayTime}
-          width={`${panelW}px`}
-          height={prefs.panelHeight}
-          hudScale={scale}
-          onResize={(h) => setUiPrefs({ panelHeight: h })}
-          onOpenSkillsDrawer={() => onOpenDrawer('skills')}
-          onOpenSocialDrawer={() => onOpenDrawer('social')}
-          onGoToWork={onGoToWork}
-          onSelectSim={onSelectSim}
+        <SimControlBar
+          openSection={section}
+          panelOpen={showPanel}
+          lowNeeds={lowNeeds}
+          borderClass={showPanel ? 'border-b border-white/10' : ''}
+          onSelectSection={select}
         />
+        {showPanel && (
+          <SimInfoPanel
+            section={section}
+            sim={active}
+            state={state}
+            dayTime={dayTime}
+            width={`${panelW}px`}
+            height={isShortLandscape ? Math.min(prefs.panelHeight, 150) : prefs.panelHeight}
+            hudScale={scale}
+            onCollapse={
+              isShortLandscape
+                ? () => {
+                    onTap?.();
+                    setPanelOpen(false);
+                  }
+                : undefined
+            }
+            onResize={(h) => setUiPrefs({ panelHeight: h })}
+            onOpenSkillsDrawer={() => onOpenDrawer('skills')}
+            onOpenSocialDrawer={() => onOpenDrawer('social')}
+            onOpenFamilyTree={() => onOpenDrawer('family')}
+            onGoToWork={onGoToWork}
+            onGoToSchool={onGoToSchool}
+            onDoHomework={onDoHomework}
+            onGoToPartTimeJob={onGoToPartTimeJob}
+            onCelebrateBirthday={onCelebrateBirthday}
+            onDeliverBaby={onDeliverBaby}
+            onSelectSim={onSelectSim}
+          />
+        )}
       </div>
     </div>
   );

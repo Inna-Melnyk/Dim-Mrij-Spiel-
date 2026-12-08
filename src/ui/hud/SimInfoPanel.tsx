@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Briefcase, ChevronRight, Clock, Gift, Hand, Heart, Sparkles, Star } from 'lucide-react';
+import { BookOpen, Briefcase, Cake, Check, ChevronDown, ChevronRight, Clock, Gift, GraduationCap, Hand, Heart, Sparkles, Star } from 'lucide-react';
 import { CATALOG_MAP, NEED_META, SKILL_META } from '../../data/catalog';
 import {
   getCareerDef,
@@ -8,7 +8,29 @@ import {
   getRelationshipStatus,
   getSimEmotion,
 } from '../../engine/gameLogic';
-import { GameState, NeedKey, SimCharacter, SkillKey } from '../../types/game';
+import {
+  AGE_STAGE_META,
+  calculateDailyPension,
+  DEFAULT_AGING_ENABLED,
+  DEFAULT_LIFESPAN,
+  ensureSchoolProgress,
+  ensureToddlerSkills,
+  formatDaysLeft,
+  getDirectionalFamilyLabel,
+  getPartTimeJobDef,
+  getPregnancyProgress,
+  getSchoolGradeColor,
+  getSchoolGradeLabel,
+  getSimAgeGroup,
+  getSimLifeProgress,
+  INFANT_MILESTONE_META,
+  INFANT_MILESTONE_ORDER,
+  SCHOOL_PROJECTS,
+  SCHOOL_SCHEDULES,
+  TODDLER_MAX_LEVEL,
+  TODDLER_SKILL_META,
+} from '../../engine/lifecycle';
+import { GameState, NeedKey, SimCharacter, SkillKey, ToddlerSkillKey } from '../../types/game';
 import { FurnitureIcon } from '../../components/FurnitureIcon';
 import { HudSection, PANEL_MAX_H, PANEL_MIN_H } from '../uiPrefs';
 import { useT } from '../i18n';
@@ -22,10 +44,18 @@ interface Props {
   width: string;
   height: number;
   hudScale: number;
+  mobile?: boolean;
+  onCollapse?: () => void;
   onResize: (h: number) => void;
   onOpenSkillsDrawer: () => void;
   onOpenSocialDrawer: () => void;
+  onOpenFamilyTree?: () => void;
   onGoToWork: (simId: string) => void;
+  onGoToSchool?: (simId: string) => void;
+  onDoHomework?: (simId: string) => void;
+  onGoToPartTimeJob?: (simId: string) => void;
+  onCelebrateBirthday: (simId: string) => void;
+  onDeliverBaby?: (simId: string) => void;
   onSelectSim: (id: string) => void;
 }
 
@@ -52,10 +82,18 @@ export const SimInfoPanel: React.FC<Props> = ({
   width,
   height,
   hudScale,
+  mobile = false,
+  onCollapse,
   onResize,
   onOpenSkillsDrawer,
   onOpenSocialDrawer,
+  onOpenFamilyTree,
   onGoToWork,
+  onGoToSchool,
+  onDoHomework,
+  onGoToPartTimeJob,
+  onCelebrateBirthday,
+  onDeliverBaby,
   onSelectSim,
 }) => {
   const tr = useT();
@@ -83,18 +121,52 @@ export const SimInfoPanel: React.FC<Props> = ({
   };
 
   let action: { label: string; run: () => void } | null = null;
+  let secondaryAction: { label: string; run: () => void } | null = null;
   let body: React.ReactNode = null;
 
+  const simStageNow = getSimAgeGroup(sim);
+  const needLabel = (key: NeedKey): string => {
+    if (key === 'bladder') {
+      if (simStageNow === 'newborn' || simStageNow === 'infant') return 'Підгузок';
+      if (simStageNow === 'toddler') return 'Горщик';
+    }
+    return tr.need(key);
+  };
+
   if (section === 'needs') {
-    body = (
-      <div className="grid grid-cols-2 gap-x-5 gap-y-[6px]">
+    body = mobile ? (
+      <div className="grid grid-cols-2 gap-x-3.5 gap-y-2">
         {(Object.keys(NEED_META) as NeedKey[]).map((key) => {
           const val = Math.round(sim.needs[key] ?? 85);
           const low = val < 30;
           return (
-            <div key={key} className="grid grid-cols-[84px_1fr_22px] items-center gap-2 h-[13px]">
+            <div key={key} className="space-y-1 min-w-0">
+              <div className="flex items-center justify-between gap-1 text-[11px] leading-none">
+                <span className={`truncate ${low ? 'text-rose-300 font-semibold' : 'text-slate-200'}`}>
+                  {needLabel(key)}
+                </span>
+                <span
+                  className={`text-[10px] leading-none font-mono-num shrink-0 ${
+                    low ? 'text-rose-300 font-bold' : 'text-slate-400'
+                  }`}
+                >
+                  {val}
+                </span>
+              </div>
+              <Bar value={val} color={NEED_META[key].color} low={low} />
+            </div>
+          );
+        })}
+      </div>
+    ) : (
+      <div className="grid grid-cols-2 gap-x-4 gap-y-[6px]">
+        {(Object.keys(NEED_META) as NeedKey[]).map((key) => {
+          const val = Math.round(sim.needs[key] ?? 85);
+          const low = val < 30;
+          return (
+            <div key={key} className="grid grid-cols-[74px_1fr_22px] items-center gap-1.5 h-[13px]">
               <span className={`text-[11px] leading-none truncate ${low ? 'text-rose-300 font-semibold' : 'text-slate-300'}`}>
-                {tr.need(key)}
+                {needLabel(key)}
               </span>
               <Bar value={val} color={NEED_META[key].color} low={low} />
               <span className="text-[10px] leading-none text-right text-slate-400 font-mono-num">{val}</span>
@@ -107,74 +179,297 @@ export const SimInfoPanel: React.FC<Props> = ({
 
   if (section === 'skills') {
     action = { label: t('more'), run: onOpenSkillsDrawer };
-    const skills = (Object.keys(SKILL_META) as SkillKey[])
-      .map((k) => ({ k, ...sim.skills[k] }))
-      .sort((a, b) => b.level - a.level || b.xp - a.xp);
-    body = (
-      <div className="grid grid-cols-4 gap-x-3 gap-y-2.5">
-        {skills.map((s) => (
-          <div key={s.k} className="min-w-0">
-            <div className="flex items-center justify-between text-[11px] leading-none">
-              <span className="text-slate-200 truncate">{tr.skill(s.k)}</span>
-              <span className="text-slate-400 font-mono-num shrink-0 ml-1">{s.level}</span>
-            </div>
-            <span className="mt-1.5 flex gap-[2px]" aria-label={`${t('level')} ${s.level}/10`}>
-              {Array.from({ length: 10 }, (_, i) => (
+    if (simStageNow === 'newborn') {
+      body = (
+        <div className="text-[11px] text-slate-300 leading-snug py-1">
+          Новонароджений росте в колисці. Перші етапи розвитку відкриються на стадії <span className="text-pink-200 font-semibold">Немовляти</span>, а навички ходьби, мовлення й горщика — на стадії <span className="text-emerald-200 font-semibold">Малюка</span>.
+        </div>
+      );
+    } else if (simStageNow === 'infant') {
+      const owned = new Set(sim.infantMilestones ?? []);
+      body = (
+        <div className="grid grid-cols-2 gap-2">
+          {INFANT_MILESTONE_ORDER.map((msId) => {
+            const meta = INFANT_MILESTONE_META[msId];
+            const done = owned.has(msId);
+            return (
+              <div
+                key={msId}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-[11px] min-w-0 ${
+                  done
+                    ? 'bg-emerald-500/12 border-emerald-400/35 text-white'
+                    : 'bg-white/[0.03] border-white/8 text-slate-400'
+                }`}
+              >
                 <span
-                  key={i}
-                  className="h-1.5 flex-1 rounded-full"
-                  style={{
-                    backgroundColor:
-                      i < s.level
-                        ? SKILL_META[s.k].color
-                        : i === s.level
-                        ? `color-mix(in srgb, ${SKILL_META[s.k].color} ${Math.round(s.xp)}%, rgba(255,255,255,0.1))`
-                        : 'rgba(255,255,255,0.1)',
-                  }}
-                />
-              ))}
-            </span>
-          </div>
-        ))}
-      </div>
-    );
+                  className="w-4 h-4 rounded-full flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: done ? meta.color : 'rgba(255,255,255,0.1)' }}
+                >
+                  {done && <Check className="w-2.5 h-2.5 text-slate-950 stroke-[3]" />}
+                </span>
+                <span className="truncate font-semibold">{meta.label}</span>
+              </div>
+            );
+          })}
+        </div>
+      );
+    } else if (simStageNow === 'toddler') {
+      const ts = ensureToddlerSkills(sim);
+      const tKeys = Object.keys(TODDLER_SKILL_META) as ToddlerSkillKey[];
+      body = (
+        <div className={`grid ${mobile ? 'grid-cols-2 gap-x-3.5 gap-y-2' : 'grid-cols-3 gap-x-3 gap-y-2.5'}`}>
+          {tKeys.map((k) => {
+            const meta = TODDLER_SKILL_META[k];
+            const prog = ts[k];
+            return (
+              <div key={k} className="min-w-0">
+                <div className="flex items-center justify-between text-[11px] leading-none">
+                  <span className="text-slate-200 truncate">{meta.label}</span>
+                  <span className="text-slate-400 font-mono-num shrink-0 ml-1">
+                    {prog.level}/{TODDLER_MAX_LEVEL}
+                  </span>
+                </div>
+                <span className="mt-1.5 flex gap-[3px]" aria-label={`${meta.label} ${prog.level}/${TODDLER_MAX_LEVEL}`}>
+                  {Array.from({ length: TODDLER_MAX_LEVEL }, (_, i) => (
+                    <span
+                      key={i}
+                      className="h-1.5 flex-1 rounded-full"
+                      style={{
+                        backgroundColor:
+                          i < prog.level
+                            ? meta.color
+                            : i === prog.level
+                            ? `color-mix(in srgb, ${meta.color} ${Math.round(prog.xp)}%, rgba(255,255,255,0.1))`
+                            : 'rgba(255,255,255,0.1)',
+                      }}
+                    />
+                  ))}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      );
+    } else {
+      const skills = (Object.keys(SKILL_META) as SkillKey[])
+        .map((k) => ({ k, ...sim.skills[k] }))
+        .sort((a, b) => b.level - a.level || b.xp - a.xp);
+      body = (
+        <div className={`grid ${mobile ? 'grid-cols-2 gap-x-3.5 gap-y-2' : 'grid-cols-4 gap-x-3 gap-y-2.5'}`}>
+          {skills.map((s) => (
+            <div key={s.k} className="min-w-0">
+              <div className="flex items-center justify-between text-[11px] leading-none">
+                <span className="text-slate-200 truncate">{tr.skill(s.k)}</span>
+                <span className="text-slate-400 font-mono-num shrink-0 ml-1">{s.level}</span>
+              </div>
+              <span className="mt-1.5 flex gap-[2px]" aria-label={`${t('level')} ${s.level}/10`}>
+                {Array.from({ length: 10 }, (_, i) => (
+                  <span
+                    key={i}
+                    className="h-1.5 flex-1 rounded-full"
+                    style={{
+                      backgroundColor:
+                        i < s.level
+                          ? SKILL_META[s.k].color
+                          : i === s.level
+                          ? `color-mix(in srgb, ${SKILL_META[s.k].color} ${Math.round(s.xp)}%, rgba(255,255,255,0.1))`
+                          : 'rgba(255,255,255,0.1)',
+                    }}
+                  />
+                ))}
+              </span>
+            </div>
+          ))}
+        </div>
+      );
+    }
   }
 
   if (section === 'career') {
     const career = getCareerDef(sim.careerId);
     const tier = getCareerLevelDef(sim.careerId, sim.careerLevel);
     const next = career.levels[sim.careerLevel] ?? null;
-    const isChild = sim.appearance.ageGroup === 'child';
+    const stage = getSimAgeGroup(sim);
+    const stageMeta = AGE_STAGE_META[stage];
+    const cannotWork = !stageMeta.canWorkFullTime;
+    const isRetired = Boolean(sim.isRetired);
+    const dailyPension = calculateDailyPension(sim, tier.salary);
     const atWork = sim.currentAction?.hobbyKind === 'work_shift';
+    const atSchool = sim.currentAction?.hobbyKind === 'school_day';
+    const atPartTime = sim.currentAction?.hobbyKind === 'part_time_shift';
     const perf = Math.round(sim.careerPerformance ?? 0);
     const skillNow = sim.skills[career.primarySkill]?.level ?? 1;
+
+    if (stage === 'child' || stage === 'teen') {
+      action = { label: t('more'), run: onOpenSkillsDrawer };
+      const sc = ensureSchoolProgress(sim);
+      const sched = stage === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
+      const gradeColor = getSchoolGradeColor(sc.grade);
+      const hwDone = sc.homeworkDoneDay === state.day;
+      const projDef = sc.projectKind ? SCHOOL_PROJECTS.find((p) => p.id === sc.projectKind) : undefined;
+      const ptJob = stage === 'teen' ? getPartTimeJobDef(sim.partTimeJobId) : undefined;
+      const ptLvl = Math.min(3, Math.max(1, sim.partTimeLevel ?? 1));
+
+      body = (
+        <div className="grid grid-cols-2 gap-3">
+          {/* School column */}
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex items-center gap-2">
+              <span
+                className="w-7 h-7 rounded-lg flex items-center justify-center font-extrabold text-sm text-slate-950 shrink-0"
+                style={{ backgroundColor: gradeColor }}
+                title={getSchoolGradeLabel(sc.grade)}
+              >
+                {sc.grade}
+              </span>
+              <div className="min-w-0">
+                <div className="text-[12px] font-extrabold text-white leading-tight truncate">
+                  {sched.title}
+                </div>
+                <div className="text-[10px] text-sky-300 font-mono-num truncate">
+                  {sched.scheduleLabel} · {Math.round(sc.performance)}%
+                </div>
+              </div>
+            </div>
+            <Bar value={sc.performance} color={gradeColor} />
+            <div className="flex items-center gap-1.5 pt-0.5">
+              <button
+                type="button"
+                disabled={atSchool || !onGoToSchool}
+                onClick={() => onGoToSchool?.(sim.id)}
+                className={`hud-press flex-1 min-h-[28px] px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${
+                  atSchool
+                    ? 'bg-white/8 text-slate-400 cursor-not-allowed'
+                    : 'bg-sky-400 hover:bg-sky-300 text-slate-950 cursor-pointer'
+                }`}
+              >
+                <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{atSchool ? 'На уроках' : 'До школи'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={!onDoHomework}
+                onClick={() => onDoHomework?.(sim.id)}
+                title={hwDone ? 'Домашнє завдання виконано сьогодні' : 'Виконати домашнє завдання'}
+                className={`hud-press min-h-[28px] px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
+                  hwDone
+                    ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35'
+                    : 'bg-white/10 hover:bg-white/18 text-white'
+                }`}
+              >
+                <BookOpen className="w-3 h-3 shrink-0" />
+                {hwDone ? 'ДЗ ✓' : 'ДЗ'}
+              </button>
+            </div>
+          </div>
+
+          {/* Right column: Elementary projects OR Teen part-time job */}
+          {stage === 'teen' ? (
+            <div className="min-w-0 flex flex-col justify-between gap-1.5">
+              {ptJob ? (
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-white truncate">{ptJob.titles[ptLvl - 1]}</div>
+                  <div className="text-[10px] text-amber-300 font-mono-num">
+                    §{ptJob.salaries[ptLvl - 1]} · {ptJob.shiftLabel}
+                  </div>
+                </div>
+              ) : (
+                <div className="text-[11px] text-slate-300 leading-snug">
+                  Після школи підліток може взяти підробіток (15:00–19:00).
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={atPartTime}
+                onClick={() => (ptJob && onGoToPartTimeJob ? onGoToPartTimeJob(sim.id) : onOpenSkillsDrawer())}
+                className={`hud-press w-full min-h-[28px] px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${
+                  atPartTime
+                    ? 'bg-white/8 text-slate-400 cursor-not-allowed'
+                    : ptJob
+                    ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
+                    : 'bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/35 text-amber-100 cursor-pointer'
+                }`}
+              >
+                <Briefcase className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {atPartTime ? 'На зміні' : ptJob ? 'На підробіток' : 'Обрати підробіток'}
+                </span>
+              </button>
+            </div>
+          ) : (
+            <div className="min-w-0 flex flex-col justify-between gap-1.5">
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold text-white truncate">
+                  {projDef ? `${projDef.icon} ${projDef.label}` : 'Шкільний проєкт'}
+                </div>
+                {projDef ? (
+                  <>
+                    <Bar value={sc.projectProgress} color="#a78bfa" thin />
+                    <div className="text-[10px] text-violet-200">
+                      {sc.projectProgress >= 100
+                        ? 'Готовий! Віднесіть до школи'
+                        : `Готовність: ${sc.projectProgress}%`}
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-[10px] text-slate-400 leading-snug">
+                    {hwDone ? 'Домашнє завдання готове ✓' : 'Виконайте ДЗ або проєкт для оцінки A.'}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={onOpenSkillsDrawer}
+                className="hud-press w-full min-h-[28px] px-2 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/35 text-violet-100 text-[11px] font-bold cursor-pointer truncate"
+              >
+                Проєкти ({sc.projectCompletedCount})
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    } else {
     body = (
       <div className="grid grid-cols-2 gap-4">
         <div className="min-w-0 space-y-1.5">
           <div className="flex items-center gap-2">
             <Briefcase className="w-4 h-4 text-emerald-300 shrink-0" />
             <div className="min-w-0">
-              <div className="text-[13px] font-extrabold text-white leading-tight truncate">{tier.title}</div>
+              <div className="text-[13px] font-extrabold text-white leading-tight truncate">
+                {isRetired ? 'На пенсії' : cannotWork ? stageMeta.label : tier.title}
+              </div>
               <div className="text-[10px] text-emerald-300 truncate">
-                {career.name} · {t('levelShort')} {sim.careerLevel}/{career.levels.length}
+                {isRetired
+                  ? `§${dailyPension} / день · ${career.name}`
+                  : cannotWork
+                  ? stageMeta.summary
+                  : `${career.name} · ${t('levelShort')} ${sim.careerLevel}/${career.levels.length}`}
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-3 text-[11px]">
-            <span className="font-bold text-amber-300 font-mono-num" title={t('salary')}>
-              §{tier.salary}
-            </span>
-            <span className="flex items-center gap-1 text-slate-300 font-mono-num" title={t('schedule')}>
-              <Clock className="w-3 h-3" />
-              {pad(career.shiftStart)}–{pad(career.shiftEnd)}
-            </span>
-          </div>
-          <div title={`${t('performance')} ${perf}%`}>
-            <Bar value={perf} color="#34d399" />
-          </div>
+          {!isRetired && !cannotWork && (
+            <>
+              <div className="flex items-center gap-3 text-[11px]">
+                <span className="font-bold text-amber-300 font-mono-num" title={t('salary')}>
+                  §{tier.salary}
+                </span>
+                <span className="flex items-center gap-1 text-slate-300 font-mono-num" title={t('schedule')}>
+                  <Clock className="w-3 h-3" />
+                  {pad(career.shiftStart)}–{pad(career.shiftEnd)}
+                </span>
+              </div>
+              <div title={`${t('performance')} ${perf}%`}>
+                <Bar value={perf} color="#34d399" />
+              </div>
+            </>
+          )}
         </div>
         <div className="min-w-0 flex flex-col gap-1.5">
-          {next ? (
+          {isRetired ? (
+            <div className="text-[11px] text-violet-200 leading-snug">
+              Щоденна пенсія §{dailyPension} надходить щоранку о 09:00.
+            </div>
+          ) : next ? (
             <div className="text-[11px] leading-tight min-w-0" title={t('nextPromotion')}>
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-white truncate">
@@ -196,24 +491,34 @@ export const SimInfoPanel: React.FC<Props> = ({
           )}
           <button
             type="button"
-            disabled={isChild || atWork}
+            disabled={cannotWork || isRetired || atWork}
             onClick={() => onGoToWork(sim.id)}
             className={`hud-press w-full min-h-[30px] rounded-xl text-[12px] font-bold flex items-center justify-center gap-1.5 ${
-              isChild || atWork
+              cannotWork || isRetired || atWork
                 ? 'bg-white/8 text-slate-400 cursor-not-allowed'
                 : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
             }`}
           >
             <Briefcase className="w-3.5 h-3.5" />
-            {isChild ? t('childStudies') : atWork ? t('atWork') : t('goToWork')}
+            {isRetired
+              ? 'На пенсії'
+              : cannotWork
+              ? t('childStudies')
+              : atWork
+              ? t('atWork')
+              : t('goToWork')}
           </button>
         </div>
       </div>
     );
+    }
   }
 
   if (section === 'relationships') {
     action = { label: t('community'), run: onOpenSocialDrawer };
+    if (onOpenFamilyTree) {
+      secondaryAction = { label: tr.lang === 'en' ? 'Family Tree' : 'Дерево роду', run: onOpenFamilyTree };
+    }
     const others = state.sims.filter((s) => s.id !== sim.id);
     const rows = others.map((other) => {
       const rel = getRelationship(state.relationships, sim.id, other.id);
@@ -225,25 +530,33 @@ export const SimInfoPanel: React.FC<Props> = ({
         <div className="text-[12px] text-slate-400 text-center py-2">{t('noRelations')}</div>
       ) : (
         <div className="flex gap-1.5 overflow-x-auto thin-scroll pb-1">
-          {rows.map(({ other, rel, status }) => (
-            <button
-              key={other.id}
-              type="button"
-              onClick={() => !other.isVisitor && onSelectSim(other.id)}
-              className="hud-press w-[78px] shrink-0 flex flex-col items-center gap-1 rounded-xl bg-white/5 hover:bg-white/10 px-1.5 py-1 cursor-pointer"
-              aria-label={`${other.name}: ${other.isVisitor ? t('visitor') : tr.rel(status.label)}`}
-              title={`${other.name} · ${other.isVisitor ? t('visitor') : tr.rel(status.label)} · ${t('friendship')} ${Math.round(rel.friendship)} · ${t('romance')} ${Math.round(rel.romance)}`}
-            >
-              <SimPortrait appearance={other.appearance} name={other.name} size={34} />
-              <span className="text-[10px] leading-none font-bold truncate max-w-full" style={{ color: status.color }}>
-                {other.name.split(' ')[0]}
-              </span>
-              <span className="w-full space-y-[3px]">
-                <Bar value={(rel.friendship + 100) / 2} color="#34d399" thin />
-                <Bar value={rel.romance} color="#f472b6" thin />
-              </span>
-            </button>
-          ))}
+          {rows.map(({ other, rel, status }) => {
+            const familyLbl = getDirectionalFamilyLabel(sim, other, rel);
+            return (
+              <button
+                key={other.id}
+                type="button"
+                onClick={() => !other.isVisitor && onSelectSim(other.id)}
+                className="hud-press w-[78px] shrink-0 flex flex-col items-center gap-1 rounded-xl bg-white/5 hover:bg-white/10 px-1.5 py-1 cursor-pointer"
+                aria-label={`${other.name}: ${familyLbl ?? (other.isVisitor ? t('visitor') : tr.rel(status.label))}`}
+                title={`${other.name}${familyLbl ? ` (${familyLbl})` : ''} · ${other.isVisitor ? t('visitor') : tr.rel(status.label)} · ${t('friendship')} ${Math.round(rel.friendship)} · ${t('romance')} ${Math.round(rel.romance)}`}
+              >
+                <SimPortrait appearance={other.appearance} name={other.name} size={34} />
+                <span className="text-[10px] leading-none font-bold truncate max-w-full" style={{ color: status.color }}>
+                  {other.name.split(' ')[0]}
+                </span>
+                {familyLbl && (
+                  <span className="text-[9px] leading-none text-pink-200 truncate max-w-full">{familyLbl}</span>
+                )}
+                <span className="w-full space-y-[3px]">
+                  <Bar value={(rel.friendship + 100) / 2} color="#34d399" thin />
+                  {!familyLbl || familyLbl === 'Чоловік' || familyLbl === 'Дружина' || familyLbl === 'Пара' ? (
+                    <Bar value={rel.romance} color="#f472b6" thin />
+                  ) : null}
+                </span>
+              </button>
+            );
+          })}
           {rows.length > 0 && friends.length > 0 && (
             <span className="w-px shrink-0 self-stretch my-2 bg-white/10" aria-hidden="true" />
           )}
@@ -265,12 +578,91 @@ export const SimInfoPanel: React.FC<Props> = ({
   }
 
   if (section === 'personality') {
+    if (onOpenFamilyTree) {
+      action = { label: tr.lang === 'en' ? 'Family Tree' : 'Дерево роду', run: onOpenFamilyTree };
+    }
     const emo = getSimEmotion(sim, dayTime);
     const EmoIcon = EMOTION_ICON[emo.id];
     const moodlets = (sim.moodlets ?? []).filter((m) => m.expiresAtDayTime > dayTime);
     const memories = (sim.memories ?? []).slice(-3).reverse();
+    const agingOn = state.agingEnabled ?? DEFAULT_AGING_ENABLED;
+    const lifespan = state.lifespan ?? DEFAULT_LIFESPAN;
+    const life = getSimLifeProgress(sim, lifespan);
+    const stageLabel = tr.lang === 'en' ? life.meta.labelEn : life.meta.label;
+    const nextLabel = life.nextStage
+      ? tr.lang === 'en'
+        ? AGE_STAGE_META[life.nextStage].labelEn
+        : AGE_STAGE_META[life.nextStage].label
+      : null;
+
     body = (
       <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+        {/* Life stage & aging bar */}
+        <div className="col-span-2 flex items-center gap-2.5 pb-1.5 border-b border-white/8">
+          <div className="flex-1 min-w-0 space-y-1">
+            <div className="flex items-center justify-between gap-2 text-[11px] leading-none">
+              <span className="font-bold truncate" style={{ color: life.meta.accentColor }}>
+                {stageLabel}
+              </span>
+              <span className="text-[10px] text-slate-400 font-mono-num shrink-0">
+                {!agingOn
+                  ? tr.lang === 'en'
+                    ? 'Aging off'
+                    : 'Старіння вимк.'
+                  : nextLabel
+                  ? `${formatDaysLeft(life.remainingDays, tr.lang)} → ${nextLabel}`
+                  : `${formatDaysLeft(life.remainingDays, tr.lang)}`}
+              </span>
+            </div>
+            <Bar value={life.percent} color={life.meta.accentColor} low={life.stage === 'elder' && life.isFinalDays} thin />
+          </div>
+          {life.nextStage && (
+            <button
+              type="button"
+              onClick={() => onCelebrateBirthday(sim.id)}
+              title={
+                tr.lang === 'en'
+                  ? `Celebrate birthday → ${nextLabel}`
+                  : `День народження → ${nextLabel}`
+              }
+              className="hud-press h-7 px-2 rounded-lg bg-white/8 hover:bg-amber-400/20 text-amber-200 text-[10px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap"
+            >
+              <Cake className="w-3 h-3" />
+              {tr.lang === 'en' ? 'Age up' : 'ДН'}
+            </button>
+          )}
+        </div>
+
+        {/* Active Pregnancy tracker */}
+        {(() => {
+          const preg = getPregnancyProgress(sim, dayTime);
+          if (!preg) return null;
+          return (
+            <div className="col-span-2 flex items-center gap-2.5 pb-1.5 border-b border-white/8">
+              <div className="flex-1 min-w-0 space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px] leading-none">
+                  <span className="font-bold text-pink-300 truncate">
+                    Вагітність · {preg.trimester}-й триместр
+                  </span>
+                  <span className="text-[10px] text-slate-300 font-mono-num shrink-0">
+                    {preg.isReadyForBirth ? 'Пологи!' : formatDaysLeft(preg.remainingDays, tr.lang)}
+                  </span>
+                </div>
+                <Bar value={preg.percent} color="#f472b6" thin />
+              </div>
+              {(preg.isReadyForBirth || preg.percent >= 88) && onDeliverBaby && (
+                <button
+                  type="button"
+                  onClick={() => onDeliverBaby(sim.id)}
+                  className="hud-press h-7 px-2.5 rounded-lg bg-pink-400 hover:bg-pink-300 text-slate-950 text-[10px] font-bold shrink-0 cursor-pointer whitespace-nowrap"
+                >
+                  Народити
+                </button>
+              )}
+            </div>
+          );
+        })()}
+
         <div className="min-w-0 space-y-1.5">
           <div className="flex items-center gap-2">
             <span
@@ -333,24 +725,47 @@ export const SimInfoPanel: React.FC<Props> = ({
     ];
     body = (
       <div className="space-y-2">
-        <div className="grid grid-cols-[1.9fr_repeat(5,1fr)] gap-1.5">
-          <div className="rounded-xl bg-white/5 px-2 py-1 flex items-center gap-1.5 min-w-0" title={t('carrying')}>
-            <Hand className="w-4 h-4 text-amber-300 shrink-0" />
-            <span className="text-[10px] font-semibold text-white leading-tight line-clamp-2">
-              {sim.carryingProp === 'ingredients'
-                ? t('ingredients')
-                : sim.carryingProp === 'plate'
-                ? t('plate')
-                : t('nothingCarried')}
-            </span>
-          </div>
-          {made.map(([label, n]) => (
-            <div key={label} className="rounded-xl bg-white/5 py-1 text-center min-w-0" title={label}>
-              <div className="text-[13px] font-extrabold text-white font-mono-num leading-none">{n}</div>
-              <div className="text-[9px] text-slate-400 truncate px-0.5 mt-0.5">{label}</div>
+        {mobile ? (
+          <div className="space-y-1.5">
+            <div className="rounded-xl bg-white/5 px-2.5 py-1.5 flex items-center gap-2 min-w-0" title={t('carrying')}>
+              <Hand className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="text-[11px] font-semibold text-white truncate">
+                {sim.carryingProp === 'ingredients'
+                  ? t('ingredients')
+                  : sim.carryingProp === 'plate'
+                  ? t('plate')
+                  : t('nothingCarried')}
+              </span>
             </div>
-          ))}
-        </div>
+            <div className="grid grid-cols-5 gap-1">
+              {made.map(([label, n]) => (
+                <div key={label} className="rounded-xl bg-white/5 py-1 text-center min-w-0" title={label}>
+                  <div className="text-[13px] font-extrabold text-white font-mono-num leading-none">{n}</div>
+                  <div className="text-[9px] text-slate-400 truncate px-0.5 mt-0.5">{label}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-[1.9fr_repeat(5,1fr)] gap-1.5">
+            <div className="rounded-xl bg-white/5 px-2 py-1 flex items-center gap-1.5 min-w-0" title={t('carrying')}>
+              <Hand className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="text-[10px] font-semibold text-white leading-tight line-clamp-2">
+                {sim.carryingProp === 'ingredients'
+                  ? t('ingredients')
+                  : sim.carryingProp === 'plate'
+                  ? t('plate')
+                  : t('nothingCarried')}
+              </span>
+            </div>
+            {made.map(([label, n]) => (
+              <div key={label} className="rounded-xl bg-white/5 py-1 text-center min-w-0" title={label}>
+                <div className="text-[13px] font-extrabold text-white font-mono-num leading-none">{n}</div>
+                <div className="text-[9px] text-slate-400 truncate px-0.5 mt-0.5">{label}</div>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="flex items-center gap-1.5 min-h-[32px]">
           <Gift className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-label={t('rewardItems')} />
           {rewards.length === 0 ? (
@@ -373,10 +788,12 @@ export const SimInfoPanel: React.FC<Props> = ({
     );
   }
 
+  const panelHeight = fixedLow ? (mobile ? 126 : PANEL_MIN_H) : height;
+
   return (
     <section
       className="relative flex flex-col overflow-hidden"
-      style={{ width, height: fixedLow ? PANEL_MIN_H : height }}
+      style={{ width, height: panelHeight }}
       aria-label={t(section)}
     >
       {!fixedLow && (
@@ -393,25 +810,47 @@ export const SimInfoPanel: React.FC<Props> = ({
           <span className="block w-9 h-1 rounded-full bg-white/25" />
         </button>
       )}
-      <header className="flex items-center justify-between gap-2 pl-4 pr-2 pt-1.5 h-6 shrink-0">
+      <header className={`flex items-center justify-between gap-2 ${mobile ? 'pl-3.5 pr-1.5 pt-1.5 h-7' : 'pl-4 pr-2 pt-1.5 h-6'} shrink-0`}>
         <h2 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
           {section === 'relationships' && <Heart className="w-3 h-3 text-pink-400" />}
           {t(section)}
         </h2>
-        {action && (
-          <button
-            type="button"
-            onClick={action.run}
-            className="hud-press h-6 px-2 rounded-full text-[10px] font-semibold text-slate-300 hover:text-white hover:bg-white/8 flex items-center gap-0.5 cursor-pointer"
-          >
-            {action.label}
-            <ChevronRight className="w-3 h-3" />
-          </button>
-        )}
+        <div className="flex items-center gap-1">
+          {secondaryAction && (
+            <button
+              type="button"
+              onClick={secondaryAction.run}
+              className="hud-press h-6 px-2 rounded-full text-[10px] font-semibold text-amber-200 bg-amber-400/12 hover:bg-amber-400/22 flex items-center gap-0.5 cursor-pointer"
+            >
+              {secondaryAction.label}
+            </button>
+          )}
+          {action && (
+            <button
+              type="button"
+              onClick={action.run}
+              className="hud-press h-6 px-2 rounded-full text-[10px] font-semibold text-slate-300 hover:text-white hover:bg-white/8 flex items-center gap-0.5 cursor-pointer"
+            >
+              {action.label}
+              <ChevronRight className="w-3 h-3" />
+            </button>
+          )}
+          {onCollapse && (
+            <button
+              type="button"
+              onClick={onCollapse}
+              className="hud-press w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 flex items-center justify-center cursor-pointer"
+              aria-label={tr.lang === 'en' ? 'Collapse panel' : 'Згорнути панель'}
+              title={tr.lang === 'en' ? 'Collapse panel' : 'Згорнути панель'}
+            >
+              <ChevronDown className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </header>
       <div
         key={section}
-        className={`hud-fade flex-1 min-h-0 px-4 pt-1 pb-2.5 ${
+        className={`hud-fade flex-1 min-h-0 ${mobile ? 'px-3.5 pt-1.5 pb-2.5' : 'px-4 pt-1 pb-2.5'} ${
           section === 'needs' ? 'overflow-hidden' : 'overflow-y-auto thin-scroll'
         }`}
       >

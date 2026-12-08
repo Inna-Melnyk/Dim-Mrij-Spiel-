@@ -50,9 +50,8 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
   const [tab, setTab] = useState<'identity' | 'look' | 'outfit'>('look');
   const [newMemberRole, setNewMemberRole] = useState<FamilyRoleId>('none');
 
-  if (!activeSim) return null;
-
   const updateAppearance = (patch: Partial<SimCharacter['appearance']>) => {
+    if (!activeSim) return;
     onUpdateSim({
       ...activeSim,
       appearance: { ...activeSim.appearance, ...patch },
@@ -60,6 +59,7 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
   };
 
   const toggleTrait = (trait: TraitId) => {
+    if (!activeSim) return;
     const has = activeSim.traits.includes(trait);
     if (has) {
       if (activeSim.traits.length <= 1) return;
@@ -89,7 +89,7 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
       traits: ['friendly', 'creative'],
       appearance: {
         gender: household.length % 2 === 0 ? 'female' : 'male',
-        ageGroup: isChild ? 'child' : 'adult',
+        ageGroup: isChild ? 'child' : 'young_adult',
         bodyBuild: 'average',
         faceShape: 'oval',
         eyeColor: EYE_COLORS[household.length % EYE_COLORS.length],
@@ -115,13 +115,46 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
       currentAction: null,
       careerId: 'designer',
       careerLevel: 1,
-      careerTitle: isChild ? 'Школяр' : 'Асистент-декоратор',
+      careerTitle: isChild ? 'Молодший школяр' : 'Асистент-декоратор',
       careerPerformance: 20,
       moodlets: [],
       memories: [{ id: `mem_join_${Date.now()}`, day: 1, text: 'Приєднався(лась) до сім’ї', emotion: 'happy' }],
+      ageDays: 0,
+      bornOnDay: 1,
     };
     onAddSim(newSim, newMemberRole);
   };
+
+  if (!activeSim) {
+    return (
+      <aside className="fixed top-[62px] right-3 bottom-[132px] z-30 w-[min(370px,calc(100vw-24px))] flex flex-col rounded-2xl bg-[#101b1a]/95 border border-white/14 text-slate-100 shadow-2xl overflow-hidden pointer-events-auto">
+        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10">
+          <h2 className="text-base font-bold tracking-tight">Нове покоління</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer shrink-0"
+            aria-label="Закрити редактор"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="p-5 space-y-4">
+          <p className="text-xs text-slate-300 leading-relaxed">
+            У родинному домі наразі немає мешканців. Оселіть нового персонажа, щоб продовжити історію будинку.
+          </p>
+          <button
+            type="button"
+            onClick={handleCreateSim}
+            className="w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Оселити нового мешканця
+          </button>
+        </div>
+      </aside>
+    );
+  }
 
   return (
     <aside className="fixed top-[62px] right-3 bottom-[132px] z-30 w-[min(370px,calc(100vw-24px))] flex flex-col rounded-2xl bg-[#101b1a]/95 border border-white/14 text-slate-100 shadow-2xl overflow-hidden pointer-events-auto">
@@ -220,44 +253,52 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
         <div className="flex-1 overflow-y-auto thin-scroll p-4 space-y-4">
           {tab === 'look' && (
             <>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <p className="text-xs font-semibold text-slate-300 mb-2">Стать</p>
-                  <div className="grid grid-cols-3 gap-1">
-                    {GENDER_OPTIONS.map((g) => (
-                      <button
-                        key={g.id}
-                        type="button"
-                        onClick={() => updateAppearance({ gender: g.id })}
-                        className={`min-h-[36px] px-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
-                          (activeSim.appearance.gender ?? 'female') === g.id
-                            ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                            : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                        }`}
-                      >
-                        {g.label}
-                      </button>
-                    ))}
-                  </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-300 mb-2">Стать</p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {GENDER_OPTIONS.map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => updateAppearance({ gender: g.id })}
+                      className={`min-h-[36px] px-2 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                        (activeSim.appearance.gender ?? 'female') === g.id
+                          ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
+                          : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
                 </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-300 mb-2">Вік</p>
-                  <div className="grid grid-cols-2 gap-1">
-                    {AGE_GROUP_OPTIONS.map((a) => (
-                      <button
-                        key={a.id}
-                        type="button"
-                        onClick={() => updateAppearance({ ageGroup: a.id })}
-                        className={`min-h-[36px] px-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
-                          (activeSim.appearance.ageGroup ?? 'adult') === a.id
-                            ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                            : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                        }`}
-                      >
-                        {a.label}
-                      </button>
-                    ))}
-                  </div>
+              </div>
+
+              <div>
+                <p className="text-xs font-semibold text-slate-300 mb-2">Вікова стадія</p>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {AGE_GROUP_OPTIONS.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateSim({
+                          ...activeSim,
+                          ageDays: 0,
+                          birthdayWarnedStage: undefined,
+                          isRetired: a.id === 'elder' ? activeSim.isRetired : false,
+                          appearance: { ...activeSim.appearance, ageGroup: a.id },
+                        })
+                      }
+                      className={`min-h-[36px] px-1.5 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer truncate ${
+                        (activeSim.appearance.ageGroup ?? 'young_adult') === a.id
+                          ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
+                          : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                      }`}
+                      title={a.label}
+                    >
+                      {a.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 

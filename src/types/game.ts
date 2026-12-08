@@ -10,6 +10,10 @@ export type SkillKey =
   | 'programming'
   | 'music';
 
+export type ToddlerSkillKey = 'walking' | 'talking' | 'potty' | 'thinking' | 'imagination';
+
+export type InfantMilestoneId = 'hold_head' | 'roll_over' | 'crawl' | 'first_puree';
+
 export type SimEmotionId =
   | 'happy'
   | 'excited'
@@ -33,7 +37,16 @@ export type TraitId =
   | 'gardener';
 
 export type GenderId = 'female' | 'male' | 'neutral';
-export type AgeGroupId = 'child' | 'teen' | 'adult' | 'elder';
+export type AgeGroupId =
+  | 'newborn'
+  | 'infant'
+  | 'toddler'
+  | 'child'
+  | 'teen'
+  | 'young_adult'
+  | 'adult'
+  | 'elder';
+export type LifespanMode = 'short' | 'normal' | 'long';
 export type BodyBuildId = 'slim' | 'average' | 'athletic' | 'curvy';
 export type FaceShapeId = 'oval' | 'round' | 'angular' | 'heart';
 export type EyebrowStyleId = 'natural' | 'arched' | 'thick';
@@ -63,6 +76,7 @@ export type ActiveDrawer =
   | null
   | 'cas'
   | 'skills'
+  | 'family'
   | 'events'
   | 'social'
   | 'scenarios'
@@ -97,6 +111,7 @@ export interface SkillProgress {
 }
 
 export type SimSkills = Record<SkillKey, SkillProgress>;
+export type ToddlerSkills = Record<ToddlerSkillKey, SkillProgress>;
 
 export interface SimAppearance {
   gender?: GenderId;
@@ -141,6 +156,23 @@ export type CareerId =
   | 'scientist'
   | 'musician'
   | 'designer';
+
+export type SchoolGrade = 'F' | 'D' | 'C' | 'B' | 'A';
+
+export type SchoolProjectKind = 'solar_system' | 'volcano' | 'robot_model' | 'bridge_design';
+
+export type PartTimeJobId = 'barista' | 'courier' | 'tutor' | 'shop_clerk';
+
+export interface SchoolProgress {
+  grade: SchoolGrade;
+  performance: number; // 0..100
+  homeworkDoneDay?: number;
+  attendedDay?: number;
+  projectKind?: SchoolProjectKind;
+  projectProgress: number; // 0..100
+  projectCompletedCount: number;
+  honorRollEarned?: boolean;
+}
 
 export interface CareerLevelDef {
   level: number;
@@ -207,7 +239,8 @@ export type MealRecipeId =
   | 'pasta_bolognese'
   | 'borscht'
   | 'grilled_salmon'
-  | 'berry_cake';
+  | 'berry_cake'
+  | 'birthday_cake';
 
 export interface ServedMealState {
   recipeId: MealRecipeId;
@@ -216,6 +249,8 @@ export interface ServedMealState {
   servingsLeft: number;
   quality: 'home' | 'tasty' | 'chef';
   hungerRestore: number;
+  isBirthdayCake?: boolean;
+  candlesLit?: boolean;
 }
 
 export type SocialTone = 'friendly' | 'funny' | 'romantic' | 'conflict';
@@ -239,6 +274,8 @@ export interface SocialInteractionDef {
   setsFamilyRole?: FamilyRoleId;
   isBreakup?: boolean;
   triggersEmotion?: SimEmotionId;
+  triggersPregnancy?: boolean;
+  isBellyTalk?: boolean;
 }
 
 export interface SimRelationship {
@@ -316,11 +353,32 @@ export interface SimAction {
     | 'serve_meal'
     | 'eat_meal'
     | 'work_shift'
-    | 'change_look';
+    | 'change_look'
+    | 'blow_candles'
+    | 'baby_care'
+    | 'teach_toddler'
+    | 'toddler_practice'
+    | 'school_day'
+    | 'part_time_shift'
+    | 'do_homework'
+    | 'school_project'
+    | 'help_homework';
   paintingStyle?: PaintingStyleId;
   cropType?: CropTypeId;
   projectType?: ProgrammingProjectTypeId;
   recipeId?: MealRecipeId;
+  babyCareKind?:
+    | 'feed'
+    | 'diaper'
+    | 'rock'
+    | 'coo'
+    | 'tummy_time'
+    | 'first_food'
+    | 'crib_rock'
+    | 'smile';
+  toddlerSkill?: ToddlerSkillKey;
+  toddlerSkillXp?: number;
+  schoolProjectKind?: SchoolProjectKind;
   chainId?: string;
   carryProp?: 'ingredients' | 'plate';
   carryColor?: string;
@@ -334,7 +392,18 @@ export interface SimAction {
     setsFamilyRole?: FamilyRoleId;
     isBreakup?: boolean;
     triggersEmotion?: SimEmotionId;
+    triggersPregnancy?: boolean;
+    isBellyTalk?: boolean;
   };
+}
+
+export interface PregnancyState {
+  partnerId: string;
+  partnerName: string;
+  startedAtDayTime: number;
+  durationDays: number;
+  trimesterNotified: 1 | 2 | 3;
+  readyForBirth?: boolean;
 }
 
 export interface SimCharacter {
@@ -364,6 +433,57 @@ export interface SimCharacter {
   memories?: SimMemory[];
   isVisitor?: boolean;
   visitorFriendId?: string;
+  /** Fractional in-game days lived in the current life stage (0 .. stageDuration). */
+  ageDays?: number;
+  /** Bonus longevity days earned during Elder stage from Fitness / Active trait. */
+  elderExtraDays?: number;
+  /** Stage id for which the 1-day-left birthday/passing warning was already shown. */
+  birthdayWarnedStage?: AgeGroupId;
+  /** Original hair color stored before natural graying in Elder stage. */
+  naturalHairColor?: string;
+  /** Retired elder receiving daily pension instead of working shifts. */
+  isRetired?: boolean;
+  pensionAmount?: number;
+  lastPensionDay?: number;
+  /** In-game day the Sim was born (or joined). */
+  bornOnDay?: number;
+  /** Parent Sim IDs for family tree lineage. */
+  parentIds?: string[];
+  /** Active pregnancy state until birth of a newborn. */
+  pregnancy?: PregnancyState;
+  /** Toddler development skills (1..5): walking, talking, potty, thinking, imagination. */
+  toddlerSkills?: ToddlerSkills;
+  /** Unlocked Infant development milestones (hold head, roll over, crawl, first puree). */
+  infantMilestones?: InfantMilestoneId[];
+  /** Elementary / High School attendance, grades, daily homework & school projects. */
+  school?: SchoolProgress;
+  /** Teen part-time job id (available during Teen stage). */
+  partTimeJobId?: PartTimeJobId;
+  /** Teen part-time job level (1..3). */
+  partTimeLevel?: number;
+  /** Last in-game day teen completed a part-time shift. */
+  lastPartTimeDay?: number;
+  /** Last in-game day morning school reminder was sent. */
+  schoolRemindedDay?: number;
+  /** Generational rank within the household dynasty (1 = founder, 2 = child, 3 = grandchild...). */
+  generation?: number;
+}
+
+export interface DeceasedSimRecord {
+  id: string;
+  name: string;
+  aspiration: string;
+  diedOnDay: number;
+  bornOnDay: number;
+  careerTitle: string;
+  topSkillLevel: number;
+  appearance: SimAppearance;
+  parentIds?: string[];
+  generation?: number;
+  traits?: TraitId[];
+  spouseId?: string;
+  spouseName?: string;
+  memories?: SimMemory[];
 }
 
 export interface FurnitureInteraction {
@@ -418,6 +538,9 @@ export interface PlacedFurniture {
   activeCookingColor?: string;
   /** Mailbox: last in-game day the mail was collected. */
   lastMailDay?: number;
+  /** Memorial urn / tombstone inscription for a passed household member. */
+  memorialSimName?: string;
+  memorialEpitaph?: string;
 }
 
 export type FloorPattern =
@@ -460,6 +583,11 @@ export interface WallStyle {
   packId?: string;
 }
 
+export interface WallSideCoating {
+  styleId: string;
+  color?: string;
+}
+
 export interface WallSegment {
   id: string;
   x: number;
@@ -467,6 +595,23 @@ export interface WallSegment {
   orientation: 'h' | 'v';
   opening?: 'none' | 'window' | 'door';
   openingColor?: string;
+  /** Coating on North (-Z for 'h') or West (-X for 'v') wall face */
+  coatA?: WallSideCoating;
+  /** Coating on South (+Z for 'h') or East (+X for 'v') wall face */
+  coatB?: WallSideCoating;
+}
+
+export type RoofShapeId = 'gable' | 'hip' | 'flat' | 'none';
+
+export interface RoofSection {
+  id: string;
+  minX: number; // inclusive grid cell X
+  minZ: number; // inclusive grid cell Z
+  maxX: number; // exclusive grid bound X (width = maxX - minX >= 1)
+  maxZ: number; // exclusive grid bound Z (depth = maxZ - minZ >= 1)
+  shape?: Exclude<RoofShapeId, 'none'>;
+  orientation?: 'x' | 'z';
+  color?: string;
 }
 
 export interface HouseLayout {
@@ -477,6 +622,9 @@ export interface HouseLayout {
   wallColor?: string; // optional custom color override for walls
   doorColor?: string; // default color for doors
   windowColor?: string; // default color for windows
+  roofStyle?: RoofShapeId; // default 'gable'
+  roofColor?: string; // default '#475569'
+  roofSections?: RoofSection[]; // optional custom roof sections; when undefined/empty, auto-roof covers enclosed rooms
   walls: WallSegment[];
   furniture: PlacedFurniture[];
   /** Version of the yard layout (fence, mailbox, bin) seeded into this lot. */
@@ -543,7 +691,11 @@ export interface AchievementDef {
     | 'scenariosCompleted'
     | 'partiesHosted'
     | 'visitsMade'
-    | 'daysPlayed';
+    | 'daysPlayed'
+    | 'maxGeneration'
+    | 'schoolProjectsCompleted'
+    | 'honorStudents'
+    | 'eldersHonored';
 }
 
 export interface FriendProfile {
@@ -628,5 +780,10 @@ export interface GameState {
   activeScenarioStartDay: number;
   completedScenarioIds: string[];
   stats: GameStats;
+  /** Lifecycle & aging preferences (defaults: agingEnabled = true, lifespan = 'normal'). */
+  agingEnabled?: boolean;
+  lifespan?: LifespanMode;
+  /** Archive of passed elders so family memory and dynasty history persist. */
+  deceasedSims?: DeceasedSimRecord[];
   lastSavedAt: number;
 }

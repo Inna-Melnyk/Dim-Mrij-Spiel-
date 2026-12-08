@@ -119,7 +119,7 @@ export const SERVED_MEAL_EAT_MINUTES = 12;
 /** Toilet: 10 game minutes, bladder back to 100. */
 export const TOILET_MINUTES = 10;
 
-const isBed = (catalogId?: string) => !!catalogId && catalogId.startsWith('bed_');
+const isBed = (catalogId?: string) => !!catalogId && (catalogId.startsWith('bed_') || catalogId === 'baby_crib');
 
 // ---------------------------------------------------------------------------------------------
 // Work and hobbies: realistic length in game minutes
@@ -177,6 +177,12 @@ const MINUTES_BY_ID: Record<string, number> = {
   stretch_mat: 20, walk_treadmill: 30, watch_videos: 30, browse_web: 30, write_blog: 60, study_desk: 60,
   read_cookbook: 45, karaoke: 30, draw_crayons: 30, tidy_toys: 10, talk_plant: 10, feed_birds: 15,
   toss_coin: 2, float_pool: 30, send_letter: 5,
+  blow_candles: 15, eat_cake_slice: 12, mourn_memorial: 20, recall_memories: 15,
+  admire_bassinet: 8, baby_feed: 14, baby_diaper: 10, baby_rock: 15, baby_coo: 10,
+  baby_crib_rock: 12, baby_smile: 6, baby_tummy_time: 18, baby_first_food: 16,
+  use_potty: 12, teach_walking: 22, teach_talking: 20, teach_potty: 18, teach_thinking: 20, teach_imagination: 20,
+  toddler_walk: 20, toddler_talk: 18, toddler_imagine: 20, toddler_potty: 12, toddler_blocks: 25,
+  study_school_desk: 30, do_homework: 45, school_project: 65, help_homework: 35,
   // short social moments (the rest use their animation's length)
   soc_wave_hi: 2, soc_silly_face: 3, soc_wink: 2, soc_tease: 5, soc_high_five: 2, soc_compliment: 5,
   soc_tell_joke: 10, soc_prank: 10, soc_yell: 10,
@@ -202,6 +208,8 @@ function idKey(id: string): string {
 function realisticMinutes(action: SimAction): number | null {
   if (action.isWalkOnly || action.hobbyKind === 'change_look' || action.chainId) return null;
   if (action.hobbyKind === 'work_shift') return WORK_SHIFT_MINUTES;
+  if (action.hobbyKind === 'school_day') return null; // keeps child 360m / teen 270m schedule
+  if (action.hobbyKind === 'part_time_shift') return 240; // 4h teen shift (15:00–19:00)
   if (action.hobbyKind === 'paint_easel' || action.hobbyKind === 'code_project')
     return Math.round(action.durationSec * PROJECT_MINUTES_PER_OLD_STEP);
   if (action.hobbyKind && GARDEN_MINUTES[action.hobbyKind]) return GARDEN_MINUTES[action.hobbyKind];
@@ -301,6 +309,8 @@ const HOBBY_SKILL: Partial<Record<NonNullable<SimAction['hobbyKind']>, SkillKey>
   harvest_garden: 'gardening',
   cook_prep: 'cooking',
   cook_stove: 'cooking',
+  do_homework: 'logic',
+  help_homework: 'charisma',
 };
 
 /** The skill a running action trains (the career skill for work is resolved by the caller). */

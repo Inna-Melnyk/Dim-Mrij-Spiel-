@@ -159,4 +159,23 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('picnic_table', 'Стіл для пікніка', 'garden', 260, ['#b8844c', '#5c3a21', '#94a3b8'], 'Дерев’яний стіл із лавками для обідів надворі.', [
     act('picnic_chat', 'Посидіти', 5, { comfort: 16, social: 10, fun: 8 }, 'sit'),
   ], [2, 1]),
+  item('baby_bassinet', 'Дитяча колиска', 'bedroom', 180, ['#f5e6d3', '#fbcfe8', '#bae6fd', '#d9f99d'], 'Затишна дерев’яна колиска для новонародженого малюка.', [
+    act('admire_bassinet', 'Помилуватися колискою', 3, { fun: 10, comfort: 8 }, 'idle'),
+  ]),
+  item('baby_crib', 'Дитяче ліжечко', 'bedroom', 240, ['#e8d5b7', '#f8fafc', '#fbcfe8', '#bae6fd'], 'Зручне ліжечко з бортиками для сну немовляти й малюка.', [
+    act('crib_sleep', 'Поспати в ліжечку', 8, { energy: 88, comfort: 38 }, 'sleep'),
+  ]),
+  item('toddler_potty', 'Дитячий горщик', 'bath', 65, ['#93c5fd', '#f9a8d4', '#86efac', '#fde68a'], 'Зручний горщик для привчання малюка до самостійності.', [
+    act('use_potty', 'Сходити на горщик', 4, { bladder: 92, hygiene: 18 }, 'sit'),
+  ]),
+  item('toddler_blocks', 'Розвиваючі кубики', 'bedroom', 95, ['#fbbf24', '#f472b6', '#60a5fa', '#34d399'], 'Килимок, різнокольорові кубики та пірамідка для розвитку мислення й уяви малюка.', [
+    act('play_blocks', 'Складати кубики', 5, { fun: 32, comfort: 10 }, 'play'),
+  ]),
+  item('school_desk', 'Шкільна парта з проєктом', 'skills', 145, ['#d8b48a', '#f1f5f9', '#93c5fd', '#f9a8d4'], 'Зручна парта з лампою, підручниками та макетом для домашніх завдань і шкільних проєктів.', [
+    act('study_school_desk', 'Повторити уроки', 5, { fun: 8, comfort: 6 }, 'type', { skillGain: { skill: 'logic', xp: 22 }, statKey: 'booksRead' }),
+  ]),
+  item('memorial_urn', 'Пам’ятна урна', 'garden', 90, ['#cbd5e1', '#d4a94e', '#64748b'], 'Світла пам’ять про близьких попередніх поколінь.', [
+    act('mourn_memorial', 'Вшанувати пам’ять', 6, { comfort: 8, social: 6 }, 'idle'),
+    act('recall_memories', 'Згадати теплі миті', 5, { comfort: 14, fun: 4 }, 'idle'),
+  ]),
 ];

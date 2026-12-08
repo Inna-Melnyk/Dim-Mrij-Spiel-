@@ -14,17 +14,26 @@ export const SECTION_ICONS: Array<{ id: HudSection; icon: LucideIcon; color: str
 
 interface Props {
   openSection: HudSection;
+  panelOpen?: boolean;
   lowNeeds: number;
+  borderClass?: string;
   onSelectSection: (s: HudSection) => void;
 }
 
 /** Six section icons of the active Sim as the tab row of the info card; the chosen section is shown in the info panel below. */
-export const SimControlBar: React.FC<Props> = ({ openSection, lowNeeds, onSelectSection }) => {
+export const SimControlBar: React.FC<Props> = ({
+  openSection,
+  panelOpen = true,
+  lowNeeds,
+  borderClass = 'border-b border-white/10',
+  onSelectSection,
+}) => {
   const { t } = useT();
   return (
-    <nav className="p-1 grid grid-cols-6 gap-1 border-b border-white/10" aria-label={t('household')}>
+    <nav className={`p-1 grid grid-cols-6 gap-1 ${borderClass}`} aria-label={t('household')}>
       {SECTION_ICONS.map(({ id, icon: Icon, color }) => {
-        const on = openSection === id;
+        const selected = openSection === id;
+        const on = selected && panelOpen;
         return (
           <button
             key={id}
@@ -33,12 +42,12 @@ export const SimControlBar: React.FC<Props> = ({ openSection, lowNeeds, onSelect
             aria-pressed={on}
             aria-label={t(id)}
             title={t(id)}
-            className={`hud-press relative h-11 rounded-[18px] flex items-center justify-center cursor-pointer transition-colors ${
-              on ? 'bg-white/16' : 'hover:bg-white/8'
+            className={`hud-press relative h-11 rounded-[16px] flex items-center justify-center cursor-pointer transition-colors ${
+              on ? 'bg-white/16' : selected ? 'bg-white/6 hover:bg-white/10' : 'hover:bg-white/8'
             }`}
             style={on ? { boxShadow: `inset 0 0 0 2px ${color}` } : undefined}
           >
-            <Icon className="w-[22px] h-[22px]" style={{ color: on ? color : '#cbd5e1' }} strokeWidth={2.2} />
+            <Icon className="w-[21px] h-[21px]" style={{ color: on ? color : selected ? color : '#cbd5e1' }} strokeWidth={2.2} />
             {id === 'needs' && lowNeeds > 0 && (
               <span
                 className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center"

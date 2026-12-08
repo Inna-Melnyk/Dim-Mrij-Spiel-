@@ -5,13 +5,18 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { soundEngine } from '../audio/soundEngine';
 import { FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
 import {
+  canPlaceDoorOnWall,
   canPlaceFurniture,
+  canPlaceWindowOnWall,
+  computeAutoRoofRects,
+  getEnclosedIndoorCells,
   getFurnitureFootprint,
   getSimEmotion,
   getSimMood,
   parseFloorTileValue,
 } from '../engine/gameLogic';
-import { getRoomCells } from '../engine/pathfinding';
+import { getRoomCells, getWallZoneCells } from '../engine/pathfinding';
+import { getPregnancyProgress } from '../engine/lifecycle';
 import { LOT, LOT_GATE_CELL, hasMailWaiting, isCellInLot } from '../engine/lot';
 import {
   buildFurnitureModel,
@@ -31,18 +36,22 @@ import {
   FloatingFeedback,
   GameMode,
   HouseLayout,
+  RoofSection,
+  RoofShapeId,
   SimCharacter,
   WallDisplayMode,
   WeatherType,
 } from '../types/game';
 
 export interface BuildToolState {
-  kind: 'select' | 'move' | 'furniture' | 'floor' | 'wall';
+  kind: 'select' | 'move' | 'delete' | 'furniture' | 'floor' | 'wall' | 'wall_paint' | 'roof';
   catalogId?: string;
   color?: string;
   rotation: 0 | 1 | 2 | 3;
   floorStyleId?: string;
   floorColor?: string;
+  wallStyleId?: string;
+  wallColor?: string;
   movingInstanceId?: string;
   wallOpeningMode?: 'build' | 'erase' | 'window' | 'door' | 'move_opening' | 'toggle';
   openingColor?: string;
@@ -51,6 +60,10 @@ export interface BuildToolState {
     opening: 'door' | 'window';
     openingColor?: string;
   };
+  roofToolMode?: 'add' | 'erase';
+  roofShape?: Exclude<RoofShapeId, 'none'>;
+  roofColor?: string;
+  roofOrientation?: 'x' | 'z';
 }
 
 interface SceneViewportProps {
@@ -69,6 +82,14 @@ interface SceneViewportProps {
   floatingFeedbacks: FloatingFeedback[];
   onFloorClick: (gridX: number, gridZ: number, worldX: number, worldZ: number) => void;
   onFloorPaintCells: (cells: Array<{ x: number; z: number }>, isStrokeStart: boolean) => void;
+  /** Tap or swipe along walls, strictly bounded to the touched room or exterior faces. */
+  onWallPaintFaces?: (targets: Array<{ wallId: string; side: 'A' | 'B' }>, isStrokeStart: boolean) => void;
+  /** Long-press drag-to-move start & drop handlers for placed furniture. */
+  onBeginDragMove?: (instanceId: string) => void;
+  onFinishDragMove?: (instanceId: string, gridX: number, gridZ: number) => void;
+  /** Hammer/Delete mode one-tap handlers for furniture and floor tiles. */
+  onDeleteFurnitureAt?: (instanceId: string) => void;
+  onDeleteFloorAt?: (gridX: number, gridZ: number) => void;
   /** Finger/mouse drag with the wall tool: every wall edge along the straight line (build or erase). */
   onWallStroke?: (edges: Array<{ x: number; z: number; orientation: 'h' | 'v' }>, mode: 'build' | 'erase') => void;
   /** Finger/mouse drag with a fence piece: cells along the line, rotation chosen from the drag direction. */
@@ -77,6 +98,10 @@ interface SceneViewportProps {
   onSimClick: (simId: string, screenX: number, screenY: number) => void;
   onWallEdgeClick: (x: number, z: number, orientation: 'h' | 'v') => void;
   onPickWallOpening: (wallId: string) => void;
+  /** Drag-to-draw custom rectangular roof section on the lot grid. */
+  onRoofSectionAdd?: (rect: { minX: number; minZ: number; maxX: number; maxZ: number }) => void;
+  /** Tap a roof section (or cell under it) to erase it. */
+  onRoofSectionEraseAt?: (sectionId: string | null, cellX: number, cellZ: number) => void;
 }
 
 /** Build-mode grid lines covering every cell of the lot. */
@@ -157,10 +182,10 @@ function mergeQuads(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
 const _vec3A = new THREE.Vector3();
 const _skyDayTop = new THREE.Color('#4a90d9');
 const _skyDayBot = new THREE.Color('#d7ecfa');
-const _skySunsetTop = new THREE.Color('#3b4278');
-const _skySunsetBot = new THREE.Color('#f2a679');
-const _skyNightTop = new THREE.Color('#0c1526');
-const _skyNightBot = new THREE.Color('#1f2f4d');
+const _skySunsetTop = new THREE.Color('#2e3568');
+const _skySunsetBot = new THREE.Color('#eb925c');
+const _skyNightTop = new THREE.Color('#040814');
+const _skyNightBot = new THREE.Color('#0c162c');
 const _skyCloudyTop = new THREE.Color('#64748b');
 const _skyCloudyBot = new THREE.Color('#cbd5e1');
 const _skyRainTop = new THREE.Color('#334155');
@@ -169,9 +194,30 @@ const _curTop = new THREE.Color();
 const _curBot = new THREE.Color();
 
 const _sunDay = new THREE.Color('#fff6e5');
-const _sunSunset = new THREE.Color('#ffb170');
-const _sunNight = new THREE.Color('#80a8db');
+const _sunSunset = new THREE.Color('#ff9c54');
+const _sunNight = new THREE.Color('#6d92cf');
 const _sunCur = new THREE.Color();
+
+const _hemiSkyDay = new THREE.Color('#d9eeff');
+const _hemiSkySunset = new THREE.Color('#f6b488');
+const _hemiSkyNight = new THREE.Color('#132240');
+const _hemiGndDay = new THREE.Color('#6ca338');
+const _hemiGndNight = new THREE.Color('#070c16');
+const _rimDay = new THREE.Color('#c4dfff');
+const _rimNight = new THREE.Color('#273d6b');
+const _tvLightCol = new THREE.Color();
+
+interface FixtureLightCandidate {
+  x: number;
+  y: number;
+  z: number;
+  color: number;
+  intensity: number;
+  distance: number;
+  decay: number;
+  priority: number;
+  distSq: number;
+}
 
 const _projVec = new THREE.Vector3();
 
@@ -252,6 +298,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
     >;
     windowBeamMats: THREE.MeshBasicMaterial[];
+    flowerTuftItems: Array<{ group: THREE.Group; cx: number; cz: number }>;
     doors: Array<{
       id: string;
       pivot: THREE.Group;
@@ -278,6 +325,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     furnitureMap: new Map(),
     simMap: new Map(),
     windowBeamMats: [],
+    flowerTuftItems: [],
     doors: [],
     floorSig: '',
     wallSig: '',
@@ -369,7 +417,34 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     skyDome.position.set(6, 0, 6);
     scene.add(skyDome);
 
-    // Studio PBR Environment Reflection (RoomEnvironment)
+    // Twinkling night starfield on upper sky hemisphere (fades in smoothly after dusk)
+    const STAR_COUNT = 180;
+    const starPositions = new Float32Array(STAR_COUNT * 3);
+    for (let i = 0; i < STAR_COUNT; i++) {
+      const u = ((i * 73.137) % 1000) / 1000;
+      const v = ((i * 31.719 + 0.17) % 1000) / 1000;
+      const theta = u * Math.PI * 2;
+      const phi = Math.acos(0.24 + v * 0.74);
+      const r = 57;
+      starPositions[i * 3] = 6 + r * Math.sin(phi) * Math.cos(theta);
+      starPositions[i * 3 + 1] = r * Math.cos(phi);
+      starPositions[i * 3 + 2] = 6 + r * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    const starMat = new THREE.PointsMaterial({
+      color: '#e6eeff',
+      size: 0.44,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      fog: false,
+    });
+    const starPoints = new THREE.Points(starGeo, starMat);
+    starPoints.visible = false;
+    scene.add(starPoints);
+
+    // Studio PBR Environment Reflection (RoomEnvironment — dynamically dimmed at night!)
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
@@ -403,7 +478,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       sceneObjectsRef.current.camTargetLook = null;
     });
 
-    // Balanced warm architectural daylight (rich wall & floor textures, zero white wash-out)
+    // Balanced warm architectural daylight (rich wall & floor textures, realistic dark moonlight at night)
     const hemiLight = new THREE.HemisphereLight('#d9eeff', '#6ca338', 0.66);
     scene.add(hemiLight);
 
@@ -428,13 +503,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     rimLight.position.set(-12, 11, -10);
     scene.add(rimLight);
 
-    const interiorWarmLight = new THREE.PointLight('#ffe0b5', 0.38, 18, 1.5);
-    interiorWarmLight.position.set(5.5, 3.0, 5.5);
-    scene.add(interiorWarmLight);
-
-    const patioLanternLight = new THREE.PointLight('#ffcc80', 0.18, 9, 1.6);
-    patioLanternLight.position.set(4.5, 1.8, 10.6);
-    scene.add(patioLanternLight);
+    // Pre-allocated pool of localized PointLights driven by real placed lamps, fireplaces, active TVs & outdoor lanterns
+    const MAX_FIXTURE_LIGHTS = 14;
+    const fixtureLights: THREE.PointLight[] = [];
+    for (let i = 0; i < MAX_FIXTURE_LIGHTS; i++) {
+      const pl = new THREE.PointLight('#ffe0a8', 0, 5, 1.9);
+      pl.castShadow = false;
+      scene.add(pl);
+      fixtureLights.push(pl);
+    }
+    const fixtureLightScratch: FixtureLightCandidate[] = [];
 
     // Rich sunlit spring meadow lawn with bump depth
     const grassSet = getGrassTextureSet(maxAniso);
@@ -451,33 +529,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     groundMesh.receiveShadow = true;
     scene.add(groundMesh);
 
-    // Exterior-only terracotta foundation trim strips framing the outside of the house walls (never covers interior floor!)
-    const foundationTrimMat = new THREE.MeshStandardMaterial({
-      color: '#a84d28',
-      roughness: 0.8,
-      metalness: 0.02,
-    });
-    const trimBars: Array<[number, number, number, number]> = [
-      [5.5, 0.88, 9.28, 0.14], // back edge outside z=1
-      [5.5, 9.12, 9.28, 0.14], // front edge outside z=9
-      [0.88, 5.0, 0.14, 8.28], // left edge outside x=1
-      [10.12, 5.0, 0.14, 8.28], // right edge outside x=10
-    ];
-    trimBars.forEach(([bx, bz, bw, bd]) => {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.09, bd), foundationTrimMat);
-      bar.position.set(bx, 0.02, bz);
-      bar.receiveShadow = true;
-      scene.add(bar);
-    });
-
-    // Welcome doormat right outside the wooden front door (x=4.5, z=9.22)
-    const doormat = new THREE.Mesh(
-      new THREE.BoxGeometry(0.76, 0.028, 0.44),
-      new THREE.MeshStandardMaterial({ color: '#c48f4f', roughness: 0.94, metalness: 0 })
-    );
-    doormat.position.set(4.5, 0.015, 9.28);
-    doormat.receiveShadow = true;
-    scene.add(doormat);
+    // Note: Exterior foundation plinth & welcome doormat are generated dynamically inside wallGroup
+    // along true outer house perimeters so room extensions always stay flush and seamless.
 
     // Pale cream stepping-stone walkway leading cleanly from the front door across the lawn
     const stoneMat = new THREE.MeshStandardMaterial({ color: '#ebe7de', roughness: 0.84, metalness: 0.02 });
@@ -540,7 +593,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     // (see buildLotYard in data/content.ts), so the player can rebuild the yard freely.
     const fenceGroup = new THREE.Group();
 
-    // Vibrant sunlit front flowerbed beside the porch (pink, sky-blue, yellow blossoms + potted shrub)
+    // Vibrant sunlit front flowerbed beside the porch (automatically hidden where rooms/floors expand!)
     const leafFlowerMat = new THREE.MeshStandardMaterial({ color: '#4d8f34', roughness: 0.8 });
     const flowerPalette = ['#f43f8e', '#60a5fa', '#fde047', '#fb7185', '#93c5fd'];
     const flowerSpots: Array<[number, number]> = [
@@ -548,11 +601,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       [1.6, 10.4], [2.2, 10.55], [2.75, 10.35], [3.2, 10.45],
       [7.8, 9.65], [8.5, 9.85], [9.2, 9.6],
     ];
+    sceneObjectsRef.current.flowerTuftItems = [];
     flowerSpots.forEach(([fx, fz], i) => {
+      const tuftGroup = new THREE.Group();
       const tuft = new THREE.Mesh(new THREE.DodecahedronGeometry(0.19, 1), leafFlowerMat);
       tuft.scale.set(1.25, 0.45, 1.15);
       tuft.position.set(fx, 0.08, fz);
-      fenceGroup.add(tuft);
+      tuftGroup.add(tuft);
       const bMat = new THREE.MeshStandardMaterial({
         color: flowerPalette[i % flowerPalette.length],
         roughness: 0.52,
@@ -564,8 +619,14 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           0.16 + (b % 2) * 0.04,
           fz + Math.sin(b * 2.1 + i) * 0.1
         );
-        fenceGroup.add(bl);
+        tuftGroup.add(bl);
       }
+      fenceGroup.add(tuftGroup);
+      sceneObjectsRef.current.flowerTuftItems.push({
+        group: tuftGroup,
+        cx: Math.floor(fx),
+        cz: Math.floor(fz),
+      });
     });
     scene.add(fenceGroup);
 
@@ -755,6 +816,35 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       lastZ: number;
     } | null = null;
 
+    let wallPaintStroke: {
+      pointerId: number;
+      zoneCells: Set<string>;
+      planeY: number;
+      lastWorldX: number;
+      lastWorldZ: number;
+      paintedKeys: Set<string>;
+    } | null = null;
+
+    let pendingLongPress: {
+      pointerId: number;
+      instanceId: string;
+      startX: number;
+      startY: number;
+      timer: number;
+    } | null = null;
+
+    let dragMove: {
+      pointerId: number;
+      instanceId: string;
+    } | null = null;
+
+    const clearPendingLongPress = () => {
+      if (pendingLongPress) {
+        window.clearTimeout(pendingLongPress.timer);
+        pendingLongPress = null;
+      }
+    };
+
     // Straight-line drag for walls (on grid lines) and fences (along cells), axis-locked like in classic builders
     let lineStroke: {
       pointerId: number;
@@ -768,12 +858,52 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       endZ: number;
     } | null = null;
 
+    let roofStroke: {
+      pointerId: number;
+      startX: number;
+      startZ: number;
+      endX: number;
+      endZ: number;
+    } | null = null;
+
     const strokePreview = new THREE.Group();
     const strokePreviewGeo = new THREE.BoxGeometry(1, 1, 1);
     const strokeMatBuild = new THREE.MeshBasicMaterial({ color: '#fbbf24', transparent: true, opacity: 0.6, depthWrite: false });
     const strokeMatErase = new THREE.MeshBasicMaterial({ color: '#f43f5e', transparent: true, opacity: 0.6, depthWrite: false });
     const strokeMatFence = new THREE.MeshBasicMaterial({ color: '#fde68a', transparent: true, opacity: 0.65, depthWrite: false });
+    const strokeMatRoof = new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.5, depthWrite: false });
+    const strokeMatRoofFloor = new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.24, depthWrite: false });
     scene.add(strokePreview);
+
+    const refreshRoofPreview = () => {
+      strokePreview.clear();
+      const rs = roofStroke;
+      if (!rs) return;
+      const minX = Math.min(rs.startX, rs.endX);
+      const maxX = Math.max(rs.startX, rs.endX) + 1;
+      const minZ = Math.min(rs.startZ, rs.endZ);
+      const maxZ = Math.max(rs.startZ, rs.endZ) + 1;
+      const w = maxX - minX;
+      const d = maxZ - minZ;
+      const cx = (minX + maxX) / 2;
+      const cz = (minZ + maxZ) / 2;
+      // Ground footprint outline
+      const floorPlate = new THREE.Mesh(strokePreviewGeo, strokeMatRoofFloor);
+      floorPlate.position.set(cx, 0.06, cz);
+      floorPlate.scale.set(w, 0.04, d);
+      strokePreview.add(floorPlate);
+      // Elevated 3D roof volume preview
+      const roofVol = new THREE.Mesh(strokePreviewGeo, strokeMatRoof);
+      roofVol.position.set(cx, 2.74, cz);
+      roofVol.scale.set(w + 0.4, 0.62, d + 0.4);
+      strokePreview.add(roofVol);
+    };
+
+    const endRoofStroke = () => {
+      roofStroke = null;
+      strokePreview.clear();
+      if (touchPoints.size === 0) controls.enabled = true;
+    };
 
     const wallEdgesForStroke = (st: NonNullable<typeof lineStroke>) => {
       const edges: Array<{ x: number; z: number; orientation: 'h' | 'v' }> = [];
@@ -919,6 +1049,129 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       return { x: ex, z: ez, orientation: 'h' };
     };
 
+    const findFurnitureHit = (): string | null => {
+      const hits = raycaster.intersectObjects(furnitureGroup.children, true);
+      for (const hit of hits) {
+        let cur: THREE.Object3D | null = hit.object;
+        while (cur && !cur.userData.furnitureId) cur = cur.parent;
+        if (cur?.userData.furnitureId) {
+          return cur.userData.furnitureId as string;
+        }
+      }
+      return null;
+    };
+
+    const findWallOpeningHit = (): string | null => {
+      const hits = raycaster.intersectObjects(wallGroup.children, true);
+      for (const hit of hits) {
+        let cur: THREE.Object3D | null = hit.object;
+        while (cur && !cur.userData.openingWallId) cur = cur.parent;
+        if (cur?.userData.openingWallId) {
+          return cur.userData.openingWallId as string;
+        }
+      }
+      return null;
+    };
+
+    const getAdjCellForWallSide = (
+      seg: { x: number; z: number; orientation: 'h' | 'v' },
+      side: 'A' | 'B'
+    ): { x: number; z: number } => {
+      if (seg.orientation === 'h') {
+        return side === 'A' ? { x: seg.x, z: seg.z - 1 } : { x: seg.x, z: seg.z };
+      }
+      return side === 'A' ? { x: seg.x - 1, z: seg.z } : { x: seg.x, z: seg.z };
+    };
+
+    const findWallFaceHit = (): {
+      wallId: string;
+      side: 'A' | 'B';
+      hitPoint: THREE.Vector3;
+    } | null => {
+      const hits = raycaster.intersectObjects(wallGroup.children, true);
+      const houseWalls = propsRef.current.house.walls;
+      for (const hit of hits) {
+        if (hit.object.userData.ignoreWallHit) continue;
+        let cur: THREE.Object3D | null = hit.object;
+        while (cur && !cur.userData.wallSegId) cur = cur.parent;
+        if (!cur?.userData.wallSegId) continue;
+        const seg = houseWalls.find((w) => w.id === cur!.userData.wallSegId);
+        if (!seg) continue;
+        const n = hit.face?.normal;
+        let side: 'A' | 'B';
+        if (seg.orientation === 'h') {
+          if (n && Math.abs(n.z) >= 0.5) {
+            side = n.z > 0 ? 'B' : 'A';
+          } else {
+            const dz = hit.point.z - seg.z;
+            side = Math.abs(dz) > 0.015 ? (dz > 0 ? 'B' : 'A') : camera.position.z >= seg.z ? 'B' : 'A';
+          }
+        } else {
+          if (n && Math.abs(n.x) >= 0.5) {
+            side = n.x > 0 ? 'B' : 'A';
+          } else {
+            const dx = hit.point.x - seg.x;
+            side = Math.abs(dx) > 0.015 ? (dx > 0 ? 'B' : 'A') : camera.position.x >= seg.x ? 'B' : 'A';
+          }
+        }
+        return { wallId: seg.id, side, hitPoint: hit.point.clone() };
+      }
+      return null;
+    };
+
+    const findRoofSectionHit = (): string | null => {
+      const hits = raycaster.intersectObjects(wallGroup.children, true);
+      for (const hit of hits) {
+        let cur: THREE.Object3D | null = hit.object;
+        while (cur && !cur.userData.roofSectionId) cur = cur.parent;
+        if (cur?.userData.roofSectionId) {
+          return cur.userData.roofSectionId as string;
+        }
+      }
+      return null;
+    };
+
+    /**
+     * Resolves the targeted wall edge for door/window placement & relocation by raycasting
+     * actual 3D wall/opening meshes FIRST (so tall walls select accurately!), then falling
+     * back to the ground plane edge.
+     */
+    const resolveOpeningWallEdge = (): { x: number; z: number; orientation: 'h' | 'v' } | null => {
+      const houseWalls = propsRef.current.house.walls;
+      const hitOpeningId = findWallOpeningHit();
+      if (hitOpeningId) {
+        const seg = houseWalls.find((w) => w.id === hitOpeningId);
+        if (seg) return { x: seg.x, z: seg.z, orientation: seg.orientation };
+      }
+      const hitFace = findWallFaceHit();
+      if (hitFace) {
+        const seg = houseWalls.find((w) => w.id === hitFace.wallId);
+        if (seg) return { x: seg.x, z: seg.z, orientation: seg.orientation };
+      }
+      if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        return computeWallEdgeFromPoint(_vec3A.x, _vec3A.z);
+      }
+      return null;
+    };
+
+    const distPointToSeg2D = (
+      px: number,
+      pz: number,
+      ax: number,
+      az: number,
+      bx: number,
+      bz: number
+    ): number => {
+      const vx = bx - ax;
+      const vz = bz - az;
+      const lenSq = vx * vx + vz * vz;
+      if (lenSq < 1e-6) return Math.hypot(px - ax, pz - az);
+      const t = Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / lenSq));
+      return Math.hypot(px - (ax + t * vx), pz - (az + t * vz));
+    };
+
+    const sweepPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
     const onPointerDown = (ev: PointerEvent) => {
       activePointers.add(ev.pointerId);
       downX = ev.clientX;
@@ -940,8 +1193,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           touchWasMulti = true;
           touchGestureMoved = true;
           prevSingleTouch = null;
-          if (floorStroke) {
-            floorStroke = null;
+          clearPendingLongPress();
+          dragMove = null;
+          floorStroke = null;
+          wallPaintStroke = null;
+          if (roofStroke) {
+            roofStroke = null;
+            strokePreview.clear();
           }
           if (lineStroke) {
             lineStroke = null;
@@ -959,6 +1217,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           return;
         }
       } else if (activePointers.size > 1) {
+        clearPendingLongPress();
+        dragMove = null;
+        wallPaintStroke = null;
         if (floorStroke) {
           floorStroke = null;
           controls.enabled = true;
@@ -967,10 +1228,66 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
 
       const p = propsRef.current;
-      // Immediately update hoveredCell & hoveredWallEdge on touch start so tablet Build/Move ghost appears cleanly
       if (p.mode === 'build') {
         updatePointer(ev);
         raycaster.setFromCamera(pointer, camera);
+
+        // Room/Exterior-bounded swipe painting along wall faces
+        if (p.buildTool.kind === 'wall_paint' && ev.button === 0) {
+          const hit = findWallFaceHit();
+          if (hit) {
+            const seg = p.house.walls.find((w) => w.id === hit.wallId);
+            if (seg) {
+              const adj = getAdjCellForWallSide(seg, hit.side);
+              const { cells: zoneCells } = getWallZoneCells(p.house, adj.x, adj.z);
+              controls.enabled = false;
+              wallPaintStroke = {
+                pointerId: ev.pointerId,
+                zoneCells,
+                planeY: Math.max(0.22, Math.min(2.2, hit.hitPoint.y)),
+                lastWorldX: hit.hitPoint.x,
+                lastWorldZ: hit.hitPoint.z,
+                paintedKeys: new Set([`${hit.wallId}:${hit.side}`]),
+              };
+              p.onWallPaintFaces?.([{ wallId: hit.wallId, side: hit.side }], true);
+              return;
+            }
+          }
+        }
+
+        // Long-press on placed furniture -> grab & drag seamlessly onto target grid cells!
+        if (
+          ev.button === 0 &&
+          (p.buildTool.kind === 'select' ||
+            p.buildTool.kind === 'move' ||
+            (p.buildTool.kind === 'furniture' && p.buildTool.catalogId !== 'fence_wood'))
+        ) {
+          const hitFurnId = findFurnitureHit();
+          if (hitFurnId) {
+            clearPendingLongPress();
+            const ptrId = ev.pointerId;
+            const sx = ev.clientX;
+            const sy = ev.clientY;
+            const timer = window.setTimeout(() => {
+              if (!pendingLongPress || pendingLongPress.pointerId !== ptrId) return;
+              pendingLongPress = null;
+              dragMove = { pointerId: ptrId, instanceId: hitFurnId };
+              controls.enabled = false;
+              prevSingleTouch = null;
+              touchGestureMoved = false;
+              if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+                const gx = Math.floor(_vec3A.x);
+                const gz = Math.floor(_vec3A.z);
+                if (isCellInLot(gx, gz)) {
+                  sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
+                }
+              }
+              propsRef.current.onBeginDragMove?.(hitFurnId);
+            }, 340);
+            pendingLongPress = { pointerId: ptrId, instanceId: hitFurnId, startX: sx, startY: sy, timer };
+          }
+        }
+
         if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
@@ -989,6 +1306,24 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
                 lastZ: gz,
               };
               p.onFloorPaintCells([{ x: gx, z: gz }], true);
+            }
+
+            // Drag-to-draw custom rectangular roof section on the lot grid
+            if (
+              p.buildTool.kind === 'roof' &&
+              (p.buildTool.roofToolMode ?? 'add') === 'add' &&
+              ev.button === 0 &&
+              p.onRoofSectionAdd
+            ) {
+              controls.enabled = false;
+              roofStroke = {
+                pointerId: ev.pointerId,
+                startX: gx,
+                startZ: gz,
+                endX: gx,
+                endZ: gz,
+              };
+              refreshRoofPreview();
             }
 
             // Drag a straight fence line: one piece per cell, turned to follow the drag
@@ -1036,12 +1371,157 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               endZ: vz,
             };
           }
-          sceneObjectsRef.current.hoveredWallEdge = computeWallEdgeFromPoint(_vec3A.x, _vec3A.z);
+          if (
+            p.buildTool.kind === 'wall' &&
+            (wMode === 'door' || wMode === 'window' || wMode === 'move_opening')
+          ) {
+            sceneObjectsRef.current.hoveredWallEdge = resolveOpeningWallEdge();
+          } else {
+            sceneObjectsRef.current.hoveredWallEdge = computeWallEdgeFromPoint(_vec3A.x, _vec3A.z);
+          }
         }
       }
     };
 
     const onPointerMove = (ev: PointerEvent) => {
+      if (pendingLongPress && ev.pointerId === pendingLongPress.pointerId) {
+        if (Math.hypot(ev.clientX - pendingLongPress.startX, ev.clientY - pendingLongPress.startY) > 9) {
+          clearPendingLongPress();
+        }
+      }
+
+      // Live finger/pointer drag-move for picked-up furniture (60fps smooth ghost tracking)
+      if (dragMove && ev.pointerId === dragMove.pointerId) {
+        if (ev.pointerType === 'touch') {
+          touchPoints.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        }
+        const p = propsRef.current;
+        if (p.mode !== 'build') {
+          dragMove = null;
+          if (touchPoints.size === 0) controls.enabled = true;
+          return;
+        }
+        updatePointer(ev);
+        raycaster.setFromCamera(pointer, camera);
+        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+          const gx = Math.floor(_vec3A.x);
+          const gz = Math.floor(_vec3A.z);
+          if (isCellInLot(gx, gz)) {
+            sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
+          }
+        }
+        return;
+      }
+
+      // Room/Exterior-bounded swipe along walls
+      if (wallPaintStroke && ev.pointerId === wallPaintStroke.pointerId) {
+        if (ev.pointerType === 'touch') {
+          touchPoints.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        }
+        const p = propsRef.current;
+        if (p.mode !== 'build' || p.buildTool.kind !== 'wall_paint') {
+          wallPaintStroke = null;
+          if (touchPoints.size === 0) controls.enabled = true;
+          return;
+        }
+        updatePointer(ev);
+        raycaster.setFromCamera(pointer, camera);
+        const directHit = findWallFaceHit();
+        sweepPlane.constant = -wallPaintStroke.planeY;
+        let curX = wallPaintStroke.lastWorldX;
+        let curZ = wallPaintStroke.lastWorldZ;
+        if (directHit) {
+          curX = directHit.hitPoint.x;
+          curZ = directHit.hitPoint.z;
+        } else if (raycaster.ray.intersectPlane(sweepPlane, _vec3A)) {
+          curX = _vec3A.x;
+          curZ = _vec3A.z;
+        }
+
+        const targets: Array<{ wallId: string; side: 'A' | 'B' }> = [];
+        const tryAddFace = (wallId: string, side: 'A' | 'B') => {
+          const key = `${wallId}:${side}`;
+          if (wallPaintStroke!.paintedKeys.has(key)) return;
+          wallPaintStroke!.paintedKeys.add(key);
+          targets.push({ wallId, side });
+        };
+
+        if (directHit) {
+          const seg = p.house.walls.find((w) => w.id === directHit.wallId);
+          if (seg) {
+            const adj = getAdjCellForWallSide(seg, directHit.side);
+            if (wallPaintStroke.zoneCells.has(`${adj.x},${adj.z}`)) {
+              tryAddFace(seg.id, directHit.side);
+            } else {
+              // If user grazed opposite edge while moving within the room, check the opposite side facing zoneCells
+              const opp: 'A' | 'B' = directHit.side === 'A' ? 'B' : 'A';
+              const oppAdj = getAdjCellForWallSide(seg, opp);
+              if (wallPaintStroke.zoneCells.has(`${oppAdj.x},${oppAdj.z}`)) {
+                tryAddFace(seg.id, opp);
+              }
+            }
+          }
+        }
+
+        // Sweep across contiguous wall segments strictly adjacent to zoneCells
+        for (const seg of p.house.walls) {
+          const wcx = seg.orientation === 'h' ? seg.x + 0.5 : seg.x;
+          const wcz = seg.orientation === 'h' ? seg.z : seg.z + 0.5;
+          const dist = distPointToSeg2D(
+            wcx,
+            wcz,
+            wallPaintStroke.lastWorldX,
+            wallPaintStroke.lastWorldZ,
+            curX,
+            curZ
+          );
+          if (dist > 0.56) continue;
+          const adjA = getAdjCellForWallSide(seg, 'A');
+          const adjB = getAdjCellForWallSide(seg, 'B');
+          const inA = wallPaintStroke.zoneCells.has(`${adjA.x},${adjA.z}`);
+          const inB = wallPaintStroke.zoneCells.has(`${adjB.x},${adjB.z}`);
+          if (inA && !inB) {
+            tryAddFace(seg.id, 'A');
+          } else if (inB && !inA) {
+            tryAddFace(seg.id, 'B');
+          } else if (inA && inB) {
+            // Freestanding partition wall inside the same room: pick the side facing the sweep cursor
+            const faceSide: 'A' | 'B' =
+              seg.orientation === 'h' ? (curZ >= seg.z ? 'B' : 'A') : curX >= seg.x ? 'B' : 'A';
+            tryAddFace(seg.id, faceSide);
+          }
+        }
+
+        wallPaintStroke.lastWorldX = curX;
+        wallPaintStroke.lastWorldZ = curZ;
+        if (targets.length > 0) {
+          p.onWallPaintFaces?.(targets, false);
+        }
+        return;
+      }
+
+      if (roofStroke && ev.pointerId === roofStroke.pointerId) {
+        if (ev.pointerType === 'touch') {
+          touchPoints.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        }
+        if (propsRef.current.mode !== 'build' || propsRef.current.buildTool.kind !== 'roof') {
+          endRoofStroke();
+          return;
+        }
+        updatePointer(ev);
+        raycaster.setFromCamera(pointer, camera);
+        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+          const gx = Math.max(LOT.minX, Math.min(LOT.maxX - 1, Math.floor(_vec3A.x)));
+          const gz = Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, Math.floor(_vec3A.z)));
+          if (gx !== roofStroke.endX || gz !== roofStroke.endZ) {
+            roofStroke.endX = gx;
+            roofStroke.endZ = gz;
+            refreshRoofPreview();
+          }
+        }
+        return;
+      }
+
       if (lineStroke && ev.pointerId === lineStroke.pointerId) {
         if (ev.pointerType === 'touch') {
           touchPoints.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -1198,7 +1678,20 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
       updatePointer(ev);
       raycaster.setFromCamera(pointer, camera);
-      if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+      const pHover = propsRef.current;
+      const hoverWallMode = pHover.buildTool.kind === 'wall' ? pHover.buildTool.wallOpeningMode ?? 'build' : null;
+      if (
+        hoverWallMode === 'door' ||
+        hoverWallMode === 'window' ||
+        hoverWallMode === 'move_opening'
+      ) {
+        sceneObjectsRef.current.hoveredWallEdge = resolveOpeningWallEdge();
+        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+          const gx = Math.floor(_vec3A.x);
+          const gz = Math.floor(_vec3A.z);
+          sceneObjectsRef.current.hoveredCell = isCellInLot(gx, gz) ? { x: gx, z: gz } : null;
+        }
+      } else if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
         const gx = Math.floor(_vec3A.x);
         const gz = Math.floor(_vec3A.z);
         if (isCellInLot(gx, gz)) {
@@ -1208,30 +1701,6 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
         sceneObjectsRef.current.hoveredWallEdge = computeWallEdgeFromPoint(_vec3A.x, _vec3A.z);
       }
-    };
-
-    const findFurnitureHit = (): string | null => {
-      const hits = raycaster.intersectObjects(furnitureGroup.children, true);
-      for (const hit of hits) {
-        let cur: THREE.Object3D | null = hit.object;
-        while (cur && !cur.userData.furnitureId) cur = cur.parent;
-        if (cur?.userData.furnitureId) {
-          return cur.userData.furnitureId as string;
-        }
-      }
-      return null;
-    };
-
-    const findWallOpeningHit = (): string | null => {
-      const hits = raycaster.intersectObjects(wallGroup.children, true);
-      for (const hit of hits) {
-        let cur: THREE.Object3D | null = hit.object;
-        while (cur && !cur.userData.openingWallId) cur = cur.parent;
-        if (cur?.userData.openingWallId) {
-          return cur.userData.openingWallId as string;
-        }
-      }
-      return null;
     };
 
     const releaseTouchPointer = (ev: PointerEvent) => {
@@ -1261,16 +1730,74 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
     const onPointerCancel = (ev: PointerEvent) => {
       activePointers.delete(ev.pointerId);
+      clearPendingLongPress();
+      dragMove = null;
       releaseTouchPointer(ev);
+      if (roofStroke && ev.pointerId === roofStroke.pointerId) endRoofStroke();
       if (lineStroke && ev.pointerId === lineStroke.pointerId) endLineStroke();
       if (floorStroke && ev.pointerId === floorStroke.pointerId) {
         floorStroke = null;
+        if (touchPoints.size === 0) controls.enabled = true;
+      }
+      if (wallPaintStroke && ev.pointerId === wallPaintStroke.pointerId) {
+        wallPaintStroke = null;
         if (touchPoints.size === 0) controls.enabled = true;
       }
     };
 
     const onPointerUp = (ev: PointerEvent) => {
       activePointers.delete(ev.pointerId);
+      clearPendingLongPress();
+
+      if (dragMove && ev.pointerId === dragMove.pointerId) {
+        const dm = dragMove;
+        dragMove = null;
+        updatePointer(ev);
+        raycaster.setFromCamera(pointer, camera);
+        let dropCell = sceneObjectsRef.current.hoveredCell;
+        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+          const gx = Math.floor(_vec3A.x);
+          const gz = Math.floor(_vec3A.z);
+          if (isCellInLot(gx, gz)) dropCell = { x: gx, z: gz };
+        }
+        releaseTouchPointer(ev);
+        if (touchPoints.size === 0) controls.enabled = true;
+        if (dropCell) {
+          propsRef.current.onFinishDragMove?.(dm.instanceId, dropCell.x, dropCell.z);
+        } else {
+          const orig = propsRef.current.house.furniture.find((f) => f.instanceId === dm.instanceId);
+          if (orig) propsRef.current.onFinishDragMove?.(dm.instanceId, orig.gridX, orig.gridZ);
+        }
+        return;
+      }
+
+      if (roofStroke && ev.pointerId === roofStroke.pointerId) {
+        const rs = roofStroke;
+        updatePointer(ev);
+        raycaster.setFromCamera(pointer, camera);
+        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+          rs.endX = Math.max(LOT.minX, Math.min(LOT.maxX - 1, Math.floor(_vec3A.x)));
+          rs.endZ = Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, Math.floor(_vec3A.z)));
+        }
+        releaseTouchPointer(ev);
+        endRoofStroke();
+        const rect = {
+          minX: Math.min(rs.startX, rs.endX),
+          minZ: Math.min(rs.startZ, rs.endZ),
+          maxX: Math.max(rs.startX, rs.endX) + 1,
+          maxZ: Math.max(rs.startZ, rs.endZ) + 1,
+        };
+        propsRef.current.onRoofSectionAdd?.(rect);
+        return;
+      }
+
+      if (wallPaintStroke && ev.pointerId === wallPaintStroke.pointerId) {
+        wallPaintStroke = null;
+        releaseTouchPointer(ev);
+        if (touchPoints.size === 0) controls.enabled = true;
+        return;
+      }
+
       if (lineStroke && ev.pointerId === lineStroke.pointerId) {
         const st = lineStroke;
         updateLineStrokeEnd(ev);
@@ -1311,19 +1838,84 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       raycaster.setFromCamera(pointer, camera);
       const p = propsRef.current;
 
-      // 1. Build Mode: Wall / Door / Window / Move Opening tool
-      if (p.mode === 'build' && p.buildTool.kind === 'wall') {
-        if (p.buildTool.wallOpeningMode === 'move_opening' && !p.buildTool.movingOpening) {
-          const hitWallId = findWallOpeningHit();
-          if (hitWallId) {
-            p.onPickWallOpening(hitWallId);
+      // 0. Build Mode: Hammer / Delete mode (1-tap delete roof, furniture, wall, or floor tile)
+      if (p.mode === 'build' && p.buildTool.kind === 'delete') {
+        if (p.wallMode === 'roof') {
+          const hitRoofId = findRoofSectionHit();
+          if (hitRoofId) {
+            const gx = raycaster.ray.intersectPlane(groundPlane, _vec3A) ? Math.floor(_vec3A.x) : 0;
+            const gz = Math.floor(_vec3A.z);
+            p.onRoofSectionEraseAt?.(hitRoofId, gx, gz);
             return;
           }
-          if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
-            const edge = computeWallEdgeFromPoint(_vec3A.x, _vec3A.z);
-            if (edge) {
-              p.onPickWallOpening(`${edge.orientation}_${edge.x}_${edge.z}`);
-            }
+        }
+        const hitFurn = findFurnitureHit();
+        if (hitFurn) {
+          p.onDeleteFurnitureAt?.(hitFurn);
+          return;
+        }
+        const hitOpeningWallId = findWallOpeningHit();
+        if (hitOpeningWallId) {
+          const seg = p.house.walls.find((w) => w.id === hitOpeningWallId);
+          if (seg) {
+            p.onWallStroke?.([{ x: seg.x, z: seg.z, orientation: seg.orientation }], 'erase');
+            return;
+          }
+        }
+        const hitWall = findWallFaceHit();
+        if (hitWall) {
+          const seg = p.house.walls.find((w) => w.id === hitWall.wallId);
+          if (seg) {
+            p.onWallStroke?.([{ x: seg.x, z: seg.z, orientation: seg.orientation }], 'erase');
+            return;
+          }
+        }
+        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+          const gx = Math.floor(_vec3A.x);
+          const gz = Math.floor(_vec3A.z);
+          if (isCellInLot(gx, gz) && p.house.floorTiles[`${gx},${gz}`]) {
+            p.onDeleteFloorAt?.(gx, gz);
+          }
+        }
+        return;
+      }
+
+      // 0a. Build Mode: Roof erase tap
+      if (p.mode === 'build' && p.buildTool.kind === 'roof' && p.buildTool.roofToolMode === 'erase') {
+        const hitRoofId = findRoofSectionHit();
+        let gx = 0;
+        let gz = 0;
+        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+          gx = Math.floor(_vec3A.x);
+          gz = Math.floor(_vec3A.z);
+        }
+        p.onRoofSectionEraseAt?.(hitRoofId, gx, gz);
+        return;
+      }
+
+      // 0b. Build Mode: Single-tap wall painting (when hit didn't trigger drag or desktop click)
+      if (p.mode === 'build' && p.buildTool.kind === 'wall_paint') {
+        const hit = findWallFaceHit();
+        if (hit) {
+          p.onWallPaintFaces?.([{ wallId: hit.wallId, side: hit.side }], true);
+        }
+        return;
+      }
+
+      // 1. Build Mode: Wall / Door / Window / Move Opening tool
+      if (p.mode === 'build' && p.buildTool.kind === 'wall') {
+        const wMode = p.buildTool.wallOpeningMode ?? 'build';
+        if (wMode === 'move_opening' && !p.buildTool.movingOpening) {
+          const edge = resolveOpeningWallEdge();
+          if (edge) {
+            p.onPickWallOpening(`${edge.orientation}_${edge.x}_${edge.z}`);
+          }
+          return;
+        }
+        if (wMode === 'door' || wMode === 'window' || wMode === 'move_opening') {
+          const edge = resolveOpeningWallEdge();
+          if (edge) {
+            p.onWallEdgeClick(edge.x, edge.z, edge.orientation);
           }
           return;
         }
@@ -1410,7 +2002,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
       }
 
-      // 7. Ground click (walk in Live Mode, or deselect in Build Mode)
+      // 7. Ground click (walk in Live Mode, or move selected / deselect in Build Mode)
       if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
         const gx = Math.floor(_vec3A.x);
         const gz = Math.floor(_vec3A.z);
@@ -1422,6 +2014,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             sceneObjectsRef.current.walkRippleAge = 0;
           }
           p.onFloorClick(gx, gz, _vec3A.x, _vec3A.z);
+        } else if (p.mode === 'build') {
+          p.onFloorClick(-1, -1, _vec3A.x, _vec3A.z);
         }
       }
     };
@@ -1452,47 +2046,70 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const p = propsRef.current;
       const so = sceneObjectsRef.current;
 
-      // 1. Atmospheric Day / Sunset / Night Cycle
+      // 1. Realistic Atmospheric Day / Dawn / Sunset / Night Cycle
       const h = p.timeOfDay;
       let dayFactor = 0;
       let sunsetFactor = 0;
-      if (h >= 7 && h <= 17.5) {
+      if (h >= 7.5 && h <= 17.5) {
         dayFactor = 1;
-      } else if (h > 5 && h < 7) {
-        sunsetFactor = (h - 5) / 2;
-        dayFactor = sunsetFactor * 0.6;
-      } else if (h > 17.5 && h < 20.5) {
-        const t = (h - 17.5) / 3;
+      } else if (h > 4.5 && h < 7.5) {
+        const t = (h - 4.5) / 3;
+        dayFactor = t * t * (3 - 2 * t);
         sunsetFactor = Math.sin(t * Math.PI);
-        dayFactor = 1 - t;
+      } else if (h > 17.5 && h < 21) {
+        const t = (h - 17.5) / 3.5;
+        dayFactor = 1 - t * t * (3 - 2 * t);
+        sunsetFactor = Math.sin(t * Math.PI);
       }
-
+      const nightFactor = 1 - dayFactor;
       const weather = p.weather ?? 'sunny';
+      const lampPower = Math.max(
+        0,
+        Math.min(1, nightFactor * 1.2 + (weather === 'rain' ? 0.25 : weather === 'cloudy' ? 0.08 : 0))
+      );
+
       _curTop.copy(_skyNightTop).lerp(_skyDayTop, dayFactor).lerp(_skySunsetTop, sunsetFactor * 0.65);
-      _curBot.copy(_skyNightBot).lerp(_skyDayBot, dayFactor).lerp(_skySunsetBot, sunsetFactor * 0.7);
+      _curBot.copy(_skyNightBot).lerp(_skyDayBot, dayFactor).lerp(_skySunsetBot, sunsetFactor * 0.72);
       if (weather === 'cloudy') {
-        _curTop.lerp(_skyCloudyTop, 0.48 * dayFactor + 0.15);
-        _curBot.lerp(_skyCloudyBot, 0.45 * dayFactor + 0.12);
+        _curTop.lerp(_skyCloudyTop, 0.45 * dayFactor + 0.08);
+        _curBot.lerp(_skyCloudyBot, 0.42 * dayFactor + 0.06);
       } else if (weather === 'rain') {
-        _curTop.lerp(_skyRainTop, 0.72 * dayFactor + 0.25);
-        _curBot.lerp(_skyRainBot, 0.68 * dayFactor + 0.22);
+        _curTop.lerp(_skyRainTop, 0.68 * dayFactor + 0.12);
+        _curBot.lerp(_skyRainBot, 0.62 * dayFactor + 0.1);
       }
       skyUniforms.uTopColor.value.copy(_curTop);
       skyUniforms.uBottomColor.value.copy(_curBot);
       (scene.background as THREE.Color).copy(_curBot);
       const fog = scene.fog as THREE.FogExp2;
       fog.color.copy(_curBot);
-      fog.density = weather === 'rain' ? 0.021 : weather === 'cloudy' ? 0.017 : 0.0145;
+      fog.density =
+        (weather === 'rain' ? 0.021 : weather === 'cloudy' ? 0.017 : 0.0145) + nightFactor * 0.004;
 
-      _sunCur.copy(_sunNight).lerp(_sunDay, dayFactor).lerp(_sunSunset, sunsetFactor * 0.72);
+      // Twinkling stars visible on clear/partly-cloudy nights
+      const starOpacity =
+        weather === 'rain'
+          ? 0
+          : Math.max(0, (nightFactor - 0.32) * 1.42) * (weather === 'cloudy' ? 0.35 : 1);
+      starMat.opacity = starOpacity;
+      starPoints.visible = starOpacity > 0.02;
+
+      // Physically responsive environment reflections & global sky/sun/moon illumination
+      const weatherSunMult = weather === 'rain' ? 0.45 : weather === 'cloudy' ? 0.72 : 1.0;
+      const weatherEnvMult = weather === 'rain' ? 0.76 : weather === 'cloudy' ? 0.88 : 1.0;
+      scene.environmentIntensity = (0.055 + dayFactor * 0.405) * weatherEnvMult;
+
+      _sunCur.copy(_sunNight).lerp(_sunDay, dayFactor).lerp(_sunSunset, sunsetFactor * 0.78);
       sunLight.color.copy(_sunCur);
-      const weatherSunMult = weather === 'rain' ? 0.46 : weather === 'cloudy' ? 0.72 : 1.0;
-      sunLight.intensity = (0.42 + dayFactor * 0.98 + sunsetFactor * 0.3) * weatherSunMult;
-      hemiLight.intensity = (0.36 + dayFactor * 0.3) * (weather === 'rain' ? 0.78 : 1.0);
-      interiorWarmLight.intensity = 0.28 + (1 - dayFactor) * 1.25 + (weather === 'rain' ? 0.3 : 0);
-      patioLanternLight.intensity = 0.1 + (1 - dayFactor) * 1.15;
+      sunLight.intensity = (0.12 + dayFactor * 1.32 + sunsetFactor * 0.28) * weatherSunMult;
 
-      // Dynamically illuminate indoor window sunbeams & sunlit floor pools during daylight
+      hemiLight.color.copy(_hemiSkyNight).lerp(_hemiSkyDay, dayFactor).lerp(_hemiSkySunset, sunsetFactor * 0.55);
+      hemiLight.groundColor.copy(_hemiGndNight).lerp(_hemiGndDay, dayFactor);
+      hemiLight.intensity = (0.11 + dayFactor * 0.55) * (weather === 'rain' ? 0.78 : 1.0);
+
+      rimLight.color.copy(_rimNight).lerp(_rimDay, dayFactor);
+      rimLight.intensity = 0.04 + dayFactor * 0.26;
+
+      // Dynamically illuminate indoor window sunbeams & sunlit floor pools during daylight only
       const beamStrength = Math.max(0, dayFactor * (weather === 'rain' ? 0.0 : weather === 'cloudy' ? 0.25 : 1.0));
       for (const bm of so.windowBeamMats) {
         const baseOp = (bm.userData.baseOpacity as number) ?? 0.14;
@@ -1517,13 +2134,25 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         rainPosAttr.needsUpdate = true;
       }
 
-      const sunAngle = ((h - 6) / 12) * Math.PI;
-      const clampedAngle = Math.max(0.28, Math.min(Math.PI - 0.28, sunAngle));
-      sunLight.position.set(
-        6 + Math.cos(clampedAngle) * 15,
-        7 + Math.sin(clampedAngle) * 16,
-        13
-      );
+      if (h >= 5.5 && h <= 19.5) {
+        const sunAngle = ((h - 5.5) / 14) * Math.PI;
+        const clampedAngle = Math.max(0.24, Math.min(Math.PI - 0.24, sunAngle));
+        sunLight.position.set(
+          6 + Math.cos(clampedAngle) * 15,
+          7 + Math.sin(clampedAngle) * 16,
+          13
+        );
+      } else {
+        // Moon arc across night sky so soft moonlight casts gentle night shadows
+        const nightHours = h > 19.5 ? h - 19.5 : h + 4.5;
+        const moonAngle = (nightHours / 10) * Math.PI;
+        const clampedMoon = Math.max(0.32, Math.min(Math.PI - 0.32, moonAngle));
+        sunLight.position.set(
+          6 - Math.cos(clampedMoon) * 13,
+          11 + Math.sin(clampedMoon) * 9,
+          -9
+        );
+      }
 
       // 2. Grid visibility
       gridHelper.visible = p.mode === 'build';
@@ -1604,8 +2233,18 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
 
       const cutawayQuadKey = p.wallMode === 'cutaway' ? `${so.camSignX},${so.camSignZ}` : 'fixed';
-      const wallSig = `${p.house.wallStyleId}|${p.house.wallColor ?? ''}|${p.house.doorColor ?? ''}|${p.house.windowColor ?? ''}|${p.wallMode}|${cutawayQuadKey}|${Object.keys(p.house.floorTiles).length}|${p.house.walls
-        .map((w) => `${w.id}:${w.opening ?? ''}:${w.openingColor ?? ''}`)
+      const roofSectionsSig = (p.house.roofSections ?? [])
+        .map(
+          (r) =>
+            `${r.id}:${r.minX},${r.minZ},${r.maxX},${r.maxZ}:${r.shape ?? ''}:${r.orientation ?? ''}:${r.color ?? ''}`
+        )
+        .join(';');
+      const floorKeysSig = Object.keys(p.house.floorTiles).sort().join(';');
+      const wallSig = `${p.house.wallStyleId}|${p.house.wallColor ?? ''}|${p.house.doorColor ?? ''}|${p.house.windowColor ?? ''}|${p.house.roofStyle ?? 'gable'}|${p.house.roofColor ?? ''}|${roofSectionsSig}|${p.wallMode}|${cutawayQuadKey}|${floorKeysSig}|${p.house.walls
+        .map(
+          (w) =>
+            `${w.id}:${w.opening ?? ''}:${w.openingColor ?? ''}:${w.coatA?.styleId ?? ''}:${w.coatA?.color ?? ''}:${w.coatB?.styleId ?? ''}:${w.coatB?.color ?? ''}`
+        )
         .join(',')}`;
       if (wallSig !== so.wallSig) {
         const prevDoors = new Map(
@@ -1619,22 +2258,39 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         wallGroup.clear();
         so.windowBeamMats = [];
         so.doors = [];
-        const style = WALL_STYLES.find((w) => w.id === p.house.wallStyleId) ?? WALL_STYLES[0];
-        const wallTexSet = getWallTextureSet(style, so.maxAniso, p.house.wallColor);
-        const wallMat = new THREE.MeshStandardMaterial({
-          color: '#f0ece4',
-          map: wallTexSet.map,
-          bumpMap: wallTexSet.bumpMap,
-          bumpScale:
-            style.pattern === 'brick' || style.pattern === 'stonewall'
-              ? 0.032
-              : style.pattern === 'subway'
-              ? 0.02
-              : 0.015,
-          roughness: style.pattern === 'subway' ? 0.38 : 0.86,
-          metalness: style.pattern === 'subway' ? 0.04 : 0.01,
-          envMapIntensity: 0.42,
-        });
+
+        const indoorCells = getEnclosedIndoorCells(p.house);
+
+        // Hide static entrance flowers automatically wherever rooms or floor tiles are built
+        for (const ft of so.flowerTuftItems) {
+          const k = `${ft.cx},${ft.cz}`;
+          ft.group.visible = !p.house.floorTiles[k] && !indoorCells.has(k);
+        }
+
+        const wallMatCache = new Map<string, THREE.MeshStandardMaterial>();
+        const getWallFaceMat = (styleId: string, color?: string) => {
+          const key = `${styleId}|${color ?? ''}`;
+          const cached = wallMatCache.get(key);
+          if (cached) return cached;
+          const style = WALL_STYLES.find((w) => w.id === styleId) ?? WALL_STYLES[0];
+          const wallTexSet = getWallTextureSet(style, so.maxAniso, color);
+          const mat = new THREE.MeshStandardMaterial({
+            color: '#f0ece4',
+            map: wallTexSet.map,
+            bumpMap: wallTexSet.bumpMap,
+            bumpScale:
+              style.pattern === 'brick' || style.pattern === 'stonewall'
+                ? 0.032
+                : style.pattern === 'subway'
+                ? 0.02
+                : 0.015,
+            roughness: style.pattern === 'subway' ? 0.38 : 0.86,
+            metalness: style.pattern === 'subway' ? 0.04 : 0.01,
+            envMapIntensity: 0.42,
+          });
+          wallMatCache.set(key, mat);
+          return mat;
+        };
         // Crisp dark-charcoal architectural cutaway top cap
         const topCapMat = new THREE.MeshStandardMaterial({
           color: '#1e2429',
@@ -1645,6 +2301,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           color: '#eab308',
           roughness: 0.22,
           metalness: 0.88,
+        });
+        // Dynamic exterior-only architectural stone plinth (only along true outer house perimeter!)
+        const foundationPlinthMat = new THREE.MeshStandardMaterial({
+          color: '#9e978e',
+          roughness: 0.84,
+          metalness: 0.03,
         });
         // Truly transparent architectural window glass (lets you see grass, trees & garden outside!)
         const glassMat = new THREE.MeshPhysicalMaterial({
@@ -1678,30 +2340,74 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           return mat;
         };
 
+        let frontDoormatCandidate: {
+          wx: number;
+          wz: number;
+          outNx: number;
+          outNz: number;
+          isH: boolean;
+          score: number;
+        } | null = null;
+
         for (const seg of p.house.walls) {
           const isH = seg.orientation === 'h';
-          // Determine outward exterior normal (nx, nz) from floor footprint & perimeter bounds
+          // Determine outward exterior normal (nx, nz) from enclosed indoor rooms & floor footprint
           let outNx = 0;
           let outNz = 0;
+          let isTrueExteriorPerimeter = false;
           if (isH) {
-            const hasNorth = Boolean(p.house.floorTiles[`${seg.x},${seg.z - 1}`]);
-            const hasSouth = Boolean(p.house.floorTiles[`${seg.x},${seg.z}`]);
-            if (seg.z <= houseMinZ || (!hasNorth && hasSouth)) {
-              outNz = -1;
-            } else if (seg.z >= houseMaxZ || (hasNorth && !hasSouth)) {
-              outNz = 1;
-            } else if (!hasNorth && !hasSouth) {
-              outNz = seg.z < houseCz ? -1 : 1;
+            const inNorth = indoorCells.has(`${seg.x},${seg.z - 1}`);
+            const inSouth = indoorCells.has(`${seg.x},${seg.z}`);
+            const floorNorth = Boolean(p.house.floorTiles[`${seg.x},${seg.z - 1}`]);
+            const floorSouth = Boolean(p.house.floorTiles[`${seg.x},${seg.z}`]);
+            if (inNorth !== inSouth) {
+              outNz = inSouth ? -1 : 1;
+              isTrueExteriorPerimeter = !(floorNorth && floorSouth);
+            } else if (!inNorth && !inSouth && floorNorth !== floorSouth) {
+              outNz = floorSouth ? -1 : 1;
+              isTrueExteriorPerimeter = true;
+            } else if (!inNorth && !inSouth) {
+              if (seg.z <= houseMinZ) outNz = -1;
+              else if (seg.z >= houseMaxZ) outNz = 1;
+              else outNz = seg.z < houseCz ? -1 : 1;
             }
           } else {
-            const hasWest = Boolean(p.house.floorTiles[`${seg.x - 1},${seg.z}`]);
-            const hasEast = Boolean(p.house.floorTiles[`${seg.x},${seg.z}`]);
-            if (seg.x <= houseMinX || (!hasWest && hasEast)) {
-              outNx = -1;
-            } else if (seg.x >= houseMaxX || (hasWest && !hasEast)) {
-              outNx = 1;
-            } else if (!hasWest && !hasEast) {
-              outNx = seg.x < houseCx ? -1 : 1;
+            const inWest = indoorCells.has(`${seg.x - 1},${seg.z}`);
+            const inEast = indoorCells.has(`${seg.x},${seg.z}`);
+            const floorWest = Boolean(p.house.floorTiles[`${seg.x - 1},${seg.z}`]);
+            const floorEast = Boolean(p.house.floorTiles[`${seg.x},${seg.z}`]);
+            if (inWest !== inEast) {
+              outNx = inEast ? -1 : 1;
+              isTrueExteriorPerimeter = !(floorWest && floorEast);
+            } else if (!inWest && !inEast && floorWest !== floorEast) {
+              outNx = floorEast ? -1 : 1;
+              isTrueExteriorPerimeter = true;
+            } else if (!inWest && !inEast) {
+              if (seg.x <= houseMinX) outNx = -1;
+              else if (seg.x >= houseMaxX) outNx = 1;
+              else outNx = seg.x < houseCx ? -1 : 1;
+            }
+          }
+
+          // Dynamic flush exterior plinth along true outer walls only (never inside rooms!)
+          if (isTrueExteriorPerimeter && (outNx !== 0 || outNz !== 0)) {
+            const wxP = isH ? seg.x + 0.5 : seg.x;
+            const wzP = isH ? seg.z : seg.z + 0.5;
+            if (seg.opening !== 'door') {
+              const plinth = new THREE.Mesh(
+                new THREE.BoxGeometry(isH ? 1.12 : 0.08, 0.085, isH ? 0.08 : 1.12),
+                foundationPlinthMat
+              );
+              plinth.position.set(wxP + outNx * 0.1, 0.032, wzP + outNz * 0.1);
+              plinth.receiveShadow = true;
+              plinth.userData.ignoreWallHit = true;
+              wallGroup.add(plinth);
+            } else {
+              // Track best exterior front door for welcome doormat placement
+              const score = outNz > 0 ? 100 + wzP : wzP;
+              if (!frontDoormatCandidate || score > frontDoormatCandidate.score) {
+                frontDoormatCandidate = { wx: wxP, wz: wzP, outNx, outNz, isH, score };
+              }
             }
           }
 
@@ -1722,6 +2428,17 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const thick = 0.15;
           const wx = isH ? seg.x + 0.5 : seg.x;
           const wz = isH ? seg.z : seg.z + 0.5;
+          const matA = getWallFaceMat(
+            seg.coatA?.styleId ?? p.house.wallStyleId,
+            seg.coatA ? seg.coatA.color : p.house.wallColor
+          );
+          const matB = getWallFaceMat(
+            seg.coatB?.styleId ?? p.house.wallStyleId,
+            seg.coatB ? seg.coatB.color : p.house.wallColor
+          );
+          // BoxGeometry face slots: [+X, -X, +Y, -Y, +Z, -Z]
+          const wallBoxMats = [matB, matA, topCapMat, matB, matB, matA];
+          const wallBoxMatsNoCap = [matB, matA, matB, matB, matB, matA];
 
           // Architectural Door Opening (customizable leaf + frame color!)
           if (seg.opening === 'door') {
@@ -1734,11 +2451,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               const headerH = 0.46;
               const header = new THREE.Mesh(
                 new THREE.BoxGeometry(isH ? length : thick, headerH, isH ? thick : length),
-                [wallMat, wallMat, topCapMat, wallMat, wallMat, wallMat]
+                wallBoxMats
               );
               header.position.set(wx, height - headerH / 2, wz);
               header.castShadow = true;
               header.receiveShadow = true;
+              header.userData.wallSegId = seg.id;
               wallGroup.add(header);
             }
 
@@ -1746,10 +2464,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               const pierH = height > 2 ? height - 0.46 : height;
               const pier = new THREE.Mesh(
                 new THREE.BoxGeometry(isH ? 0.18 : thick, pierH, isH ? thick : 0.18),
-                [wallMat, wallMat, topCapMat, wallMat, wallMat, wallMat]
+                wallBoxMats
               );
               pier.position.set(isH ? wx + offset : wx, pierH / 2, isH ? wz : wz + offset);
               pier.castShadow = true;
+              pier.userData.wallSegId = seg.id;
               wallGroup.add(pier);
             });
             const frameTop = new THREE.Mesh(
@@ -1852,32 +2571,35 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             // 1. Lower wall under window sill
             const botWall = new THREE.Mesh(
               new THREE.BoxGeometry(isH ? length : thick, winBottom, isH ? thick : length),
-              [wallMat, wallMat, wallMat, wallMat, wallMat, wallMat]
+              wallBoxMatsNoCap
             );
             botWall.position.set(wx, winBottom / 2, wz);
             botWall.castShadow = true;
             botWall.receiveShadow = true;
+            botWall.userData.wallSegId = seg.id;
             wallGroup.add(botWall);
 
             // 2. Top header wall above window lintel (with dark cutaway cap on top)
             const topWall = new THREE.Mesh(
               new THREE.BoxGeometry(isH ? length : thick, headerH, isH ? thick : length),
-              [wallMat, wallMat, topCapMat, wallMat, wallMat, wallMat]
+              wallBoxMats
             );
             topWall.position.set(wx, winTop + headerH / 2, wz);
             topWall.castShadow = true;
             topWall.receiveShadow = true;
+            topWall.userData.wallSegId = seg.id;
             wallGroup.add(topWall);
 
             // 3. Left & right side wall piers flanking the open glass aperture
             [-0.45, 0.45].forEach((offset) => {
               const pier = new THREE.Mesh(
                 new THREE.BoxGeometry(isH ? 0.16 : thick, winH, isH ? thick : 0.16),
-                wallMat
+                wallBoxMatsNoCap
               );
               pier.position.set(isH ? wx + offset : wx, winY, isH ? wz : wz + offset);
               pier.castShadow = true;
               pier.receiveShadow = true;
+              pier.userData.wallSegId = seg.id;
               wallGroup.add(pier);
             });
 
@@ -1968,6 +2690,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               shaft.rotation.x = indoorSign * -0.68;
             }
             shaft.renderOrder = 3;
+            shaft.userData.ignoreWallHit = true;
             wallGroup.add(shaft);
 
             const poolMat = new THREE.MeshBasicMaterial({
@@ -1993,6 +2716,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               floorPool.position.set(wx + indoorSign * 0.95, 0.044, wz);
             }
             floorPool.renderOrder = 1;
+            floorPool.userData.ignoreWallHit = true;
             wallGroup.add(floorPool);
             continue;
           }
@@ -2000,11 +2724,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           // Standard Solid Wall Segment (with low cutaway window sill marker if window is on a low wall!)
           const mesh = new THREE.Mesh(
             new THREE.BoxGeometry(isH ? length : thick, height, isH ? thick : length),
-            [wallMat, wallMat, topCapMat, wallMat, wallMat, wallMat]
+            wallBoxMats
           );
           mesh.position.set(wx, height / 2, wz);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
+          mesh.userData.wallSegId = seg.id;
           if (wantsWindow) {
             mesh.userData.openingWallId = seg.id;
             const winHex = seg.openingColor ?? p.house.windowColor ?? '#8f6034';
@@ -2019,74 +2744,242 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           wallGroup.add(mesh);
         }
 
-        // Architectural Pitched Gable Roof when wallMode === 'roof'
-        if (p.wallMode === 'roof') {
-          const roofMat = new THREE.MeshStandardMaterial({
-            color: '#475569',
-            roughness: 0.76,
-            metalness: 0.08,
-          });
-          const ridgeMat = new THREE.MeshStandardMaterial({
-            color: '#334155',
-            roughness: 0.68,
-            metalness: 0.1,
-          });
-          const roofW = 9.7;
-          const roofD = 8.7;
-          const cx = 5.5;
-          const cz = 5.0;
-          const eaveY = 2.42;
-          const peakH = 1.65;
-          const halfD = roofD / 2;
-          const slopeLen = Math.hypot(halfD, peakH);
-          const slopeAngle = Math.atan2(peakH, halfD);
-
-          const slopeFront = new THREE.Mesh(new THREE.BoxGeometry(roofW, 0.14, slopeLen), roofMat);
-          slopeFront.position.set(cx, eaveY + peakH / 2, cz + halfD / 2);
-          slopeFront.rotation.x = slopeAngle;
-          slopeFront.castShadow = true;
-          slopeFront.receiveShadow = true;
-          wallGroup.add(slopeFront);
-
-          const slopeBack = new THREE.Mesh(new THREE.BoxGeometry(roofW, 0.14, slopeLen), roofMat);
-          slopeBack.position.set(cx, eaveY + peakH / 2, cz - halfD / 2);
-          slopeBack.rotation.x = -slopeAngle;
-          slopeBack.castShadow = true;
-          slopeBack.receiveShadow = true;
-          wallGroup.add(slopeBack);
-
-          // Ridge beam cap
-          const ridge = new THREE.Mesh(new THREE.BoxGeometry(roofW + 0.12, 0.16, 0.28), ridgeMat);
-          ridge.position.set(cx, eaveY + peakH + 0.04, cz);
-          ridge.castShadow = true;
-          wallGroup.add(ridge);
-
-          // Left & right triangular gable infill walls
-          const gableShape = new THREE.Shape();
-          gableShape.moveTo(-halfD + 0.25, 0);
-          gableShape.lineTo(halfD - 0.25, 0);
-          gableShape.lineTo(0, peakH);
-          gableShape.closePath();
-          const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.16, bevelEnabled: false });
-          gableGeo.rotateY(Math.PI / 2);
-          [-4.58, 4.42].forEach((gxOff) => {
-            const gable = new THREE.Mesh(gableGeo, topCapMat);
-            gable.position.set(cx + gxOff, eaveY - 0.02, cz);
-            gable.castShadow = true;
-            wallGroup.add(gable);
-          });
-
-          // Architectural brick chimney
-          const chimney = new THREE.Mesh(
-            new THREE.BoxGeometry(0.76, 1.55, 0.76),
-            new THREE.MeshStandardMaterial({ color: '#9a5844', roughness: 0.85, metalness: 0.03 })
+        // Dynamic Welcome Doormat placed outside the actual exterior front door
+        if (frontDoormatCandidate) {
+          const dm = new THREE.Mesh(
+            new THREE.BoxGeometry(
+              frontDoormatCandidate.isH ? 0.76 : 0.44,
+              0.028,
+              frontDoormatCandidate.isH ? 0.44 : 0.76
+            ),
+            new THREE.MeshStandardMaterial({ color: '#c48f4f', roughness: 0.94, metalness: 0 })
           );
-          chimney.position.set(cx + 2.6, eaveY + 1.55, cz - 1.4);
-          chimney.castShadow = true;
-          wallGroup.add(chimney);
-          const chimneyCap = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.1, 0.88), ridgeMat);
-          chimneyCap.position.set(cx + 2.6, eaveY + 2.34, cz - 1.4);
-          wallGroup.add(chimneyCap);
+          dm.position.set(
+            frontDoormatCandidate.wx + frontDoormatCandidate.outNx * 0.34,
+            0.015,
+            frontDoormatCandidate.wz + frontDoormatCandidate.outNz * 0.34
+          );
+          dm.receiveShadow = true;
+          dm.userData.ignoreWallHit = true;
+          wallGroup.add(dm);
+        }
+
+        // Adaptive & Buildable 3D Roof System (covers every enclosed room & custom roof sections!)
+        const globalRoofStyle = p.house.roofStyle ?? 'gable';
+        if (p.wallMode === 'roof' && globalRoofStyle !== 'none') {
+          const activeRoofSections: RoofSection[] =
+            p.house.roofSections && p.house.roofSections.length > 0
+              ? p.house.roofSections
+              : computeAutoRoofRects(p.house);
+
+          const defaultRoofHex = p.house.roofColor ?? '#475569';
+          const gableWallMat = getWallFaceMat(p.house.wallStyleId, p.house.wallColor);
+          const fasciaMat = new THREE.MeshStandardMaterial({
+            color: '#e8e4dc',
+            roughness: 0.78,
+            metalness: 0.03,
+          });
+          const chimneyMat = new THREE.MeshStandardMaterial({
+            color: '#9a5844',
+            roughness: 0.85,
+            metalness: 0.03,
+          });
+
+          const buildHipGeometry = (hw: number, hd: number, peakH: number): THREE.BufferGeometry => {
+            const inset = Math.min(hw, hd);
+            const rx = Math.max(0, hw - inset);
+            const r0: [number, number, number] = [-rx, peakH, 0];
+            const r1: [number, number, number] = [rx, peakH, 0];
+            const nw: [number, number, number] = [-hw, 0, -hd];
+            const ne: [number, number, number] = [hw, 0, -hd];
+            const se: [number, number, number] = [hw, 0, hd];
+            const sw: [number, number, number] = [-hw, 0, hd];
+            const pos: number[] = [];
+            const pushTri = (
+              a: [number, number, number],
+              b: [number, number, number],
+              c: [number, number, number]
+            ) => {
+              pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+            };
+            // South slope (+Z, +Y)
+            pushTri(sw, se, r1);
+            if (rx > 0.001) pushTri(sw, r1, r0);
+            // North slope (-Z, +Y)
+            pushTri(ne, nw, r0);
+            if (rx > 0.001) pushTri(ne, r0, r1);
+            // West hip (-X, +Y)
+            pushTri(nw, sw, r0);
+            // East hip (+X, +Y)
+            pushTri(se, ne, r1);
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            geo.computeVertexNormals();
+            return geo;
+          };
+
+          // Find largest roof section to anchor the architectural chimney cleanly
+          let largestIdx = 0;
+          let largestArea = 0;
+          activeRoofSections.forEach((sec, idx) => {
+            const area = Math.max(1, sec.maxX - sec.minX) * Math.max(1, sec.maxZ - sec.minZ);
+            if (area > largestArea) {
+              largestArea = area;
+              largestIdx = idx;
+            }
+          });
+
+          activeRoofSections.forEach((sec, idx) => {
+            const spanX = Math.max(1, sec.maxX - sec.minX);
+            const spanZ = Math.max(1, sec.maxZ - sec.minZ);
+            const cx = (sec.minX + sec.maxX) / 2;
+            const cz = (sec.minZ + sec.maxZ) / 2;
+            const shape = sec.shape ?? globalRoofStyle;
+            const roofHex = sec.color ?? defaultRoofHex;
+            const roofMat = getOpeningMat(roofHex, 1.0, 0.74);
+            const ridgeMat = getOpeningMat(roofHex, 0.76, 0.66);
+            const eaveY = 2.42;
+            const overhang = 0.28;
+            const secGroup = new THREE.Group();
+            secGroup.userData.roofSectionId = sec.id;
+            secGroup.userData.ignoreWallHit = true;
+            const tagRoofMesh = (m: THREE.Mesh) => {
+              m.userData.roofSectionId = sec.id;
+              m.userData.ignoreWallHit = true;
+              m.castShadow = true;
+              m.receiveShadow = true;
+              secGroup.add(m);
+            };
+
+            if (shape === 'flat') {
+              const roofW = spanX + overhang * 2;
+              const roofD = spanZ + overhang * 2;
+              const deck = new THREE.Mesh(
+                new THREE.BoxGeometry(roofW, 0.16, roofD),
+                fasciaMat
+              );
+              deck.position.set(cx, eaveY + 0.06, cz);
+              tagRoofMesh(deck);
+
+              const membrane = new THREE.Mesh(
+                new THREE.BoxGeometry(Math.max(0.4, roofW - 0.28), 0.08, Math.max(0.4, roofD - 0.28)),
+                roofMat
+              );
+              membrane.position.set(cx, eaveY + 0.16, cz);
+              tagRoofMesh(membrane);
+
+              // Modern low parapet perimeter cap
+              const pH = 0.22;
+              const pT = 0.14;
+              const northP = new THREE.Mesh(new THREE.BoxGeometry(roofW, pH, pT), ridgeMat);
+              northP.position.set(cx, eaveY + 0.22, cz - roofD / 2 + pT / 2);
+              tagRoofMesh(northP);
+              const southP = new THREE.Mesh(new THREE.BoxGeometry(roofW, pH, pT), ridgeMat);
+              southP.position.set(cx, eaveY + 0.22, cz + roofD / 2 - pT / 2);
+              tagRoofMesh(southP);
+              const westP = new THREE.Mesh(new THREE.BoxGeometry(pT, pH, roofD - pT * 2), ridgeMat);
+              westP.position.set(cx - roofW / 2 + pT / 2, eaveY + 0.22, cz);
+              tagRoofMesh(westP);
+              const eastP = new THREE.Mesh(new THREE.BoxGeometry(pT, pH, roofD - pT * 2), ridgeMat);
+              eastP.position.set(cx + roofW / 2 - pT / 2, eaveY + 0.22, cz);
+              tagRoofMesh(eastP);
+            } else if (shape === 'hip') {
+              const roofW = spanX + overhang * 2;
+              const roofD = spanZ + overhang * 2;
+              const minDim = Math.min(roofW, roofD);
+              const peakH = Math.min(1.85, Math.max(0.68, minDim * 0.24));
+
+              const soffit = new THREE.Mesh(new THREE.BoxGeometry(roofW, 0.1, roofD), fasciaMat);
+              soffit.position.set(cx, eaveY + 0.02, cz);
+              tagRoofMesh(soffit);
+
+              const longAlongX = roofW >= roofD;
+              const hipGeo = longAlongX
+                ? buildHipGeometry(roofW / 2, roofD / 2, peakH)
+                : buildHipGeometry(roofD / 2, roofW / 2, peakH);
+              const hipMesh = new THREE.Mesh(hipGeo, roofMat);
+              hipMesh.position.set(cx, eaveY + 0.06, cz);
+              if (!longAlongX) hipMesh.rotation.y = Math.PI / 2;
+              tagRoofMesh(hipMesh);
+
+              const ridgeLen = Math.max(0.28, Math.abs(roofW - roofD) + 0.18);
+              const ridge = new THREE.Mesh(
+                new THREE.BoxGeometry(longAlongX ? ridgeLen : 0.22, 0.12, longAlongX ? 0.22 : ridgeLen),
+                ridgeMat
+              );
+              ridge.position.set(cx, eaveY + peakH + 0.06, cz);
+              tagRoofMesh(ridge);
+            } else {
+              // Classic Architectural Gable Roof (ridge runs along longest dimension or custom orientation)
+              const orient = sec.orientation ?? (spanX >= spanZ ? 'x' : 'z');
+              const ridgeLen = (orient === 'x' ? spanX : spanZ) + overhang * 2;
+              const crossSpan = (orient === 'x' ? spanZ : spanX) + overhang * 2;
+              const halfCross = crossSpan / 2;
+              const peakH = Math.min(1.9, Math.max(0.68, crossSpan * 0.21));
+              const slopeLen = Math.hypot(halfCross, peakH);
+              const slopeAngle = Math.atan2(peakH, halfCross);
+
+              const gableSub = new THREE.Group();
+              gableSub.position.set(cx, eaveY, cz);
+              if (orient === 'z') gableSub.rotation.y = Math.PI / 2;
+
+              const addSub = (m: THREE.Mesh) => {
+                m.userData.roofSectionId = sec.id;
+                m.userData.ignoreWallHit = true;
+                m.castShadow = true;
+                m.receiveShadow = true;
+                gableSub.add(m);
+              };
+
+              const slopeFront = new THREE.Mesh(new THREE.BoxGeometry(ridgeLen, 0.14, slopeLen), roofMat);
+              slopeFront.position.set(0, peakH / 2, halfCross / 2);
+              slopeFront.rotation.x = slopeAngle;
+              addSub(slopeFront);
+
+              const slopeBack = new THREE.Mesh(new THREE.BoxGeometry(ridgeLen, 0.14, slopeLen), roofMat);
+              slopeBack.position.set(0, peakH / 2, -halfCross / 2);
+              slopeBack.rotation.x = -slopeAngle;
+              addSub(slopeBack);
+
+              // Ridge beam cap
+              const ridge = new THREE.Mesh(new THREE.BoxGeometry(ridgeLen + 0.08, 0.15, 0.26), ridgeMat);
+              ridge.position.set(0, peakH + 0.04, 0);
+              addSub(ridge);
+
+              // Triangular gable infill walls matching the house exterior wall style
+              const wallHalfCross = Math.max(0.35, (orient === 'x' ? spanZ : spanX) / 2);
+              const gableWallInset = Math.max(0.35, (orient === 'x' ? spanX : spanZ) / 2 - 0.08);
+              const gableShape = new THREE.Shape();
+              gableShape.moveTo(-wallHalfCross, 0);
+              gableShape.lineTo(wallHalfCross, 0);
+              gableShape.lineTo(0, peakH - 0.03);
+              gableShape.closePath();
+              const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.15, bevelEnabled: false });
+              gableGeo.rotateY(Math.PI / 2);
+              [-gableWallInset - 0.07, gableWallInset - 0.08].forEach((gxOff) => {
+                const gable = new THREE.Mesh(gableGeo, gableWallMat);
+                gable.position.set(gxOff, -0.02, 0);
+                addSub(gable);
+              });
+
+              secGroup.add(gableSub);
+            }
+
+            // Architectural brick chimney on the primary largest house wing (when large enough)
+            if (idx === largestIdx && spanX >= 4 && spanZ >= 4) {
+              const chX = cx + Math.min(2.4, spanX * 0.25);
+              const chZ = cz - Math.min(1.4, spanZ * 0.18);
+              const chBaseH = shape === 'flat' ? 1.15 : 1.55;
+              const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.72, chBaseH, 0.72), chimneyMat);
+              chimney.position.set(chX, eaveY + chBaseH * 0.82, chZ);
+              tagRoofMesh(chimney);
+              const chimneyCap = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.1, 0.84), ridgeMat);
+              chimneyCap.position.set(chX, eaveY + chBaseH * 1.32 + 0.04, chZ);
+              tagRoofMesh(chimneyCap);
+            }
+
+            wallGroup.add(secGroup);
+          });
         }
       }
 
@@ -2113,7 +3006,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           ? `${pf.computerState.projectType}:${pf.computerState.progress >= 100 ? 100 : Math.floor(pf.computerState.progress / 10) * 10}`
           : 'idle';
         const mealSig = pf.servedMeal
-          ? `${pf.servedMeal.recipeId}:${pf.servedMeal.servingsLeft}:${pf.servedMeal.color}`
+          ? `${pf.servedMeal.recipeId}:${pf.servedMeal.servingsLeft}:${pf.servedMeal.color}:${pf.servedMeal.candlesLit ? 1 : 0}`
           : 'none';
         const hasMail =
           pf.catalogId === 'mailbox' && hasMailWaiting(pf.lastMailDay, p.day ?? 1, p.timeOfDay);
@@ -2209,17 +3102,23 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             valid ? (p.buildTool.color ?? '#34d399') : '#ef4444',
             so.maxAniso
           );
+          const cloneGhostMat = (raw: THREE.Material): THREE.Material => {
+            if (!raw || typeof raw.clone !== 'function') return raw;
+            const mat = raw.clone() as THREE.MeshStandardMaterial;
+            mat.transparent = true;
+            mat.opacity = 0.78;
+            if ('emissive' in mat && mat.emissive) {
+              mat.emissive = new THREE.Color(valid ? '#10b981' : '#dc2626');
+              mat.emissiveIntensity = valid ? 0.28 : 0.52;
+            }
+            return mat;
+          };
           preview.traverse((ch) => {
             const m = ch as THREE.Mesh;
             if (m.isMesh && m.material && !m.userData.isHitBox) {
-              const mat = (m.material as THREE.MeshStandardMaterial).clone();
-              mat.transparent = true;
-              mat.opacity = 0.78;
-              if ('emissive' in mat) {
-                mat.emissive = new THREE.Color(valid ? '#10b981' : '#dc2626');
-                mat.emissiveIntensity = valid ? 0.28 : 0.52;
-              }
-              m.material = mat;
+              m.material = Array.isArray(m.material)
+                ? m.material.map(cloneGhostMat)
+                : cloneGhostMat(m.material);
               m.castShadow = false;
             }
           });
@@ -2231,7 +3130,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           effectiveGhostCell.z,
           p.buildTool.rotation
         );
-        ghostGroup.position.set(effectiveGhostCell.x + fp.w / 2, 0.045, effectiveGhostCell.z + fp.d / 2);
+        const liftY = p.buildTool.kind === 'move' ? 0.12 : 0.045;
+        ghostGroup.position.set(effectiveGhostCell.x + fp.w / 2, liftY, effectiveGhostCell.z + fp.d / 2);
         ghostGroup.rotation.y = (p.buildTool.rotation * Math.PI) / 2;
         ghostGroup.visible = true;
       } else {
@@ -2248,11 +3148,17 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const wgMat = wallGhost.material as THREE.MeshBasicMaterial;
         if (wMode === 'move_opening') {
           if (p.buildTool.movingOpening) {
+            const isValidTarget =
+              p.buildTool.movingOpening.opening === 'door'
+                ? canPlaceDoorOnWall(p.house, edge).ok
+                : canPlaceWindowOnWall(p.house, edge).ok;
             wgMat.color.set(
-              p.buildTool.movingOpening.openingColor ??
-                (p.buildTool.movingOpening.opening === 'door' ? '#10b981' : '#38bdf8')
+              isValidTarget
+                ? p.buildTool.movingOpening.openingColor ??
+                    (p.buildTool.movingOpening.opening === 'door' ? '#10b981' : '#38bdf8')
+                : '#f43f5e'
             );
-            wgMat.opacity = 0.58;
+            wgMat.opacity = isValidTarget ? 0.58 : 0.48;
             wallGhost.visible = true;
           } else {
             const hoverId = `${edge.orientation}_${edge.x}_${edge.z}`;
@@ -2275,15 +3181,20 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             }
           }
         } else {
-          wgMat.opacity = 0.42;
           if (wMode === 'erase') {
             wgMat.color.set('#f43f5e');
+            wgMat.opacity = 0.44;
           } else if (wMode === 'window') {
-            wgMat.color.set(p.buildTool.openingColor ?? '#38bdf8');
+            const check = canPlaceWindowOnWall(p.house, edge);
+            wgMat.color.set(check.ok ? '#10b981' : '#f43f5e');
+            wgMat.opacity = check.ok ? 0.56 : 0.48;
           } else if (wMode === 'door') {
-            wgMat.color.set(p.buildTool.openingColor ?? '#10b981');
+            const check = canPlaceDoorOnWall(p.house, edge);
+            wgMat.color.set(check.ok ? '#10b981' : '#f43f5e');
+            wgMat.opacity = check.ok ? 0.56 : 0.5;
           } else {
             wgMat.color.set('#f59e0b');
+            wgMat.opacity = 0.42;
           }
           wallGhost.visible = true;
         }
@@ -2320,13 +3231,42 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       const sleepingBedIds = new Set<string>();
       const activeTvIds = new Set<string>();
+      const activeDeskIds = new Set<string>();
+      const rockingCribIds = new Set<string>();
+      const activeBabyCareByBabyId = new Map<
+        string,
+        {
+          kind: NonNullable<SimCharacter['currentAction']>['babyCareKind'];
+          caregiverX: number;
+          caregiverY: number;
+          caregiverZ: number;
+          caregiverRotY: number;
+          caregiverBodyY: number;
+          caregiverSwayZ: number;
+          caregiverScale: number;
+          cribId?: string;
+        }
+      >();
       const simHoursNow = (p.day ?? 1) * 24 + p.timeOfDay;
       const safeDt = Math.max(0.001, Math.min(dt, 0.06));
       const limbDamp = 1 - Math.exp(-safeDt * 13);
 
-      for (let simIdx = 0; simIdx < p.sims.length; simIdx++) {
-        const sim = p.sims[simIdx];
-        const sig = JSON.stringify(sim.appearance);
+      // Process older Sims (caregivers) first so newborns/infants can ride seamlessly in their arms on the same frame
+      const orderedSims = p.sims
+        .map((sim, origIdx) => ({ sim, origIdx }))
+        .sort((a, b) => {
+          const ab =
+            a.sim.appearance.ageGroup === 'newborn' || a.sim.appearance.ageGroup === 'infant' ? 1 : 0;
+          const bb =
+            b.sim.appearance.ageGroup === 'newborn' || b.sim.appearance.ageGroup === 'infant' ? 1 : 0;
+          return ab - bb;
+        });
+
+      for (let orderIdx = 0; orderIdx < orderedSims.length; orderIdx++) {
+        const { sim, origIdx: simIdx } = orderedSims[orderIdx];
+        const pregProg = getPregnancyProgress(sim, simHoursNow);
+        const pregTrimester: 0 | 1 | 2 | 3 = pregProg ? pregProg.trimester : 0;
+        const sig = `${JSON.stringify(sim.appearance)}|preg:${pregTrimester}`;
         let entry = so.simMap.get(sim.id);
         if (!entry || entry.sig !== sig) {
           const prevEntry = entry;
@@ -2334,7 +3274,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             simGroup.remove(entry.rig.root);
             disposeObject3D(entry.rig.root);
           }
-          const rig = buildSimCharacterModel(sim.appearance, so.maxAniso);
+          const rig = buildSimCharacterModel(sim.appearance, so.maxAniso, pregTrimester);
           rig.root.userData.simId = sim.id;
           simGroup.add(rig.root);
           entry = {
@@ -2353,9 +3293,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
 
         const { rig } = entry;
-        // Away at work: the Sim has left through the gate and is not on the lot for the shift
-        const awayAtWork = sim.currentAction?.hobbyKind === 'work_shift' && sim.currentAction.elapsedSec > 0;
-        rig.root.visible = !awayAtWork;
+        // Away off-lot: Sim has left through the gate for work, school, or teen part-time shift
+        const awayOffLot =
+          (sim.currentAction?.hobbyKind === 'work_shift' ||
+            sim.currentAction?.hobbyKind === 'school_day' ||
+            sim.currentAction?.hobbyKind === 'part_time_shift') &&
+          sim.currentAction.elapsedSec > 0;
+        rig.root.visible = !awayOffLot;
         const hasPath = (sim.path?.length ?? 0) > 0;
         const isMoving = hasPath || Math.hypot(sim.targetX - sim.x, sim.targetZ - sim.z) > 0.14;
         const anim = isMoving ? 'walk' : sim.currentAction?.animation ?? 'idle';
@@ -2370,6 +3314,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           activeTvIds.add(lookAtFurn.instanceId);
         } else if (activeFurn?.catalogId === 'tv_console') {
           activeTvIds.add(activeFurn.instanceId);
+        }
+        if (activeFurn?.catalogId === 'desk_computer') {
+          activeDeskIds.add(activeFurn.instanceId);
         }
 
         // Compute realistic furniture-mounted position & orientation when interacting!
@@ -2401,24 +3348,194 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         };
 
         const slotSign = simIdx % 2 === 0 ? -1 : 1;
+        const simAge = sim.appearance.ageGroup ?? 'young_adult';
+        const isNewborn = simAge === 'newborn';
+        const isInfant = simAge === 'infant';
+        const isBabyStage = isNewborn || isInfant;
+        const canInfantCrawl = isInfant && (sim.infantMilestones ?? []).includes('crawl');
+        const activeBabyCare = isBabyStage ? activeBabyCareByBabyId.get(sim.id) : undefined;
+        let isHeldInArms = false;
+        let isLyingInCrib = false;
 
-        if (activeFurn) {
+        const mountToFurnLocal = (
+          furn: (typeof p.house.furniture)[number],
+          lx: number,
+          ly: number,
+          lz: number,
+          rotOffset: number
+        ) => {
+          const fp = getFurnitureFootprint(furn.catalogId, furn.gridX, furn.gridZ, furn.rotation);
+          const cx = furn.gridX + fp.w / 2;
+          const cz = furn.gridZ + fp.d / 2;
+          const fRot = (furn.rotation * Math.PI) / 2;
+          const cosR = Math.cos(fRot);
+          const sinR = Math.sin(fRot);
+          posX = cx + lx * cosR + lz * sinR;
+          posZ = cz - lx * sinR + lz * cosR;
+          posY = 0.032 + ly;
+          rotY = fRot + rotOffset;
+        };
+
+        const simHeightScale =
+          simAge === 'newborn'
+            ? 0.28
+            : simAge === 'infant'
+            ? 0.34
+            : simAge === 'toddler'
+            ? 0.5
+            : simAge === 'child'
+            ? 0.72
+            : simAge === 'teen'
+            ? 0.9
+            : simAge === 'elder'
+            ? 0.97
+            : 1.0;
+        const simHeadScale =
+          simAge === 'newborn'
+            ? 1.24
+            : simAge === 'infant'
+            ? 1.2
+            : simAge === 'toddler'
+            ? 1.14
+            : simAge === 'child'
+            ? 1.07
+            : simAge === 'teen'
+            ? 1.02
+            : 1.0;
+        const headLocalY = isBabyStage ? 1.43 : 1.46;
+        const baseHeadZ = simAge === 'elder' ? 0.015 : 0;
+        const headRadiusWorld = 0.145 * simHeightScale * simHeadScale;
+        let sleepHeadLiftZ = 0;
+        let isSleepingOnPillow = false;
+
+        // Exact inverse-kinematics bed mount: lands Sim's head center at (pillowX, pillowTopY + 0.86*R, pillowZ)
+        // regardless of life stage (toddler, child, teen, adult, elder) so head rests ON TOP of pillow!
+        const mountSleepingOnBed = (
+          pillowX: number,
+          pillowTopY: number,
+          pillowZ: number,
+          reclineAlpha = 0.13,
+          headLift = 0.035
+        ) => {
+          const sinA = Math.sin(reclineAlpha);
+          const cosA = Math.cos(reclineAlpha);
+          const zShift = simAge === 'toddler' ? 0.07 : simAge === 'child' ? 0.04 : 0;
+          const targetHeadY = pillowTopY + headRadiusWorld * 0.86;
+          const targetHeadZ = pillowZ + zShift;
+          const headZLocal = baseHeadZ + headLift;
+          const ly = targetHeadY - (headLocalY * sinA + headZLocal * cosA) * simHeightScale;
+          const lz = targetHeadZ - (-headLocalY * cosA + headZLocal * sinA) * simHeightScale;
+          mountLocal(pillowX, ly, lz, 0);
+          liePitch = -Math.PI / 2 + reclineAlpha;
+          sleepHeadLiftZ = headLift;
+          isSleepingOnPillow = true;
+        };
+
+        if (isBabyStage) {
+          const preferredCribId = isNewborn ? 'baby_bassinet' : 'baby_crib';
+          const fallbackCribId = isNewborn ? 'baby_crib' : 'baby_bassinet';
+          const homeCrib =
+            p.house.furniture.find((f) => f.catalogId === preferredCribId) ??
+            p.house.furniture.find((f) => f.catalogId === fallbackCribId);
+
+          if (
+            activeBabyCare &&
+            (activeBabyCare.kind === 'feed' ||
+              activeBabyCare.kind === 'first_food' ||
+              activeBabyCare.kind === 'rock')
+          ) {
+            // Cradled cozily in the teenager/adult caregiver's bent arms!
+            isHeldInArms = true;
+            const cgCos = Math.cos(activeBabyCare.caregiverRotY);
+            const cgSin = Math.sin(activeBabyCare.caregiverRotY);
+            const fwd = 0.285 * activeBabyCare.caregiverScale;
+            const lat = (isNewborn ? 0.19 : 0.225) - Math.sin(activeBabyCare.caregiverSwayZ) * 0.45;
+            posX = activeBabyCare.caregiverX + lat * cgCos + fwd * cgSin;
+            posZ = activeBabyCare.caregiverZ - lat * cgSin + fwd * cgCos;
+            posY =
+              activeBabyCare.caregiverY +
+              activeBabyCare.caregiverBodyY +
+              0.885 * activeBabyCare.caregiverScale;
+            rotY = activeBabyCare.caregiverRotY + Math.PI / 2;
+            liePitch = -Math.PI / 2 + (activeBabyCare.kind === 'rock' ? 0.2 : 0.34);
+          } else if (activeBabyCare && activeBabyCare.kind === 'tummy_time') {
+            // Belly-down on the floor facing the kneeling caregiver
+            posX = activeBabyCare.caregiverX + Math.sin(activeBabyCare.caregiverRotY) * 0.56;
+            posZ = activeBabyCare.caregiverZ + Math.cos(activeBabyCare.caregiverRotY) * 0.56;
+            posY = 0.078;
+            rotY = activeBabyCare.caregiverRotY + Math.PI;
+            liePitch = Math.PI / 2 - 0.1;
+          } else if (
+            isNewborn ||
+            !canInfantCrawl ||
+            anim === 'sleep' ||
+            activeBabyCare?.kind === 'diaper' ||
+            activeBabyCare?.kind === 'crib_rock' ||
+            activeBabyCare?.kind === 'smile' ||
+            activeBabyCare?.kind === 'coo' ||
+            sim.needs.energy < 42 ||
+            !isMoving
+          ) {
+            // Newborns and pre-crawling infants (or resting infants) lie cozily in their crib/bassinet
+            // with their head resting cleanly ON TOP of the crib pillow!
+            if (homeCrib) {
+              isLyingInCrib = true;
+              const isBassinet = homeCrib.catalogId === 'baby_bassinet';
+              const cribAlpha = 0.08;
+              const sinA = Math.sin(cribAlpha);
+              const cosA = Math.cos(cribAlpha);
+              const cribHeadLift = 0.024;
+              const pillowTopY = isBassinet ? 0.5625 : 0.46;
+              const pillowX = isBassinet ? -0.24 : -0.26;
+              const targetHeadY = pillowTopY + headRadiusWorld * 0.86;
+              const ly = targetHeadY - (headLocalY * sinA + cribHeadLift * cosA) * simHeightScale;
+              const lx = pillowX - (-headLocalY * cosA + cribHeadLift * sinA) * simHeightScale;
+              const lz = isBassinet ? 0 : 0.055;
+              mountToFurnLocal(homeCrib, lx, ly, lz, Math.PI / 2);
+              liePitch = -Math.PI / 2 + cribAlpha;
+              sleepHeadLiftZ = cribHeadLift;
+              isSleepingOnPillow = true;
+            } else {
+              // Fallback cozy lie-down if no crib is placed yet (never standing upright as a mini-adult!)
+              posY = 0.078;
+              liePitch = -Math.PI / 2;
+            }
+          } else {
+            // Crawling infant moving across the floor!
+            posY = 0.088;
+            liePitch = Math.PI / 2 - 0.12;
+          }
+        } else if (activeFurn) {
           const cid = activeFurn.catalogId;
           if (anim === 'sleep' && (cid === 'bed_double' || cid === 'bed_queen')) {
-            // Tucked cozily INSIDE bed on mattress sheet, head on pillow, body under duvet!
+            // Tucked cozily INSIDE bed on mattress sheet, head cleanly ON TOP of pillow, body under duvet!
             sleepingBedIds.add(activeFurn.instanceId);
-            mountLocal(slotSign * 0.42, 0.55, 0.88, 0);
-            liePitch = -Math.PI / 2;
-          } else if (anim === 'sleep' && (cid === 'bed_single' || cid === 'bed_kids')) {
+            mountSleepingOnBed(slotSign * 0.44, 0.645, -0.58);
+          } else if (anim === 'sleep' && cid === 'bed_single') {
             sleepingBedIds.add(activeFurn.instanceId);
-            mountLocal(0, cid === 'bed_kids' ? 0.43 : 0.52, cid === 'bed_kids' ? 0.86 : 0.88, 0);
-            liePitch = -Math.PI / 2;
+            mountSleepingOnBed(0, 0.61, -0.6);
+          } else if (anim === 'sleep' && cid === 'bed_kids') {
+            sleepingBedIds.add(activeFurn.instanceId);
+            mountSleepingOnBed(0, 0.515, -0.58);
           } else if (anim === 'sleep' && cid === 'sun_lounger') {
-            mountLocal(0, 0.44, 0.78, 0);
-            liePitch = -Math.PI / 2 + 0.24;
+            const louAlpha = 0.24;
+            const sinA = Math.sin(louAlpha);
+            const cosA = Math.cos(louAlpha);
+            const targetHeadY = 0.61 + headRadiusWorld * 0.82;
+            const ly = targetHeadY - (headLocalY * sinA + baseHeadZ * cosA) * simHeightScale;
+            const lz = -0.54 - (-headLocalY * cosA + baseHeadZ * sinA) * simHeightScale;
+            mountLocal(0, ly, lz, 0);
+            liePitch = -Math.PI / 2 + louAlpha;
           } else if (anim === 'sleep' && (cid === 'sofa_modern' || cid === 'sofa_lshape')) {
-            mountLocal(-0.76, 0.53, cid === 'sofa_lshape' ? -0.46 : 0.06, -Math.PI / 2);
-            liePitch = -Math.PI / 2;
+            const sofaAlpha = 0.08;
+            const sinA = Math.sin(sofaAlpha);
+            const cosA = Math.cos(sofaAlpha);
+            const targetHeadY = 0.48 + headRadiusWorld * 0.85;
+            const ly = targetHeadY - (headLocalY * sinA + baseHeadZ * cosA) * simHeightScale;
+            // With rotOffset = -Math.PI/2, head points toward +X (couch pillow side)
+            const lx = 0.66 - (headLocalY * cosA - baseHeadZ * sinA) * simHeightScale;
+            mountLocal(lx, ly, cid === 'sofa_lshape' ? -0.46 : 0.06, -Math.PI / 2);
+            liePitch = -Math.PI / 2 + sofaAlpha;
           } else if (anim === 'sit' && cid === 'sofa_modern') {
             mountLocal(slotSign * 0.4, 0, 0.06, 0);
             sitBodyY = -0.22;
@@ -2506,6 +3623,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             while (relYaw < -Math.PI) relYaw += Math.PI * 2;
             headYawTarget = Math.max(-0.85, Math.min(0.85, relYaw));
           }
+        } else if (!isMoving && sim.currentAction?.hobbyKind === 'baby_care' && sim.currentAction.targetSimId) {
+          const targetBaby = p.sims.find((s) => s.id === sim.currentAction?.targetSimId);
+          if (targetBaby) {
+            rotY = Math.atan2(targetBaby.x - sim.x, targetBaby.z - sim.z);
+          }
         }
 
         // Smooth 60fps position, rotation & posture interpolation (eliminates 10Hz stepping!)
@@ -2520,7 +3642,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           entry.vPitch = liePitch;
           entry.inited = true;
         } else {
-          const posAlpha = 1 - Math.exp(-safeDt * (isMoving ? 10.5 : 13.5));
+          const posRate = isHeldInArms ? 28 : isMoving ? 10.5 : 13.5;
+          const posAlpha = 1 - Math.exp(-safeDt * posRate);
           entry.vx += (posX - entry.vx) * posAlpha;
           entry.vy += (posY - entry.vy) * posAlpha;
           entry.vz += (posZ - entry.vz) * posAlpha;
@@ -2528,12 +3651,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           let rDiff = rotY - entry.vRotY;
           while (rDiff > Math.PI) rDiff -= Math.PI * 2;
           while (rDiff < -Math.PI) rDiff += Math.PI * 2;
-          entry.vRotY += rDiff * (1 - Math.exp(-safeDt * 11.5));
-          entry.vPitch += (liePitch - entry.vPitch) * (1 - Math.exp(-safeDt * 10.5));
+          entry.vRotY += rDiff * (1 - Math.exp(-safeDt * (isHeldInArms ? 26 : 11.5)));
+          entry.vPitch += (liePitch - entry.vPitch) * (1 - Math.exp(-safeDt * (isHeldInArms ? 22 : 10.5)));
         }
 
         const horizSpeed = Math.hypot(entry.vx - prevVx, entry.vz - prevVz) / safeDt;
-        const visualWalking = isMoving || horizSpeed > 0.25;
+        const visualWalking = !isHeldInArms && !isLyingInCrib && (isMoving || horizSpeed > 0.25);
         const targetWalkBlend = visualWalking ? Math.min(1, Math.max(0.32, horizSpeed / 2.4)) : 0;
         entry.walkBlend += (targetWalkBlend - entry.walkBlend) * (1 - Math.exp(-safeDt * 10.5));
         if (entry.walkBlend > 0.02) {
@@ -2545,11 +3668,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         rig.bodyGroup.rotation.x = entry.vPitch;
         rig.bodyGroup.position.x = 0;
 
-        // Show/hide hand-held food & ingredient props
+        // Show/hide hand-held food, ingredient & baby bottle props
         const carryProp = sim.carryingProp ?? sim.currentAction?.carryProp ?? 'none';
         const carryColor = sim.carryingColor ?? sim.currentAction?.carryColor ?? '#f59e0b';
+        const isDoingBabyCare =
+          !isMoving && sim.currentAction?.hobbyKind === 'baby_care' && Boolean(sim.currentAction.targetSimId);
+        const careKind = isDoingBabyCare ? sim.currentAction?.babyCareKind ?? 'coo' : null;
+        const isBottleFeeding = careKind === 'feed' || careKind === 'first_food';
         rig.heldIngredients.visible = carryProp === 'ingredients';
         rig.heldPlate.visible = carryProp === 'plate';
+        rig.babyBottle.visible = isBottleFeeding;
         if (carryProp === 'plate') {
           (rig.heldPlateFood.material as THREE.MeshStandardMaterial).color.set(carryColor);
         }
@@ -2561,26 +3689,176 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         let tRightKnee = 0;
         let tLeftArm = 0.04 * Math.sin(elapsed * 2);
         let tRightArm = -0.04 * Math.sin(elapsed * 2);
+        let tLeftArmZ = 0;
+        let tRightArmZ = 0;
         let tBodyY = 0;
         let tBodySwayZ = 0;
+        let tBodyRollY = 0;
 
-        if (anim === 'walk' || (anim === 'idle' && entry.walkBlend > 0.08)) {
+        // Peaceful deep sleep cycle: rests calmly on one side for ~30-44s, then smoothly turns (~3.6s) to the other side
+        const isSimSleeping = isBabyStage
+          ? (isLyingInCrib || liePitch < -0.5) &&
+            (anim === 'sleep' || sim.needs.energy < 32) &&
+            !activeBabyCare
+          : anim === 'sleep';
+        const halfCycleDur = 30 + (simIdx % 3) * 7;
+        const turnDur = 3.6;
+        const cycleT = (elapsed + simIdx * 13.7) % (halfCycleDur * 2);
+        let sleepSide = -1;
+        let sleepTurnVel = 0;
+        if (isSimSleeping) {
+          if (cycleT < turnDur) {
+            const u = cycleT / turnDur;
+            sleepSide = -1 + 2 * (u * u * (3 - 2 * u));
+            sleepTurnVel = Math.sin(u * Math.PI);
+          } else if (cycleT < halfCycleDur) {
+            sleepSide = 1;
+          } else if (cycleT < halfCycleDur + turnDur) {
+            const u = (cycleT - halfCycleDur) / turnDur;
+            sleepSide = 1 - 2 * (u * u * (3 - 2 * u));
+            sleepTurnVel = Math.sin(u * Math.PI);
+          } else {
+            sleepSide = -1;
+          }
+        }
+        const sleepTurn = isSimSleeping ? sleepSide : 0;
+        const sleepBreath = Math.sin(elapsed * 1.25 + simIdx * 1.1);
+
+        if (isBabyStage) {
+          if (isHeldInArms) {
+            // Cozy curled posture in caregiver's arms
+            tLeftLeg = -0.35;
+            tRightLeg = -0.35;
+            tLeftKnee = 0.58;
+            tRightKnee = 0.58;
+            tLeftArm = -0.32 + Math.sin(elapsed * 2.5) * 0.08;
+            tRightArm = -0.32 - Math.sin(elapsed * 2.5) * 0.08;
+            tLeftArmZ = -0.18;
+            tRightArmZ = 0.18;
+          } else if (activeBabyCare?.kind === 'tummy_time') {
+            // Tummy time on floor: pushing gently on arms and kicking legs!
+            tLeftLeg = -0.2 + Math.sin(elapsed * 5.2) * 0.25;
+            tRightLeg = -0.2 - Math.sin(elapsed * 5.2) * 0.25;
+            tLeftKnee = 0.45 + Math.sin(elapsed * 5.2) * 0.2;
+            tRightKnee = 0.45 - Math.sin(elapsed * 5.2) * 0.2;
+            tLeftArm = -0.65;
+            tRightArm = -0.65;
+          } else if (isLyingInCrib || liePitch < -0.5) {
+            if (isSimSleeping) {
+              const turnRight = Math.max(0, sleepTurn);
+              const turnLeft = Math.max(0, -sleepTurn);
+              tLeftLeg = -0.14 - turnRight * 0.08;
+              tRightLeg = -0.14 - turnLeft * 0.08;
+              tLeftKnee = 0.34 + turnRight * 0.1;
+              tRightKnee = 0.34 + turnLeft * 0.1;
+              tLeftArm = -0.12 - turnRight * 0.1 + sleepBreath * 0.02;
+              tRightArm = -0.12 - turnLeft * 0.1 - sleepBreath * 0.02;
+              tBodyY = sleepBreath * 0.004 + sleepTurnVel * 0.004;
+              tBodyRollY = sleepTurn * 0.14;
+              tBodySwayZ = sleepTurn * 0.008;
+            } else {
+              // Awake & happy kicking in crib (especially when comforted, rocked, or smiled at!)
+              const kickSpeed = activeBabyCare ? 5.6 : 2.8;
+              const kickAmp = activeBabyCare ? 0.28 : 0.14;
+              tLeftLeg = -0.34 + Math.sin(elapsed * kickSpeed) * kickAmp;
+              tRightLeg = -0.34 - Math.sin(elapsed * kickSpeed) * kickAmp;
+              tLeftKnee = 0.56 + Math.sin(elapsed * kickSpeed) * (kickAmp * 0.9);
+              tRightKnee = 0.56 - Math.sin(elapsed * kickSpeed) * (kickAmp * 0.9);
+              tLeftArm = -0.45 + Math.sin(elapsed * 3.4) * (activeBabyCare ? 0.24 : 0.1);
+              tRightArm = -0.45 - Math.sin(elapsed * 3.4) * (activeBabyCare ? 0.24 : 0.1);
+            }
+          } else {
+            // Crawling infant on floor
+            const ph = entry.walkPhase * 1.15;
+            const crawlSwing = Math.sin(ph) * 0.45;
+            tLeftLeg = -0.4 + crawlSwing;
+            tRightLeg = -0.4 - crawlSwing;
+            tLeftKnee = 0.95;
+            tRightKnee = 0.95;
+            tLeftArm = -1.1 - crawlSwing * 0.7;
+            tRightArm = -1.1 + crawlSwing * 0.7;
+          }
+        } else if (isDoingBabyCare && careKind) {
+          if (careKind === 'feed' || careKind === 'first_food') {
+            // Cradling baby on left arm while right hand holds bottle to baby's mouth
+            tLeftArm = -1.08;
+            tLeftArmZ = -0.34;
+            tRightArm = -1.18 - Math.sin(elapsed * 2.6) * 0.06;
+            tRightArmZ = 0.34;
+            tBodySwayZ = Math.sin(elapsed * 1.6) * 0.035;
+            tBodyY = Math.sin(elapsed * 3.2) * 0.008;
+          } else if (careKind === 'rock') {
+            // Cradling baby across chest in both arms and swaying rhythmically
+            tLeftArm = -1.04 + Math.sin(elapsed * 2.2) * 0.04;
+            tLeftArmZ = -0.32;
+            tRightArm = -1.04 - Math.sin(elapsed * 2.2) * 0.04;
+            tRightArmZ = 0.32;
+            tLeftLeg = Math.sin(elapsed * 2.2) * 0.06;
+            tRightLeg = -Math.sin(elapsed * 2.2) * 0.06;
+            tLeftKnee = 0.1 + Math.abs(Math.sin(elapsed * 2.2)) * 0.08;
+            tRightKnee = 0.1 + Math.abs(Math.sin(elapsed * 2.2)) * 0.08;
+            tBodyY = -0.02 + Math.sin(elapsed * 4.4) * 0.022;
+            tBodySwayZ = Math.sin(elapsed * 2.2) * 0.085;
+          } else if (careKind === 'diaper') {
+            // Standing over crib/bassinet changing diaper with rhythmic alternating hands
+            tLeftArm = -0.82 + Math.sin(elapsed * 5.2) * 0.18;
+            tRightArm = -0.82 - Math.sin(elapsed * 5.2) * 0.18;
+            tBodyY = -0.02;
+          } else if (careKind === 'crib_rock') {
+            // Child (or teen+) gently rocking the crib rail with both hands
+            tLeftArm = -0.86 + Math.sin(elapsed * 3.8) * 0.12;
+            tRightArm = -0.86 + Math.sin(elapsed * 3.8) * 0.12;
+            tBodyY = Math.sin(elapsed * 3.8) * 0.014;
+            tBodySwayZ = Math.sin(elapsed * 3.8) * 0.042;
+            if (activeFurn) {
+              rockingCribIds.add(activeFurn.instanceId);
+            } else {
+              const targetBabyObj = p.sims.find((s) => s.id === sim.currentAction?.targetSimId);
+              const isTargetNb = targetBabyObj?.appearance.ageGroup === 'newborn';
+              const fallbackCrib =
+                p.house.furniture.find((f) => f.catalogId === (isTargetNb ? 'baby_bassinet' : 'baby_crib')) ??
+                p.house.furniture.find((f) => f.catalogId === 'baby_bassinet' || f.catalogId === 'baby_crib');
+              if (fallbackCrib) rockingCribIds.add(fallbackCrib.instanceId);
+            }
+          } else if (careKind === 'smile' || careKind === 'coo') {
+            // Smiling and gently waving/talking beside crib without picking baby up
+            tLeftArm = -0.22;
+            tRightArm = -1.08 + Math.sin(elapsed * 4.6) * 0.28;
+            tBodySwayZ = Math.sin(elapsed * 2.3) * 0.025;
+          } else if (careKind === 'tummy_time') {
+            // Kneeling warmly beside the infant on the floor
+            tLeftKnee = 1.15;
+            tRightKnee = 1.15;
+            tLeftLeg = -0.55;
+            tRightLeg = -0.55;
+            tBodyY = -0.34;
+            tLeftArm = -0.68 + Math.sin(elapsed * 3.2) * 0.16;
+            tRightArm = -0.68 - Math.sin(elapsed * 3.2) * 0.16;
+          }
+        } else if (anim === 'walk' || (anim === 'idle' && entry.walkBlend > 0.08)) {
           const wb = Math.max(entry.walkBlend, anim === 'walk' ? 0.45 : 0);
           const ph = entry.walkPhase;
-          const swing = Math.sin(ph) * 0.46 * wb;
+          const isToddler = sim.appearance.ageGroup === 'toddler';
+          const walkLvl = sim.toddlerSkills?.walking?.level ?? 1;
+          const swing = Math.sin(ph) * (isToddler ? 0.38 : 0.46) * wb;
           tLeftLeg = swing;
           tRightLeg = -swing;
-          tLeftKnee = Math.max(0, -Math.sin(ph - 0.35)) * 0.72 * wb;
-          tRightKnee = Math.max(0, Math.sin(ph - 0.35)) * 0.72 * wb;
+          tLeftKnee = Math.max(0, -Math.sin(ph - 0.35)) * (isToddler ? 0.52 : 0.72) * wb;
+          tRightKnee = Math.max(0, Math.sin(ph - 0.35)) * (isToddler ? 0.52 : 0.72) * wb;
           if (carryProp !== 'none') {
             tLeftArm = -0.82;
             tRightArm = -0.82;
+          } else if (isToddler && walkLvl <= 2) {
+            // Cute beginner toddler balance pose with arms slightly forward
+            tLeftArm = -0.45 - swing * 0.45;
+            tRightArm = -0.45 + swing * 0.45;
           } else {
             tLeftArm = -swing * 0.62;
             tRightArm = swing * 0.62;
           }
-          tBodyY = Math.abs(Math.sin(ph)) * 0.036 * wb;
-          tBodySwayZ = Math.sin(ph) * 0.032 * wb;
+          const swayAmp = isToddler ? Math.max(0.036, 0.125 - (walkLvl - 1) * 0.022) : 0.032;
+          tBodyY = Math.abs(Math.sin(ph)) * (isToddler ? 0.044 : 0.036) * wb;
+          tBodySwayZ = Math.sin(ph) * swayAmp * wb;
         } else if (anim === 'workout') {
           const run = Math.sin(elapsed * 14) * 0.68;
           tLeftLeg = run;
@@ -2610,14 +3888,20 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           tRightArm = -2.4 + Math.cos(stroke) * 0.65;
           tBodyY = Math.sin(stroke) * 0.025;
         } else if (anim === 'sleep') {
-          // Relaxed sleeping posture tucked neatly inside bed under the blanket
-          tLeftLeg = 0.02;
-          tRightLeg = -0.02;
-          tLeftKnee = 0.05;
-          tRightKnee = 0.05;
-          tLeftArm = -0.08 + Math.sin(elapsed * 1.4) * 0.025;
-          tRightArm = -0.08 - Math.sin(elapsed * 1.4) * 0.025;
-          tBodyY = Math.sin(elapsed * 1.6) * 0.008;
+          // Calm sleeping posture that occasionally and smoothly turns to the other side
+          const turnRight = Math.max(0, sleepTurn);
+          const turnLeft = Math.max(0, -sleepTurn);
+          tLeftLeg = -0.02 - turnRight * 0.1;
+          tRightLeg = -0.02 - turnLeft * 0.1;
+          tLeftKnee = 0.05 + turnRight * 0.18;
+          tRightKnee = 0.05 + turnLeft * 0.18;
+          tLeftArm = -0.05 - turnRight * 0.1 + sleepBreath * 0.012;
+          tRightArm = -0.05 - turnLeft * 0.1 - sleepBreath * 0.012;
+          tLeftArmZ = 0.04 + turnRight * 0.04;
+          tRightArmZ = -0.04 - turnLeft * 0.04;
+          tBodyY = sleepBreath * 0.004 + sleepTurnVel * 0.004;
+          tBodyRollY = sleepTurn * 0.26;
+          tBodySwayZ = sleepTurn * 0.01;
         } else if (anim === 'eat') {
           tLeftLeg = -Math.PI / 2;
           tRightLeg = -Math.PI / 2;
@@ -2695,30 +3979,97 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           tBodySwayZ = Math.sin(elapsed * 0.85) * 0.018;
         }
 
+        const bodyRollDamp = isSimSleeping ? 1 - Math.exp(-safeDt * 2.2) : limbDamp;
         rig.leftLeg.rotation.x += (tLeftLeg - rig.leftLeg.rotation.x) * limbDamp;
         rig.rightLeg.rotation.x += (tRightLeg - rig.rightLeg.rotation.x) * limbDamp;
         rig.leftKnee.rotation.x += (tLeftKnee - rig.leftKnee.rotation.x) * limbDamp;
         rig.rightKnee.rotation.x += (tRightKnee - rig.rightKnee.rotation.x) * limbDamp;
         rig.leftArm.rotation.x += (tLeftArm - rig.leftArm.rotation.x) * limbDamp;
         rig.rightArm.rotation.x += (tRightArm - rig.rightArm.rotation.x) * limbDamp;
+        rig.leftArm.rotation.z += (tLeftArmZ - rig.leftArm.rotation.z) * limbDamp;
+        rig.rightArm.rotation.z += (tRightArmZ - rig.rightArm.rotation.z) * limbDamp;
         rig.bodyGroup.position.y += (tBodyY - rig.bodyGroup.position.y) * limbDamp;
-        rig.bodyGroup.rotation.z += (tBodySwayZ - rig.bodyGroup.rotation.z) * limbDamp;
+        rig.bodyGroup.rotation.y += (tBodyRollY - rig.bodyGroup.rotation.y) * bodyRollDamp;
+        rig.bodyGroup.rotation.z += (tBodySwayZ - rig.bodyGroup.rotation.z) * bodyRollDamp;
 
-        // Expressive real-time facial animations driven by Sim's current emotion
+        // Publish active caregiver world state so held babies match arms & sway on this exact frame!
+        if (isDoingBabyCare && careKind && sim.currentAction?.targetSimId && !isBabyStage) {
+          const cgScale =
+            simAge === 'toddler'
+              ? 0.5
+              : simAge === 'child'
+              ? 0.72
+              : simAge === 'teen'
+              ? 0.9
+              : simAge === 'elder'
+              ? 0.97
+              : 1.0;
+          activeBabyCareByBabyId.set(sim.currentAction.targetSimId, {
+            kind: careKind,
+            caregiverX: entry.vx,
+            caregiverY: entry.vy,
+            caregiverZ: entry.vz,
+            caregiverRotY: entry.vRotY,
+            caregiverBodyY: rig.bodyGroup.position.y,
+            caregiverSwayZ: rig.bodyGroup.rotation.z,
+            caregiverScale: cgScale,
+            cribId: activeFurn?.instanceId,
+          });
+        }
+
+        // Expressive real-time facial animations driven by Sim's current emotion & sleep state
         const emo = getSimEmotion(sim, simHoursNow);
-        const desiredHeadYaw =
-          anim === 'sleep' || anim === 'meditate'
-            ? 0
-            : anim === 'stargaze'
-            ? Math.sin(elapsed * 0.65) * 0.24
-            : lookAtFurn
-            ? headYawTarget + Math.sin(elapsed * 1.1) * 0.04
-            : Math.sin(elapsed * 1.4 + sim.x) * 0.09;
+        const isAwakeBlink = ((elapsed + simIdx * 1.73) % 4.3) < 0.13;
+        const eyesClosed = isSimSleeping || anim === 'meditate' || isAwakeBlink;
+        rig.openEyes.visible = !eyesClosed;
+        rig.closedEyes.visible = eyesClosed;
+
+        const desiredHeadYaw = isSimSleeping
+          ? sleepTurn * (isLyingInCrib ? 0.26 : 0.28)
+          : anim === 'meditate'
+          ? 0
+          : anim === 'stargaze'
+          ? Math.sin(elapsed * 0.65) * 0.24
+          : careKind === 'smile' || careKind === 'coo'
+          ? Math.sin(elapsed * 2.2) * 0.16
+          : lookAtFurn
+          ? headYawTarget + Math.sin(elapsed * 1.1) * 0.04
+          : Math.sin(elapsed * 1.4 + sim.x) * 0.09;
         const desiredHeadPitch =
-          anim === 'stargaze' ? -0.42 : anim === 'meditate' ? 0.08 : 0;
-        rig.headGroup.rotation.y += (desiredHeadYaw - rig.headGroup.rotation.y) * limbDamp;
-        rig.headGroup.rotation.x += (desiredHeadPitch - rig.headGroup.rotation.x) * limbDamp;
-        if (emo.id === 'angry') {
+          isBabyStage && activeBabyCare?.kind === 'tummy_time'
+            ? -0.62 - Math.sin(elapsed * 2.2) * 0.1
+            : isBabyStage && canInfantCrawl && isMoving
+            ? -0.58
+            : isDoingBabyCare
+            ? careKind === 'tummy_time'
+              ? 0.42
+              : 0.28
+            : isSimSleeping
+            ? (isSleepingOnPillow ? (isLyingInCrib ? 0.06 : 0.1) : 0.04) +
+              sleepBreath * 0.01 +
+              sleepTurnVel * 0.018
+            : isSleepingOnPillow
+            ? isLyingInCrib
+              ? 0.06
+              : 0.1
+            : anim === 'stargaze'
+            ? -0.42
+            : anim === 'meditate'
+            ? 0.08
+            : 0;
+        const desiredHeadRoll = isSimSleeping ? -sleepTurn * (isLyingInCrib ? 0.06 : 0.09) : 0;
+        const desiredHeadZ = baseHeadZ + sleepHeadLiftZ;
+        const headSleepDamp = isSimSleeping ? 1 - Math.exp(-safeDt * 2.4) : limbDamp;
+        rig.headGroup.rotation.y += (desiredHeadYaw - rig.headGroup.rotation.y) * headSleepDamp;
+        rig.headGroup.rotation.x += (desiredHeadPitch - rig.headGroup.rotation.x) * headSleepDamp;
+        rig.headGroup.rotation.z += (desiredHeadRoll - rig.headGroup.rotation.z) * headSleepDamp;
+        rig.headGroup.position.z += (desiredHeadZ - rig.headGroup.position.z) * limbDamp;
+        if (isSimSleeping) {
+          // Peaceful, relaxed sleeping expression with gentle breathing mouth motion
+          rig.leftBrow.rotation.z = 0;
+          rig.rightBrow.rotation.z = 0;
+          rig.mouth.scale.set(0.86, 0.84 + Math.max(0, sleepBreath) * 0.12, 1);
+        } else if (emo.id === 'angry') {
           rig.leftBrow.rotation.z = -0.32;
           rig.rightBrow.rotation.z = 0.32;
           rig.mouth.scale.set(0.85, 0.8, 1);
@@ -2726,7 +4077,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           rig.leftBrow.rotation.z = 0.24;
           rig.rightBrow.rotation.z = -0.24;
           rig.mouth.scale.set(0.78, 0.9, 1);
-        } else if (emo.id === 'happy' || emo.id === 'excited' || emo.id === 'romantic' || emo.id === 'confident') {
+        } else if (
+          careKind === 'smile' ||
+          careKind === 'coo' ||
+          (isBabyStage && activeBabyCare) ||
+          emo.id === 'happy' ||
+          emo.id === 'excited' ||
+          emo.id === 'romantic' ||
+          emo.id === 'confident'
+        ) {
           rig.leftBrow.rotation.z = 0.08;
           rig.rightBrow.rotation.z = -0.08;
           rig.mouth.scale.set(1.25, 1.05, 1);
@@ -2744,31 +4103,88 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           pMat.color.set(mood.color);
           pMat.emissive.set(mood.color);
           rig.plumbob.rotation.y = elapsed * 1.9;
-          const basePlumbobY =
-            anim === 'sleep'
-              ? 1.15
-              : anim === 'meditate'
-              ? 1.65
-              : anim === 'sit' || anim === 'eat' || anim === 'type'
-              ? 1.85
-              : sim.appearance.ageGroup === 'child'
-              ? 1.7
+          const ag = sim.appearance.ageGroup ?? 'young_adult';
+          const standingPlumbobY =
+            ag === 'newborn'
+              ? 0.78
+              : ag === 'infant'
+              ? 0.88
+              : ag === 'toddler'
+              ? 1.24
+              : ag === 'child'
+              ? 1.62
+              : ag === 'teen'
+              ? 1.98
               : 2.16;
+          const basePlumbobY = isHeldInArms
+            ? 0.98
+            : isLyingInCrib || Math.abs(liePitch) > 0.5
+            ? 0.72
+            : anim === 'sleep'
+            ? 1.15
+            : anim === 'meditate'
+            ? Math.min(1.65, standingPlumbobY - 0.3)
+            : anim === 'sit' || anim === 'eat' || anim === 'type'
+            ? Math.min(1.85, standingPlumbobY - 0.18)
+            : standingPlumbobY;
           rig.plumbob.position.y = basePlumbobY + Math.sin(elapsed * 3.2) * 0.075;
         }
       }
 
-      // 7b. Toggle bed sleeping blankets & animate active TV screens live!
+      // 7b. Toggle bed sleeping blankets, animate active TVs, lamp bulbs, cribs & real fixture-driven light pools!
+      fixtureLightScratch.length = 0;
+      const camTx = controls.target.x;
+      const camTz = controls.target.z;
+      const pushFixtureLight = (
+        x: number,
+        y: number,
+        z: number,
+        color: number,
+        intensity: number,
+        distance: number,
+        decay: number,
+        priority: number
+      ) => {
+        if (intensity <= 0.02) return;
+        const dx = x - camTx;
+        const dz = z - camTz;
+        fixtureLightScratch.push({
+          x,
+          y,
+          z,
+          color,
+          intensity,
+          distance,
+          decay,
+          priority,
+          distSq: dx * dx + dz * dz,
+        });
+      };
+
       for (const [fid, fEntry] of so.furnitureMap.entries()) {
         const ud = fEntry.group.userData;
+        const furnObj = p.house.furniture.find((f) => f.instanceId === fid);
+        if (furnObj && (furnObj.catalogId === 'baby_bassinet' || furnObj.catalogId === 'baby_crib')) {
+          const isRocking = rockingCribIds.has(fid);
+          const targetRockZ = isRocking ? Math.sin(elapsed * 3.8) * 0.048 : 0;
+          fEntry.group.rotation.z += (targetRockZ - fEntry.group.rotation.z) * limbDamp;
+        }
         if (ud.duvetResting && ud.duvetSleeping) {
           const isOccupied = sleepingBedIds.has(fid);
           (ud.duvetResting as THREE.Group).visible = !isOccupied;
           const sleepingBlanket = ud.duvetSleeping as THREE.Group;
           sleepingBlanket.visible = isOccupied;
           if (isOccupied) {
-            sleepingBlanket.scale.y = 1 + Math.sin(elapsed * 1.6) * 0.025;
+            sleepingBlanket.scale.y = 1 + Math.sin(elapsed * 1.25) * 0.018;
+            sleepingBlanket.rotation.z = 0;
+          } else {
+            sleepingBlanket.rotation.z = 0;
           }
+        }
+        if (ud.lampGlowMat) {
+          const gMat = ud.lampGlowMat as THREE.MeshStandardMaterial;
+          const nightTarget = (ud.lampGlowNight as number) ?? 1.45;
+          gMat.emissiveIntensity = 0.06 + lampPower * nightTarget;
         }
         if (ud.tvScreenMat) {
           const tvMat = ud.tvScreenMat as THREE.MeshStandardMaterial;
@@ -2779,6 +4195,97 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             tvMat.emissive.set('#000000');
             tvMat.emissiveIntensity = 0;
           }
+        }
+
+        if (!furnObj || !fEntry.group.visible) continue;
+        const fx = fEntry.group.position.x;
+        const fz = fEntry.group.position.z;
+        const fRot = (furnObj.rotation * Math.PI) / 2;
+        const sinR = Math.sin(fRot);
+        const cosR = Math.cos(fRot);
+        const cid = furnObj.catalogId;
+
+        if (cid === 'floor_lamp') {
+          pushFixtureLight(fx, 1.62, fz, 0xffd599, 4.2 * lampPower, 6.4, 1.75, 10);
+        } else if (cid === 'nightstand_lamp') {
+          pushFixtureLight(fx, 0.94, fz, 0xffd18c, 2.8 * lampPower, 4.8, 1.85, 9);
+        } else if (cid === 'table_lamp') {
+          pushFixtureLight(fx, 0.62, fz, 0xffdc9e, 2.6 * lampPower, 4.6, 1.85, 9);
+        } else if (cid === 'fireplace_hygge' || cid === 'living_fireplace') {
+          const flicker = Math.sin(elapsed * 7.3 + fx) * 0.28 + Math.sin(elapsed * 13.7 + fz) * 0.14;
+          pushFixtureLight(
+            fx + sinR * 0.36,
+            0.58,
+            fz + cosR * 0.36,
+            0xff9436,
+            (3.1 + flicker) * (0.25 + lampPower * 0.88),
+            5.8,
+            1.8,
+            10
+          );
+        } else if (cid === 'tv_console' && activeTvIds.has(fid)) {
+          _tvLightCol.setHSL((elapsed * 0.12) % 1, 0.48, 0.62);
+          const tvFlicker = Math.sin(elapsed * 5.2) * 0.25;
+          pushFixtureLight(
+            fx + sinR * 0.62,
+            1.08,
+            fz + cosR * 0.62,
+            _tvLightCol.getHex(),
+            (2.5 + tvFlicker) * (0.2 + lampPower * 0.92),
+            5.2,
+            1.8,
+            11
+          );
+        } else if (cid === 'desk_computer') {
+          const isDeskActive = activeDeskIds.has(fid);
+          if (isDeskActive || lampPower > 0.12) {
+            pushFixtureLight(
+              fx,
+              1.18,
+              fz,
+              isDeskActive ? 0xdbeafe : 0xfde68a,
+              isDeskActive ? 1.9 * (0.3 + lampPower * 0.8) : 1.05 * lampPower,
+              3.8,
+              1.9,
+              7
+            );
+          }
+        } else if (cid === 'festive_tree') {
+          pushFixtureLight(fx, 1.15, fz, 0xfde68a, 1.9 * lampPower, 4.2, 1.85, 7);
+        } else if (cid === 'garden_lamp') {
+          // Tight warm outdoor lantern pool — illuminates only the immediate yard area around the lantern!
+          pushFixtureLight(fx, 1.44, fz, 0xffc870, 3.3 * lampPower, 4.4, 2.0, 8);
+        }
+
+        if (furnObj.servedMeal?.candlesLit) {
+          const cFlicker = Math.sin(elapsed * 9.5 + fx) * 0.12;
+          pushFixtureLight(
+            fx,
+            0.98,
+            fz,
+            0xffb347,
+            (1.1 + cFlicker) * (0.3 + lampPower * 0.8),
+            2.6,
+            2.0,
+            6
+          );
+        }
+      }
+
+      if (fixtureLightScratch.length > MAX_FIXTURE_LIGHTS) {
+        fixtureLightScratch.sort((a, b) => b.priority - a.priority || a.distSq - b.distSq);
+      }
+      for (let i = 0; i < MAX_FIXTURE_LIGHTS; i++) {
+        const pl = fixtureLights[i];
+        if (i < fixtureLightScratch.length) {
+          const c = fixtureLightScratch[i];
+          pl.position.set(c.x, c.y, c.z);
+          pl.color.setHex(c.color);
+          pl.intensity = c.intensity;
+          pl.distance = c.distance;
+          pl.decay = c.decay;
+        } else {
+          pl.intensity = 0;
         }
       }
 

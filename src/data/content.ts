@@ -167,7 +167,7 @@ export const STARTER_SIMS: SimCharacter[] = [
     traits: ['creative', 'friendly', 'foodie'],
     appearance: {
       gender: 'female',
-      ageGroup: 'adult',
+      ageGroup: 'young_adult',
       bodyBuild: 'slim',
       faceShape: 'heart',
       eyeColor: '#2f6f4e',
@@ -199,6 +199,8 @@ export const STARTER_SIMS: SimCharacter[] = [
     memories: [
       { id: 'mem_init_1', day: 1, text: 'Переїзд до нової Сонячної Оселі', emotion: 'excited' },
     ],
+    ageDays: 2,
+    bornOnDay: 1,
   },
   {
     id: 'sim_taras',
@@ -207,7 +209,7 @@ export const STARTER_SIMS: SimCharacter[] = [
     traits: ['gardener', 'active', 'genius'],
     appearance: {
       gender: 'male',
-      ageGroup: 'adult',
+      ageGroup: 'young_adult',
       bodyBuild: 'athletic',
       faceShape: 'angular',
       eyeColor: '#4f7cac',
@@ -239,6 +241,8 @@ export const STARTER_SIMS: SimCharacter[] = [
     memories: [
       { id: 'mem_init_2', day: 1, text: 'Початок нового життя разом із Аліною', emotion: 'happy' },
     ],
+    ageDays: 3,
+    bornOnDay: 1,
   },
 ];
 
@@ -559,6 +563,51 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     target: 5,
     metric: 'daysPlayed',
   },
+  {
+    id: 'ach_gen_2',
+    title: 'Продовження роду',
+    category: 'Життя',
+    description: 'Народіть спадкоємця та відкрийте 2-ге покоління в сімейному дереві.',
+    rewardMoney: 500,
+    target: 2,
+    metric: 'maxGeneration',
+  },
+  {
+    id: 'ach_gen_3',
+    title: 'Славна династія',
+    category: 'Життя',
+    description: 'Виростіть 3-тє покоління у своєму родинному домі.',
+    rewardMoney: 1500,
+    target: 3,
+    metric: 'maxGeneration',
+  },
+  {
+    id: 'ach_school_project',
+    title: 'Юний винахідник',
+    category: 'Навички',
+    description: 'Завершіть і захистіть шкільний проєкт у школі.',
+    rewardMoney: 300,
+    target: 1,
+    metric: 'schoolProjectsCompleted',
+  },
+  {
+    id: 'ach_honor_student',
+    title: 'Відмінник школи',
+    category: 'Навички',
+    description: 'Досягніть оцінки «A» у молодшій або старшій школі.',
+    rewardMoney: 400,
+    target: 1,
+    metric: 'honorStudents',
+  },
+  {
+    id: 'ach_legacy_memory',
+    title: 'Пам’ять поколінь',
+    category: 'Життя',
+    description: 'Проведіть сіма крізь увесь життєвий шлях і збережіть його в сімейному дереві.',
+    rewardMoney: 600,
+    target: 1,
+    metric: 'eldersHonored',
+  },
 ];
 
 export const BUILTIN_SCENARIOS: GameScenario[] = [
@@ -697,6 +746,9 @@ export function createInitialGameState(): GameState {
       visitsMade: 0,
       scenariosCompleted: 0,
     },
+    agingEnabled: true,
+    lifespan: 'normal',
+    deceasedSims: [],
     lastSavedAt: Date.now(),
   };
 }

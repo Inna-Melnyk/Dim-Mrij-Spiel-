@@ -1,0 +1,169 @@
+import React, { useMemo, useState } from 'react';
+import { Baby, Dices, Sparkles } from 'lucide-react';
+import {
+  extractFamilySurname,
+  generateBabyAppearance,
+  pickRandomBabyName,
+} from '../engine/lifecycle';
+import { SimCharacter } from '../types/game';
+import { SimPortrait } from '../ui/hud/SimPortrait';
+
+interface Props {
+  mother: SimCharacter;
+  partner?: SimCharacter;
+  onConfirmBirth: (params: {
+    motherId: string;
+    firstName: string;
+    gender: 'male' | 'female';
+    seed: number;
+  }) => void;
+}
+
+/**
+ * Celebratory birth & naming modal shown when a Sim's pregnancy reaches full term.
+ * Previews the newborn's inherited genetics in 3D and lets the player choose gender and name.
+ */
+export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirth }) => {
+  const [seed] = useState(() => Math.floor(Math.random() * 100000) + 1);
+  const [gender, setGender] = useState<'male' | 'female'>(() => (seed % 2 === 0 ? 'female' : 'male'));
+  const [firstName, setFirstName] = useState(() => pickRandomBabyName(seed % 2 === 0 ? 'female' : 'male'));
+
+  const surname = useMemo(() => extractFamilySurname(mother, partner), [mother, partner]);
+  const previewAppearance = useMemo(
+    () => generateBabyAppearance(mother, partner, gender, seed),
+    [mother, partner, gender, seed]
+  );
+
+  const handleGenderChange = (nextGender: 'male' | 'female') => {
+    if (nextGender === gender) return;
+    setGender(nextGender);
+    setFirstName(pickRandomBabyName(nextGender));
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onConfirmBirth({
+      motherId: mother.id,
+      firstName: firstName.trim() || pickRandomBabyName(gender),
+      gender,
+      seed,
+    });
+  };
+
+  const fullPreviewName = firstName.trim()
+    ? firstName.trim().includes(' ')
+      ? firstName.trim()
+      : `${firstName.trim()} ${surname}`
+    : `${pickRandomBabyName(gender)} ${surname}`;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="baby-birth-title"
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="w-full max-w-md rounded-3xl bg-[#101c1b] border border-white/14 shadow-2xl text-slate-100 overflow-hidden"
+      >
+        <div className="px-6 pt-6 pb-4 border-b border-white/10 flex items-center gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-pink-500/18 text-pink-300 flex items-center justify-center shrink-0">
+            <Baby className="w-6 h-6" />
+          </div>
+          <div className="min-w-0">
+            <h2 id="baby-birth-title" className="text-lg font-extrabold text-white leading-tight">
+              У родині народився малюк!
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5 truncate">
+              Батьки: {mother.name.split(' ')[0]}
+              {partner ? ` · ${partner.name.split(' ')[0]}` : ''}
+            </p>
+          </div>
+        </div>
+
+        <div className="px-6 py-5 space-y-5">
+          {/* Inherited genetics portrait preview */}
+          <div className="flex items-center gap-4">
+            <div className="shrink-0">
+              <SimPortrait appearance={previewAppearance} name={fullPreviewName} size={88} active />
+            </div>
+            <div className="min-w-0 space-y-1.5">
+              <div className="text-base font-extrabold text-white truncate">{fullPreviewName}</div>
+              <div className="text-xs text-pink-200 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>Новонароджений · етап 1 з 8</span>
+              </div>
+              <div className="text-[11px] text-slate-400 leading-snug">
+                Тон шкіри, колір очей, волосся та риси обличчя успадковано від батьків.
+              </div>
+            </div>
+          </div>
+
+          {/* Gender selector */}
+          <div className="space-y-1.5">
+            <span className="text-xs font-semibold text-slate-300">Стать дитини</span>
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-white/6">
+              <button
+                type="button"
+                onClick={() => handleGenderChange('female')}
+                className={`min-h-[44px] rounded-xl text-sm font-bold transition-colors cursor-pointer ${
+                  gender === 'female'
+                    ? 'bg-pink-400 text-slate-950'
+                    : 'text-slate-300 hover:bg-white/8 hover:text-white'
+                }`}
+              >
+                Дівчинка
+              </button>
+              <button
+                type="button"
+                onClick={() => handleGenderChange('male')}
+                className={`min-h-[44px] rounded-xl text-sm font-bold transition-colors cursor-pointer ${
+                  gender === 'male'
+                    ? 'bg-sky-400 text-slate-950'
+                    : 'text-slate-300 hover:bg-white/8 hover:text-white'
+                }`}
+              >
+                Хлопчик
+              </button>
+            </div>
+          </div>
+
+          {/* Baby name input */}
+          <div className="space-y-1.5">
+            <label htmlFor="baby-name-input" className="text-xs font-semibold text-slate-300 block">
+              Ім’я малюка (прізвище «{surname}» додається автоматично)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id="baby-name-input"
+                type="text"
+                maxLength={28}
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                placeholder="Введіть ім’я"
+                className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-white/8 border border-white/12 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-400"
+              />
+              <button
+                type="button"
+                onClick={() => setFirstName(pickRandomBabyName(gender, firstName))}
+                className="min-w-[44px] min-h-[44px] rounded-xl bg-white/8 hover:bg-white/14 border border-white/12 text-slate-200 flex items-center justify-center cursor-pointer"
+                title="Випадкове ім’я"
+                aria-label="Випадкове ім’я"
+              >
+                <Dices className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="w-full min-h-[48px] rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm cursor-pointer transition-colors"
+          >
+            Зустріти малюка
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};

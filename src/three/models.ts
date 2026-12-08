@@ -159,6 +159,74 @@ function addServedMealDisplay(
 ) {
   if (meal.servingsLeft <= 0) return;
   const plateMat = makeCeramicMat('#ffffff');
+
+  if (meal.isBirthdayCake) {
+    const frostingMat = makeStandard(meal.color || '#fda4af', 0.5, 0.02);
+    const creamMat = makeStandard('#fffbeb', 0.48, 0.02);
+    const berryMat = makeStandard('#e11d48', 0.42, 0.05);
+
+    // Ceramic cake stand resting on the table/counter
+    addPart(g, new THREE.CylinderGeometry(0.11, 0.135, 0.018, 20), plateMat, x, y + 0.009, z);
+    addPart(g, new THREE.CylinderGeometry(0.036, 0.048, 0.055, 14), plateMat, x, y + 0.045, z);
+    addPart(g, new THREE.CylinderGeometry(0.2, 0.185, 0.022, 24), plateMat, x, y + 0.082, z);
+
+    // Cake shrinks slightly only when down to last slices so it looks eaten progressively
+    const cakeScale = meal.servingsLeft >= 4 ? 1 : meal.servingsLeft >= 2 ? 0.86 : 0.68;
+    const baseY = y + 0.093;
+    const r1 = 0.165 * cakeScale;
+    const h1 = 0.115 * cakeScale;
+    addPart(g, new THREE.CylinderGeometry(r1, r1, h1, 24), frostingMat, x, baseY + h1 / 2, z);
+    addPart(g, new THREE.TorusGeometry(r1 * 0.98, 0.014 * cakeScale, 8, 22), creamMat, x, baseY + h1, z).rotation.x =
+      Math.PI / 2;
+
+    const r2 = 0.112 * cakeScale;
+    const h2 = 0.085 * cakeScale;
+    const tier2Y = baseY + h1;
+    addPart(g, new THREE.CylinderGeometry(r2, r2, h2, 22), creamMat, x, tier2Y + h2 / 2, z);
+    addPart(g, new THREE.TorusGeometry(r2 * 0.96, 0.011 * cakeScale, 8, 20), frostingMat, x, tier2Y + h2, z).rotation.x =
+      Math.PI / 2;
+
+    // Decorative berries along lower rim
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      addPart(
+        g,
+        new THREE.SphereGeometry(0.013 * cakeScale, 8, 8),
+        berryMat,
+        x + Math.cos(a) * (r1 * 0.84),
+        tier2Y + 0.012 * cakeScale,
+        z + Math.sin(a) * (r1 * 0.84),
+        false
+      );
+    }
+
+    // 5 colorful birthday candles on top tier; flames glow only while candlesLit is true
+    const topY = tier2Y + h2;
+    const candleCols = ['#f472b6', '#38bdf8', '#fbbf24', '#34d399', '#a78bfa'];
+    const flameOuterMat = new THREE.MeshStandardMaterial({
+      color: '#fde047',
+      emissive: '#f59e0b',
+      emissiveIntensity: 1.5,
+      roughness: 0.2,
+    });
+    const wickMat = makeStandard('#334155', 0.9, 0);
+    if (meal.candlesLit || meal.servingsLeft >= 4) {
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const rad = i === 0 ? 0 : r2 * 0.54;
+        const cx = x + Math.cos(a) * rad;
+        const cz = z + Math.sin(a) * rad;
+        addPart(g, new THREE.CylinderGeometry(0.007, 0.007, 0.075, 8), makeStandard(candleCols[i], 0.45), cx, topY + 0.037, cz, false);
+        if (meal.candlesLit) {
+          addPart(g, new THREE.ConeGeometry(0.012, 0.032, 8), flameOuterMat, cx, topY + 0.09, cz, false);
+        } else {
+          addPart(g, new THREE.CylinderGeometry(0.002, 0.002, 0.012, 6), wickMat, cx, topY + 0.079, cz, false);
+        }
+      }
+    }
+    return;
+  }
+
   const rimMat = makeCeramicMat('#e2e8f0');
   const foodMat = makeStandard(meal.color, 0.52, 0.04);
   const herbMat = makeStandard('#4d7c0f', 0.65, 0.02);
@@ -542,9 +610,11 @@ export function buildFurnitureModel(
         metalness: 0.0,
         sheen: 0.5,
         emissive: primaryColor,
-        emissiveIntensity: 0.48,
+        emissiveIntensity: 0.12,
       });
       addPart(g, new THREE.CylinderGeometry(0.17, 0.28, 0.36, 24), shadeMat, 0, 1.56, 0);
+      g.userData.lampGlowMat = shadeMat;
+      g.userData.lampGlowNight = 1.45;
       break;
     }
 
@@ -619,14 +689,14 @@ export function buildFurnitureModel(
       const duvetSleeping = new THREE.Group();
       duvetSleeping.visible = false;
       // Soft puffed blanket covering torso & legs (z: -0.20 .. +0.88), leaving head on pillow visible
-      addPart(duvetSleeping, new RoundedBoxGeometry(1.8, 0.28, 1.12, 5, 0.12), fabricMain, 0, 0.66, 0.34);
+      addPart(duvetSleeping, new RoundedBoxGeometry(1.8, 0.30, 1.12, 5, 0.12), fabricMain, 0, 0.695, 0.34);
       // Extra cozy center mound over tucked-in body
-      addPart(duvetSleeping, new RoundedBoxGeometry(1.62, 0.14, 0.96, 5, 0.07), fabricMain, 0, 0.76, 0.32);
+      addPart(duvetSleeping, new RoundedBoxGeometry(1.62, 0.15, 0.96, 5, 0.07), fabricMain, 0, 0.80, 0.32);
       // Side blanket drapes hugging down along mattress sides
-      addPart(duvetSleeping, new RoundedBoxGeometry(0.14, 0.24, 1.08, 3, 0.05), fabricMain, -0.86, 0.54, 0.34);
-      addPart(duvetSleeping, new RoundedBoxGeometry(0.14, 0.24, 1.08, 3, 0.05), fabricMain, 0.86, 0.54, 0.34);
+      addPart(duvetSleeping, new RoundedBoxGeometry(0.14, 0.26, 1.08, 3, 0.05), fabricMain, -0.86, 0.56, 0.34);
+      addPart(duvetSleeping, new RoundedBoxGeometry(0.14, 0.26, 1.08, 3, 0.05), fabricMain, 0.86, 0.56, 0.34);
       // Folded soft sheet cuff at chest/collarbone height
-      addPart(duvetSleeping, new RoundedBoxGeometry(1.82, 0.12, 0.18, 4, 0.055), cuffMat, 0, 0.75, -0.22);
+      addPart(duvetSleeping, new RoundedBoxGeometry(1.82, 0.13, 0.18, 4, 0.055), cuffMat, 0, 0.785, -0.22);
       g.add(duvetSleeping);
       g.userData.duvetResting = duvetResting;
       g.userData.duvetSleeping = duvetSleeping;
@@ -653,9 +723,9 @@ export function buildFurnitureModel(
 
       const duvetSleeping = new THREE.Group();
       duvetSleeping.visible = false;
-      addPart(duvetSleeping, new RoundedBoxGeometry(0.88, 0.27, 1.12, 5, 0.12), fabricMain, 0, 0.64, 0.32);
-      addPart(duvetSleeping, new RoundedBoxGeometry(0.72, 0.13, 0.94, 5, 0.065), fabricMain, 0, 0.74, 0.3);
-      addPart(duvetSleeping, new RoundedBoxGeometry(0.9, 0.11, 0.17, 4, 0.05), cuffMat, 0, 0.73, -0.22);
+      addPart(duvetSleeping, new RoundedBoxGeometry(0.88, 0.29, 1.12, 5, 0.12), fabricMain, 0, 0.675, 0.32);
+      addPart(duvetSleeping, new RoundedBoxGeometry(0.72, 0.14, 0.94, 5, 0.065), fabricMain, 0, 0.775, 0.3);
+      addPart(duvetSleeping, new RoundedBoxGeometry(0.9, 0.12, 0.17, 4, 0.05), cuffMat, 0, 0.76, -0.22);
       g.add(duvetSleeping);
       g.userData.duvetResting = duvetResting;
       g.userData.duvetSleeping = duvetSleeping;
@@ -674,14 +744,13 @@ export function buildFurnitureModel(
       addPart(g, new THREE.BoxGeometry(0.16, 0.02, 0.03), brassMat, 0, 0.2, 0.25);
       // Warm bedside lamp
       addPart(g, new THREE.CylinderGeometry(0.08, 0.1, 0.16, 16), whiteCeramic, 0, 0.64, -0.02);
-      addPart(
-        g,
-        new THREE.CylinderGeometry(0.12, 0.18, 0.22, 20),
-        makeStandard('#fef3c7', 0.6, 0, { emissive: '#fde68a', emissiveIntensity: 0.65 }),
-        0,
-        0.84,
-        -0.02
-      );
+      const bedsideShadeMat = makeStandard('#fef3c7', 0.6, 0, {
+        emissive: '#fde68a',
+        emissiveIntensity: 0.12,
+      });
+      addPart(g, new THREE.CylinderGeometry(0.12, 0.18, 0.22, 20), bedsideShadeMat, 0, 0.84, -0.02);
+      g.userData.lampGlowMat = bedsideShadeMat;
+      g.userData.lampGlowNight = 1.45;
       break;
     }
 
@@ -1465,9 +1534,9 @@ export function buildFurnitureModel(
 
       const kidsDuvetSleeping = new THREE.Group();
       kidsDuvetSleeping.visible = false;
-      addPart(kidsDuvetSleeping, new RoundedBoxGeometry(0.88, 0.26, 1.1, 5, 0.11), fabricMain, 0, 0.54, 0.32);
-      addPart(kidsDuvetSleeping, new RoundedBoxGeometry(0.7, 0.12, 0.92, 5, 0.06), fabricMain, 0, 0.63, 0.3);
-      addPart(kidsDuvetSleeping, new RoundedBoxGeometry(0.9, 0.11, 0.16, 4, 0.05), kidsCuffMat, 0, 0.62, -0.22);
+      addPart(kidsDuvetSleeping, new RoundedBoxGeometry(0.88, 0.28, 1.1, 5, 0.11), fabricMain, 0, 0.565, 0.32);
+      addPart(kidsDuvetSleeping, new RoundedBoxGeometry(0.7, 0.13, 0.92, 5, 0.06), fabricMain, 0, 0.66, 0.3);
+      addPart(kidsDuvetSleeping, new RoundedBoxGeometry(0.9, 0.12, 0.16, 4, 0.05), kidsCuffMat, 0, 0.645, -0.22);
       g.add(kidsDuvetSleeping);
       g.userData.duvetResting = kidsDuvetResting;
       g.userData.duvetSleeping = kidsDuvetSleeping;
@@ -1753,7 +1822,12 @@ export function buildFurnitureModel(
       hitH = 1.6;
       hitD = 0.4;
       addContactShadow(g, 0.4, 0.4);
-      g.add(buildGardenLamp());
+      const lampObj = buildGardenLamp();
+      g.add(lampObj);
+      if (lampObj.userData.lampGlowMat) {
+        g.userData.lampGlowMat = lampObj.userData.lampGlowMat;
+        g.userData.lampGlowNight = 2.1;
+      }
       break;
     }
 
@@ -1794,6 +1868,8 @@ export interface SimRig {
   leftArm: THREE.Group;
   rightArm: THREE.Group;
   headGroup: THREE.Group;
+  openEyes: THREE.Group;
+  closedEyes: THREE.Group;
   leftBrow: THREE.Mesh;
   rightBrow: THREE.Mesh;
   mouth: THREE.Mesh;
@@ -1801,9 +1877,14 @@ export interface SimRig {
   heldIngredients: THREE.Group;
   heldPlate: THREE.Group;
   heldPlateFood: THREE.Mesh;
+  babyBottle: THREE.Group;
 }
 
-export function buildSimCharacterModel(appearance: SimAppearance, maxAniso: number): SimRig {
+export function buildSimCharacterModel(
+  appearance: SimAppearance,
+  maxAniso: number,
+  pregnancyTrimester: 0 | 1 | 2 | 3 = 0
+): SimRig {
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
@@ -1817,22 +1898,41 @@ export function buildSimCharacterModel(appearance: SimAppearance, maxAniso: numb
   const lipColor = appearance.lipColor ?? '#c0716b';
   const facialHair = appearance.facialHair ?? 'none';
 
-  // Realistic human scale & proportion multipliers
+  const isBabyStage = ageGroup === 'newborn' || ageGroup === 'infant';
+  // Realistic symmetrical human scale & proportion multipliers across all 8 life stages
   const heightScale =
-    ageGroup === 'child' ? 0.76 : ageGroup === 'teen' ? 0.92 : ageGroup === 'elder' ? 0.97 : 1.0;
+    ageGroup === 'newborn'
+      ? 0.28
+      : ageGroup === 'infant'
+      ? 0.34
+      : ageGroup === 'toddler'
+      ? 0.50
+      : ageGroup === 'child'
+      ? 0.72
+      : ageGroup === 'teen'
+      ? 0.90
+      : ageGroup === 'elder'
+      ? 0.97
+      : 1.0;
+  const matureWidthMult = ageGroup === 'adult' ? 1.03 : ageGroup === 'elder' ? 1.02 : 1.0;
   const buildWidthMult =
-    bodyBuild === 'slim'
+    (isBabyStage
+      ? 1.08
+      : bodyBuild === 'slim'
       ? 0.88
       : bodyBuild === 'athletic'
       ? 1.07
       : bodyBuild === 'curvy'
       ? 1.12
-      : 1.0;
-  const shoulderW =
-    (gender === 'male' ? 0.37 : gender === 'female' ? 0.31 : 0.34) *
-    (bodyBuild === 'athletic' ? 1.1 : buildWidthMult);
-  const waistW = (gender === 'female' ? 0.24 : 0.29) * buildWidthMult;
-  const hipW = (gender === 'female' ? 0.32 : 0.29) * (bodyBuild === 'curvy' ? 1.16 : buildWidthMult);
+      : 1.0) * matureWidthMult;
+  const shoulderW = isBabyStage
+    ? 0.34
+    : (gender === 'male' ? 0.37 : gender === 'female' ? 0.31 : 0.34) *
+      (bodyBuild === 'athletic' ? 1.1 : buildWidthMult);
+  const waistW = isBabyStage ? 0.31 : (gender === 'female' ? 0.24 : 0.29) * buildWidthMult;
+  const hipW = isBabyStage
+    ? 0.32
+    : (gender === 'female' ? 0.32 : 0.29) * (bodyBuild === 'curvy' ? 1.16 : buildWidthMult);
 
   bodyGroup.scale.set(heightScale, heightScale, heightScale);
 
@@ -1872,15 +1972,15 @@ export function buildSimCharacterModel(appearance: SimAppearance, maxAniso: numb
 
   const isDress = appearance.outfitStyle === 'dress';
 
-  // Sculpted articulated legs (hip -> thigh -> knee pivot -> calf + shoe) for natural walking & sitting!
-  const legRadius = 0.062 * Math.sqrt(buildWidthMult);
+  // Sculpted symmetrical articulated legs (soft rounded booties for babies; articulated calves + sneakers for older Sims)
+  const legRadius = (isBabyStage ? 0.072 : 0.062) * Math.sqrt(buildWidthMult);
   const makeLeg = (side: -1 | 1) => {
     const legGroup = new THREE.Group();
     legGroup.position.set(side * (hipW * 0.32), 0.74, 0);
 
     const thigh = new THREE.Mesh(
-      new THREE.CylinderGeometry(legRadius * 1.06, legRadius * 0.84, 0.36, 12),
-      isDress ? skinMat : bottomMat
+      new THREE.CylinderGeometry(legRadius * 1.06, legRadius * 0.86, 0.36, 12),
+      isBabyStage ? topMat : isDress ? skinMat : bottomMat
     );
     thigh.position.set(0, -0.18, 0);
     thigh.castShadow = true;
@@ -1891,21 +1991,33 @@ export function buildSimCharacterModel(appearance: SimAppearance, maxAniso: numb
     legGroup.add(kneeGroup);
 
     const calf = new THREE.Mesh(
-      new THREE.CylinderGeometry(legRadius * 0.82, legRadius * 0.62, 0.34, 12),
-      isDress ? skinMat : bottomMat
+      new THREE.CylinderGeometry(legRadius * 0.84, legRadius * 0.68, 0.34, 12),
+      isBabyStage ? topMat : isDress ? skinMat : bottomMat
     );
     calf.position.set(0, -0.16, -0.006);
     calf.castShadow = true;
     kneeGroup.add(calf);
 
-    const shoe = new THREE.Mesh(new RoundedBoxGeometry(0.118, 0.082, 0.225, 3, 0.032), shoeMat);
-    shoe.position.set(0, -0.345, 0.042);
-    shoe.castShadow = true;
-    kneeGroup.add(shoe);
+    if (isBabyStage) {
+      // Soft rounded cotton baby booties/socks (no adult sneakers or stiff soles!)
+      const bootie = new THREE.Mesh(
+        new THREE.SphereGeometry(0.062, 12, 10),
+        makeFabricMat('#fffbeb', maxAniso)
+      );
+      bootie.scale.set(0.92, 0.82, 1.32);
+      bootie.position.set(0, -0.335, 0.032);
+      bootie.castShadow = true;
+      kneeGroup.add(bootie);
+    } else {
+      const shoe = new THREE.Mesh(new RoundedBoxGeometry(0.118, 0.082, 0.225, 3, 0.032), shoeMat);
+      shoe.position.set(0, -0.345, 0.042);
+      shoe.castShadow = true;
+      kneeGroup.add(shoe);
 
-    const sole = new THREE.Mesh(new RoundedBoxGeometry(0.122, 0.022, 0.23, 2, 0.008), soleMat);
-    sole.position.set(0, -0.38, 0.042);
-    kneeGroup.add(sole);
+      const sole = new THREE.Mesh(new RoundedBoxGeometry(0.122, 0.022, 0.23, 2, 0.008), soleMat);
+      sole.position.set(0, -0.38, 0.042);
+      kneeGroup.add(sole);
+    }
 
     bodyGroup.add(legGroup);
     return { legGroup, kneeGroup };
@@ -1918,8 +2030,10 @@ export function buildSimCharacterModel(appearance: SimAppearance, maxAniso: numb
   const rightKnee = rightLegBuilt.kneeGroup;
 
   // Sculpted continuous human torso (natural spine/back curve + front-only chest shaping, zero back-bulge!)
-  const isFemaleAdult = gender === 'female' && ageGroup !== 'child';
-  const isMaleAdult = gender === 'male' && ageGroup !== 'child';
+  const isChildlikeStage =
+    ageGroup === 'newborn' || ageGroup === 'infant' || ageGroup === 'toddler' || ageGroup === 'child';
+  const isFemaleAdult = gender === 'female' && !isChildlikeStage;
+  const isMaleAdult = gender === 'male' && !isChildlikeStage;
   const hipHalf = hipW * 0.5;
   const waistHalf = waistW * 0.5;
   const chestHalf = shoulderW * 0.45;
@@ -1957,6 +2071,13 @@ export function buildSimCharacterModel(appearance: SimAppearance, maxAniso: numb
         const pecScale = bodyBuild === 'athletic' ? 1.25 : 1.0;
         vz += bustBand * (0.014 + chestSides * 0.008) * pecScale;
       }
+      // Natural pregnancy belly bump growing from 1st to 3rd trimester
+      if (pregnancyTrimester >= 1 && !isChildlikeStage) {
+        const bellyAmt = pregnancyTrimester === 1 ? 0.018 : pregnancyTrimester === 2 ? 0.056 : 0.095;
+        const bellyBand = Math.exp(-Math.pow((vy - 0.885) / 0.095, 2));
+        const bellyCenter = Math.exp(-Math.pow(vx / 0.135, 2));
+        vz += bellyBand * bellyCenter * bellyAmt;
+      }
     } else {
       // Back side (-Z): smooth natural spine, gentle lumbar inward curve, NO rear chest protrusion
       const lumbar = Math.exp(-Math.pow((vy - 0.92) / 0.08, 2));
@@ -1973,8 +2094,15 @@ export function buildSimCharacterModel(appearance: SimAppearance, maxAniso: numb
   torsoMesh.receiveShadow = true;
   bodyGroup.add(torsoMesh);
 
-  // Pelvis / Pants hip join or flowing A-line dress skirt
-  if (isDress) {
+  // Pelvis / Diaper / Pants hip join or flowing A-line dress skirt
+  if (isBabyStage) {
+    const diaperGeo = new THREE.SphereGeometry(hipHalf * 1.12, 18, 12);
+    diaperGeo.scale(1.06, 0.74, 0.84);
+    const diaperMesh = new THREE.Mesh(diaperGeo, makeFabricMat('#fffdf8', maxAniso));
+    diaperMesh.position.set(0, 0.755, 0);
+    diaperMesh.castShadow = true;
+    bodyGroup.add(diaperMesh);
+  } else if (isDress) {
     const skirtProfile = [
       new THREE.Vector2(waistHalf * 0.98, 0.91),
       new THREE.Vector2(hipHalf * 1.08, 0.79),
@@ -1995,13 +2123,15 @@ export function buildSimCharacterModel(appearance: SimAppearance, maxAniso: numb
     bodyGroup.add(hips);
   }
 
-  // Slim natural belt / waist band
-  const beltGeo = new THREE.TorusGeometry(waistHalf * 0.96, 0.014, 8, 22);
-  beltGeo.rotateX(Math.PI / 2);
-  beltGeo.scale(1.0, 1.0, 0.66);
-  const belt = new THREE.Mesh(beltGeo, makeStandard('#292524', 0.45, 0.16));
-  belt.position.set(0, 0.86, 0);
-  bodyGroup.add(belt);
+  // Slim natural belt / waist band (omitted for babies and 2nd/3rd trimester pregnancy)
+  if (pregnancyTrimester < 2 && !isBabyStage) {
+    const beltGeo = new THREE.TorusGeometry(waistHalf * 0.96, 0.014, 8, 22);
+    beltGeo.rotateX(Math.PI / 2);
+    beltGeo.scale(1.0, 1.0, 0.66);
+    const belt = new THREE.Mesh(beltGeo, makeStandard('#292524', 0.45, 0.16));
+    belt.position.set(0, 0.86, 0);
+    bodyGroup.add(belt);
+  }
 
   // Outfit-specific realistic detailing
   if (appearance.outfitStyle === 'formal') {
@@ -2042,7 +2172,8 @@ export function buildSimCharacterModel(appearance: SimAppearance, maxAniso: numb
   }
 
   // Sculpted natural arms (soft rounded shoulder + upper arm + tapered forearm + hand)
-  const armR = 0.043 * Math.sqrt(buildWidthMult);
+  const armR = (isBabyStage ? 0.05 : 0.043) * Math.sqrt(buildWidthMult);
+  let babyBottleRef: THREE.Group | null = null;
   const makeArm = (side: -1 | 1) => {
     const armGroup = new THREE.Group();
     armGroup.position.set(side * (shoulderHalf + 0.026), 1.185, 0);
@@ -2053,7 +2184,7 @@ export function buildSimCharacterModel(appearance: SimAppearance, maxAniso: numb
 
     const upperArm = new THREE.Mesh(
       new THREE.CylinderGeometry(armR * 0.96, armR * 0.82, 0.24, 12),
-      appearance.outfitStyle === 'dress' ? skinMat : topMat
+      isBabyStage ? topMat : appearance.outfitStyle === 'dress' ? skinMat : topMat
     );
     upperArm.position.set(0, -0.125, 0);
     upperArm.castShadow = true;
@@ -2061,43 +2192,113 @@ export function buildSimCharacterModel(appearance: SimAppearance, maxAniso: numb
 
     const forearm = new THREE.Mesh(
       new THREE.CylinderGeometry(armR * 0.8, armR * 0.62, 0.22, 12),
-      appearance.outfitStyle === 'cozy' || appearance.outfitStyle === 'formal' ? topMat : skinMat
+      isBabyStage || appearance.outfitStyle === 'cozy' || appearance.outfitStyle === 'formal'
+        ? topMat
+        : skinMat
     );
     forearm.position.set(0, -0.335, 0.01);
     forearm.castShadow = true;
     armGroup.add(forearm);
 
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.037, 10, 10), skinMat);
-    hand.scale.set(0.82, 1.18, 0.68);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(isBabyStage ? 0.041 : 0.037, 10, 10), skinMat);
+    hand.scale.set(0.84, 1.15, 0.72);
     hand.position.set(0, -0.46, 0.015);
     armGroup.add(hand);
+
+    // Baby bottle attached to right hand for realistic bottle-feeding animation!
+    if (side === 1 && !isBabyStage) {
+      const bottle = new THREE.Group();
+      bottle.position.set(-0.02, -0.46, 0.045);
+      bottle.rotation.set(Math.PI / 2 - 0.25, 0, 0.36);
+
+      const bottleShell = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.026, 0.028, 0.11, 14),
+        new THREE.MeshPhysicalMaterial({
+          color: '#e0f2fe',
+          roughness: 0.12,
+          metalness: 0.0,
+          transparent: true,
+          opacity: 0.68,
+          clearcoat: 1.0,
+        })
+      );
+      bottle.add(bottleShell);
+
+      const milkCore = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.021, 0.023, 0.078, 12),
+        makeStandard('#fffbeb', 0.35, 0)
+      );
+      milkCore.position.set(0, -0.01, 0);
+      bottle.add(milkCore);
+
+      const collar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.028, 0.028, 0.022, 14),
+        makeStandard('#38bdf8', 0.35, 0.04)
+      );
+      collar.position.set(0, 0.064, 0);
+      bottle.add(collar);
+
+      const nipple = new THREE.Mesh(
+        new THREE.ConeGeometry(0.013, 0.032, 10),
+        makeStandard('#fde68a', 0.32, 0)
+      );
+      nipple.position.set(0, 0.088, 0);
+      bottle.add(nipple);
+
+      bottle.visible = false;
+      armGroup.add(bottle);
+      babyBottleRef = bottle;
+    }
 
     bodyGroup.add(armGroup);
     return armGroup;
   };
   const leftArm = makeArm(-1);
   const rightArm = makeArm(1);
+  const babyBottle = babyBottleRef ?? new THREE.Group();
 
-  // Slender sculpted neck
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.052, 0.13, 14), skinMat);
+  // Slender sculpted neck (softer/shorter visually for babies)
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(isBabyStage ? 0.052 : 0.043, isBabyStage ? 0.06 : 0.052, 0.13, 14), skinMat);
   neck.position.set(0, 1.295, 0);
   bodyGroup.add(neck);
 
-  // Head group (realistic adult 1:7.2 head-to-body ratio, slightly larger for children)
+  // Head group (realistic adult 1:7.2 head-to-body ratio, progressively rounder/larger for younger life stages)
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.46, 0);
-  const headScale = ageGroup === 'child' ? 1.09 : 1.0;
+  headGroup.position.set(0, isBabyStage ? 1.43 : 1.46, ageGroup === 'elder' ? 0.015 : 0);
+  const headScale =
+    ageGroup === 'newborn'
+      ? 1.24
+      : ageGroup === 'infant'
+      ? 1.20
+      : ageGroup === 'toddler'
+      ? 1.14
+      : ageGroup === 'child'
+      ? 1.07
+      : ageGroup === 'teen'
+      ? 1.02
+      : 1.0;
   headGroup.scale.set(headScale, headScale, headScale);
   bodyGroup.add(headGroup);
 
   const headGeo = new THREE.SphereGeometry(0.145, 24, 20);
   const head = new THREE.Mesh(headGeo, skinMat);
-  if (faceShape === 'round') head.scale.set(1.02, 0.99, 0.98);
+  if (isBabyStage) head.scale.set(1.03, 0.97, 0.99);
+  else if (faceShape === 'round') head.scale.set(1.02, 0.99, 0.98);
   else if (faceShape === 'angular') head.scale.set(0.92, 1.07, 0.96);
   else if (faceShape === 'heart') head.scale.set(0.97, 1.04, 0.95);
   else head.scale.set(0.92, 1.08, 0.96); // oval
   head.castShadow = true;
   headGroup.add(head);
+
+  if (isBabyStage) {
+    const cheekMat = makeStandard('#fda4af', 0.65, 0, { transparent: true, opacity: 0.42 });
+    [-0.068, 0.068].forEach((cx) => {
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.025, 10, 8), cheekMat);
+      cheek.scale.set(1.1, 0.85, 0.65);
+      cheek.position.set(cx, -0.026, 0.122);
+      headGroup.add(cheek);
+    });
+  }
 
   // Chin / jaw sculpting
   const jaw = new THREE.Mesh(
@@ -2125,31 +2326,72 @@ export function buildSimCharacterModel(appearance: SimAppearance, maxAniso: numb
   noseTip.position.set(0, -0.025, 0.144);
   headGroup.add(noseTip);
 
-  // Multi-layer expressive eyes (sclera + colored iris + dark pupil + specular catchlight + upper lash)
+  // Multi-layer expressive eyes (open eyes + sculpted closed eyelids with peaceful curved sleeping lashes)
   const browThickness = eyebrowStyle === 'thick' ? 0.014 : 0.009;
   const browMeshes: THREE.Mesh[] = [];
+  const openEyes = new THREE.Group();
+  const closedEyes = new THREE.Group();
+  closedEyes.visible = false;
+  headGroup.add(openEyes);
+  headGroup.add(closedEyes);
+
+  const eyelidMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(appearance.skinTone).offsetHSL(0, 0.02, -0.045),
+    roughness: 0.62,
+    metalness: 0.0,
+    sheen: 0.22,
+    sheenColor: new THREE.Color('#ffd9c2'),
+  });
+  const creaseMat = makeStandard(
+    new THREE.Color(appearance.skinTone).offsetHSL(0, 0.03, -0.14).getHex(),
+    0.72,
+    0.0
+  );
+
   [-0.046, 0.046].forEach((ex, idx) => {
     const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 10), eyeWhiteMat);
     sclera.scale.set(1.12, 0.84, 0.74);
     sclera.position.set(ex, 0.018, 0.123);
-    headGroup.add(sclera);
+    openEyes.add(sclera);
 
     const iris = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 10), irisMat);
     iris.scale.set(1.0, 1.0, 0.65);
     iris.position.set(ex, 0.018, 0.134);
-    headGroup.add(iris);
+    openEyes.add(iris);
 
     const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0062, 10, 8), pupilMat);
     pupil.position.set(ex, 0.018, 0.141);
-    headGroup.add(pupil);
+    openEyes.add(pupil);
 
     const catchlight = new THREE.Mesh(new THREE.SphereGeometry(0.0024, 6, 6), eyeWhiteMat);
     catchlight.position.set(ex + 0.004, 0.022, 0.143);
-    headGroup.add(catchlight);
+    openEyes.add(catchlight);
 
     const lash = new THREE.Mesh(new RoundedBoxGeometry(0.042, 0.0055, 0.008, 2, 0.002), lashMat);
     lash.position.set(ex, 0.032, 0.132);
-    headGroup.add(lash);
+    openEyes.add(lash);
+
+    // Sculpted closed eyelid dome + downward-curving peaceful sleeping lash arc + soft lid crease
+    const closedLid = new THREE.Mesh(new THREE.SphereGeometry(0.021, 12, 10), eyelidMat);
+    closedLid.scale.set(1.12, 0.84, 0.72);
+    closedLid.position.set(ex, 0.018, 0.125);
+    closedEyes.add(closedLid);
+
+    const closedLashArc = new THREE.Mesh(
+      new THREE.TorusGeometry(0.021, 0.0038, 8, 16, Math.PI * 0.72),
+      lashMat
+    );
+    closedLashArc.position.set(ex, 0.03, 0.138);
+    closedLashArc.rotation.z = -Math.PI * 0.86;
+    closedEyes.add(closedLashArc);
+
+    const lidCrease = new THREE.Mesh(
+      new THREE.TorusGeometry(0.02, 0.0018, 6, 12, Math.PI * 0.64),
+      creaseMat
+    );
+    lidCrease.position.set(ex, 0.012, 0.136);
+    lidCrease.rotation.z = Math.PI * 0.18;
+    closedEyes.add(lidCrease);
 
     const brow = new THREE.Mesh(
       new RoundedBoxGeometry(0.046, browThickness, 0.01, 2, 0.003),
@@ -2344,6 +2586,8 @@ export function buildSimCharacterModel(appearance: SimAppearance, maxAniso: numb
     leftArm,
     rightArm,
     headGroup,
+    openEyes,
+    closedEyes,
     leftBrow,
     rightBrow,
     mouth,
@@ -2351,6 +2595,7 @@ export function buildSimCharacterModel(appearance: SimAppearance, maxAniso: numb
     heldIngredients,
     heldPlate,
     heldPlateFood,
+    babyBottle,
   };
 }
 
@@ -2396,13 +2641,14 @@ export function buildStylizedTree(
 export function buildGardenLamp(): THREE.Group {
   const g = new THREE.Group();
   const metal = makeMetalMat('#1f2937', 0.35);
-  const glow = makeStandard('#fde68a', 0.2, 0, {
+  const glow = makeStandard('#fef3c7', 0.22, 0, {
     emissive: '#fbbf24',
-    emissiveIntensity: 1.1,
+    emissiveIntensity: 0.1,
   });
   addPart(g, new THREE.CylinderGeometry(0.06, 0.09, 0.12, 10), metal, 0, 0.06, 0);
   addPart(g, new THREE.CylinderGeometry(0.025, 0.032, 1.25, 10), metal, 0, 0.68, 0);
   addPart(g, new THREE.CylinderGeometry(0.11, 0.08, 0.22, 8), glow, 0, 1.38, 0, false);
   addPart(g, new THREE.ConeGeometry(0.15, 0.1, 8), metal, 0, 1.53, 0);
+  g.userData.lampGlowMat = glow;
   return g;
 }

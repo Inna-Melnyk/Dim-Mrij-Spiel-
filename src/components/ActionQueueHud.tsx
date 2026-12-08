@@ -1,10 +1,12 @@
 import React from 'react';
 import {
   Armchair,
+  Baby,
   Bath,
   Bed,
   BookOpen,
   Briefcase,
+  Cake,
   ChefHat,
   Coffee,
   Droplets,
@@ -12,6 +14,7 @@ import {
   Flower2,
   Footprints,
   Gamepad2,
+  GraduationCap,
   Guitar,
   Heart,
   LucideIcon,
@@ -62,6 +65,11 @@ const BY_CATALOG: Record<string, LucideIcon> = {
   mailbox: Mail,
   trash_container: Trash2,
   easel_art: Palette,
+  baby_bassinet: Baby,
+  baby_crib: Bed,
+  toddler_potty: Toilet,
+  toddler_blocks: Gamepad2,
+  school_desk: GraduationCap,
 };
 
 const BY_ANIMATION: Partial<Record<SimAction['animation'], LucideIcon>> = {
@@ -88,7 +96,23 @@ const BY_ANIMATION: Partial<Record<SimAction['animation'], LucideIcon>> = {
 
 /** Picks a small pictogram for what the Sim is doing: food, computer, chair, sofa, bed, shower, work… */
 export function getActionIcon(action: SimAction, house: HouseLayout): LucideIcon {
-  if (action.hobbyKind === 'work_shift') return Briefcase;
+  if (action.hobbyKind === 'baby_care' || action.hobbyKind === 'teach_toddler') return Baby;
+  if (action.hobbyKind === 'toddler_practice') {
+    if (action.toddlerSkill === 'potty') return Toilet;
+    if (action.toddlerSkill === 'walking') return Footprints;
+    if (action.toddlerSkill === 'talking') return MessageCircle;
+    return Gamepad2;
+  }
+  if (action.hobbyKind === 'blow_candles' || action.recipeId === 'birthday_cake') return Cake;
+  if (
+    action.hobbyKind === 'school_day' ||
+    action.hobbyKind === 'do_homework' ||
+    action.hobbyKind === 'school_project' ||
+    action.hobbyKind === 'help_homework'
+  ) {
+    return GraduationCap;
+  }
+  if (action.hobbyKind === 'work_shift' || action.hobbyKind === 'part_time_shift') return Briefcase;
   if (action.isWalkOnly) return Footprints;
   if (action.hobbyKind === 'eat_meal' || action.hobbyKind === 'serve_meal') return Utensils;
   if (action.hobbyKind?.startsWith('cook')) return ChefHat;
