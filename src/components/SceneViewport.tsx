@@ -551,7 +551,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#c8e4f8');
-    scene.fog = new THREE.FogExp2('#d7ecfa', 0.0145);
+    scene.fog = new THREE.FogExp2('#d7ecfa', 0.005);
+    // Draws nothing on screen but still casts shadows (see the hidden-roof light blocker)
+    const roofShadowOnlyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     sceneObjectsRef.current.scene = scene;
 
     // Atmospheric Gradient Sky Dome
@@ -2298,8 +2300,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       (scene.background as THREE.Color).copy(_curBot);
       const fog = scene.fog as THREE.FogExp2;
       fog.color.copy(_curBot);
-      fog.density =
-        (weather === 'rain' ? 0.021 : weather === 'cloudy' ? 0.017 : 0.0145) + nightFactor * 0.004;
+      // Only a light haze on the far horizon; rain makes it a little thicker
+      fog.density = weather === 'rain' ? 0.012 : weather === 'cloudy' ? 0.008 : 0.005;
 
       // Twinkling stars visible on clear/partly-cloudy nights
       const starOpacity =
@@ -3239,6 +3241,23 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
             wallGroup.add(secGroup);
           });
+        } else if (globalRoofStyle !== 'none') {
+          // The roof is hidden while the camera looks into the rooms, but it must still keep the sun
+          // and moon out: an invisible slab that only casts shadows, so light enters through windows
+          const sections: RoofSection[] =
+            p.house.roofSections && p.house.roofSections.length > 0
+              ? p.house.roofSections
+              : computeAutoRoofRects(p.house);
+          for (const sec of sections) {
+            const spanX = Math.max(1, sec.maxX - sec.minX);
+            const spanZ = Math.max(1, sec.maxZ - sec.minZ);
+            const slab = new THREE.Mesh(new THREE.BoxGeometry(spanX + 0.5, 0.12, spanZ + 0.5), roofShadowOnlyMat);
+            slab.position.set((sec.minX + sec.maxX) / 2, 2.5, (sec.minZ + sec.maxZ) / 2);
+            slab.castShadow = true;
+            slab.userData.ignoreWallHit = true;
+            slab.raycast = () => {};
+            wallGroup.add(slab);
+          }
         }
       }
 
