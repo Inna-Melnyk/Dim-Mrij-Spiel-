@@ -1177,7 +1177,7 @@ export function buildFurnitureModel(
         map: pcScreenTex,
         emissive: '#ffffff',
         emissiveMap: pcScreenTex,
-        emissiveIntensity: pcState ? 0.85 : 0.42,
+        emissiveIntensity: pcState ? 0.62 : 0.32,
         roughness: 0.18,
         metalness: 0.1,
       });
@@ -1191,7 +1191,7 @@ export function buildFurnitureModel(
         -0.21
       );
       addPart(g, new THREE.CylinderGeometry(0.03, 0.04, 0.16, 10), chromeMat, -0.1, 0.84, -0.24);
-      addPart(g, new RoundedBoxGeometry(0.42, 0.022, 0.15, 2, 0.006), makeCeramicMat('#e2e8f0'), -0.1, 0.79, 0.05);
+      addPart(g, new RoundedBoxGeometry(0.42, 0.022, 0.15, 2, 0.006), makeStandard('#2b3442', 0.62, 0.05), -0.1, 0.79, 0.05);
       const chairMat = makeFabricMat('#0f766e', maxAniso);
       addPart(g, new RoundedBoxGeometry(0.48, 0.09, 0.46, 4, 0.035), chairMat, -0.1, 0.46, 0.42);
       addPart(g, new RoundedBoxGeometry(0.46, 0.5, 0.09, 4, 0.035), chairMat, -0.1, 0.74, 0.63);

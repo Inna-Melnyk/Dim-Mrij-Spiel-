@@ -48,6 +48,7 @@ class AoVisibilityPass extends Pass {
 import { soundEngine } from '../audio/soundEngine';
 import { getUiPrefs } from '../ui/uiPrefs';
 import { createRoomLightMask } from '../three/roomLightMask';
+import { ALWAYS_ON_AT_NIGHT_IDS, SWITCHABLE_LIGHT_IDS } from '../data/lighting';
 import { FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
 import {
   canPlaceDoorOnWall,
@@ -149,12 +150,17 @@ interface SceneViewportProps {
   onRoofSectionEraseAt?: (sectionId: string | null, cellX: number, cellZ: number) => void;
 }
 
-/** Build-mode grid lines covering every cell of the lot. */
+/** Height of the wall tops: the roof tool's grid and picking plane. */
+const ROOF_GRID_Y = 2.42;
+
 /**
  * Build-mode grid over the whole lot: a light tint, clearly visible cell lines (thin quads, so they
  * stay visible on tablets where WebGL lines are 1px) and a brighter lot border.
  */
-function buildLotGrid(): THREE.Group {
+function buildLotGrid(
+  area: { minX: number; minZ: number; maxX: number; maxZ: number } = LOT
+): THREE.Group {
+  const LOT = area;
   const g = new THREE.Group();
   const w = LOT.maxX - LOT.minX;
   const d = LOT.maxZ - LOT.minZ;
@@ -488,6 +494,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     camTargetPos: THREE.Vector3 | null;
     camTargetLook: THREE.Vector3 | null;
     hoveredCell: { x: number; z: number } | null;
+    roofGrid?: THREE.Group;
+    roofGridSig?: string;
     hoveredWallEdge: { x: number; z: number; orientation: 'h' | 'v' } | null;
   }>({
     maxAniso: 4,
@@ -946,6 +954,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
     // Ground raycast plane
     const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    /** With the roof tool the grid and picking sit on top of the walls, where roof sections go. */
+    const roofPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -ROOF_GRID_Y);
+    const buildPlane = () => {
+      const bp = propsRef.current;
+      return bp.mode === 'build' && bp.buildTool.kind === 'roof' ? roofPlane : groundPlane;
+    };
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let downX = 0;
@@ -1080,7 +1094,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const cz = (minZ + maxZ) / 2;
       // Ground footprint outline
       const floorPlate = new THREE.Mesh(strokePreviewGeo, strokeMatRoofFloor);
-      floorPlate.position.set(cx, 0.06, cz);
+      floorPlate.position.set(cx, ROOF_GRID_Y + 0.07, cz);
       floorPlate.scale.set(w, 0.04, d);
       strokePreview.add(floorPlate);
       // Elevated 3D roof volume preview
@@ -1486,7 +1500,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
         }
 
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (raycaster.ray.intersectPlane(buildPlane(), _vec3A)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
@@ -1722,7 +1736,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
         updatePointer(ev);
         raycaster.setFromCamera(pointer, camera);
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (raycaster.ray.intersectPlane(roofPlane, _vec3A)) {
           const gx = Math.max(LOT.minX, Math.min(LOT.maxX - 1, Math.floor(_vec3A.x)));
           const gz = Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, Math.floor(_vec3A.z)));
           if (gx !== roofStroke.endX || gz !== roofStroke.endZ) {
@@ -1912,7 +1926,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const gz = Math.floor(_vec3A.z);
           sceneObjectsRef.current.hoveredCell = isCellInLot(gx, gz) ? { x: gx, z: gz } : null;
         }
-      } else if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+      } else if (raycaster.ray.intersectPlane(buildPlane(), _vec3A)) {
         const gx = Math.floor(_vec3A.x);
         const gz = Math.floor(_vec3A.z);
         if (isCellInLot(gx, gz)) {
@@ -2125,7 +2139,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const hitRoofId = findRoofSectionHit();
         let gx = 0;
         let gz = 0;
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (raycaster.ray.intersectPlane(roofPlane, _vec3A)) {
           gx = Math.floor(_vec3A.x);
           gz = Math.floor(_vec3A.z);
         }
@@ -2434,7 +2448,46 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
 
       // 2. Grid visibility
-      gridHelper.visible = p.mode === 'build';
+      // Roof tool: a see-through grid lifted to the top of the walls, only over the house
+      const roofToolOn = p.mode === 'build' && p.buildTool.kind === 'roof';
+      gridHelper.visible = p.mode === 'build' && !roofToolOn;
+      if (roofToolOn) {
+        let minX = Infinity;
+        let minZ = Infinity;
+        let maxX = -Infinity;
+        let maxZ = -Infinity;
+        for (const w of p.house.walls) {
+          minX = Math.min(minX, w.x);
+          minZ = Math.min(minZ, w.z);
+          maxX = Math.max(maxX, w.orientation === 'h' ? w.x + 1 : w.x);
+          maxZ = Math.max(maxZ, w.orientation === 'v' ? w.z + 1 : w.z);
+        }
+        const area = Number.isFinite(minX)
+          ? {
+              minX: Math.max(LOT.minX, minX - 1),
+              minZ: Math.max(LOT.minZ, minZ - 1),
+              maxX: Math.min(LOT.maxX, maxX + 1),
+              maxZ: Math.min(LOT.maxZ, maxZ + 1),
+            }
+          : LOT;
+        const sig = `${area.minX},${area.minZ},${area.maxX},${area.maxZ}`;
+        if (sig !== so.roofGridSig) {
+          if (so.roofGrid) {
+            scene.remove(so.roofGrid);
+            so.roofGrid.traverse((o) => {
+              if (o instanceof THREE.Mesh) {
+                o.geometry.dispose();
+                (o.material as THREE.Material).dispose();
+              }
+            });
+          }
+          so.roofGrid = buildLotGrid(area);
+          so.roofGrid.position.y = ROOF_GRID_Y;
+          scene.add(so.roofGrid);
+          so.roofGridSig = sig;
+        }
+      }
+      if (so.roofGrid) so.roofGrid.visible = roofToolOn;
 
       // 3. Sync PBR Floors with custom color support, bump & sheen
       // Stringify the floor only when the tiles object changed (state updates are immutable)
@@ -3546,7 +3599,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
 
       // 6c. 1x1 Floor Tile Swipe Brush Cursor Preview
-      if (p.mode === 'build' && p.buildTool.kind === 'floor' && so.hoveredCell) {
+      if (p.mode === 'build' && p.buildTool.kind === 'roof' && so.hoveredCell) {
+        floorBrushCursor.position.set(so.hoveredCell.x + 0.5, ROOF_GRID_Y + 0.052, so.hoveredCell.z + 0.5);
+        (floorBrushCursor.material as THREE.MeshBasicMaterial).color.set(
+          p.buildTool.roofToolMode === 'erase' ? '#f43f5e' : '#38bdf8'
+        );
+        floorBrushCursor.visible = true;
+      } else if (p.mode === 'build' && p.buildTool.kind === 'floor' && so.hoveredCell) {
         floorBrushCursor.position.set(so.hoveredCell.x + 0.5, 0.052, so.hoveredCell.z + 0.5);
         const fMat = floorBrushCursor.material as THREE.MeshBasicMaterial;
         if (p.buildTool.floorStyleId === '__erase__') {
@@ -4559,9 +4618,41 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         });
       };
 
+      // Rooms with someone awake in them: automatic lamps there switch on after dark
+      roomLightMask.update(p.house.walls, p.house.floorTiles);
+      const awakeRooms = new Set<number>();
+      for (const sim of p.sims) {
+        const age = sim.appearance.ageGroup;
+        if (age === 'newborn' || age === 'infant') continue;
+        if (sim.currentAction?.animation === 'sleep') continue;
+        const sEntry = so.simMap.get(sim.id);
+        if (sEntry && !sEntry.rig.root.visible) continue; // away at work or school
+        const sx = sEntry?.inited ? sEntry.vx : sim.x;
+        const sz = sEntry?.inited ? sEntry.vz : sim.z;
+        awakeRooms.add(roomLightMask.roomAt(sx, sz));
+      }
+      const lightFade = 1 - Math.exp(-Math.max(0, dt) * 5);
+
       for (const [fid, fEntry] of so.furnitureMap.entries()) {
         const ud = fEntry.group.userData;
         const furnObj = furnLookup(p.house.furniture).byId.get(fid ?? '');
+        // How bright this fixture is: the night's lamp power, times its switch (auto, on or off)
+        let lp = lampPower;
+        if (furnObj && SWITCHABLE_LIGHT_IDS.has(furnObj.catalogId)) {
+          const mode = furnObj.lightMode ?? 'auto';
+          const target =
+            mode === 'off'
+              ? 0
+              : mode === 'on' ||
+                ALWAYS_ON_AT_NIGHT_IDS.has(furnObj.catalogId) ||
+                awakeRooms.has(roomLightMask.roomAt(fEntry.group.position.x, fEntry.group.position.z))
+              ? 1
+              : 0;
+          const cur = (ud.lightOn as number | undefined) ?? target;
+          const next = Math.abs(target - cur) < 0.002 ? target : cur + (target - cur) * lightFade;
+          ud.lightOn = next;
+          lp = next * (mode === 'on' ? Math.max(lampPower, 0.35) : lampPower);
+        }
         if (furnObj && (furnObj.catalogId === 'baby_bassinet' || furnObj.catalogId === 'baby_crib')) {
           const isRocking = rockingCribIds.has(fid);
           const targetRockZ = isRocking ? Math.sin(elapsed * 3.8) * 0.048 : 0;
@@ -4582,7 +4673,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (ud.lampGlowMat) {
           const gMat = ud.lampGlowMat as THREE.MeshStandardMaterial;
           const nightTarget = (ud.lampGlowNight as number) ?? 1.45;
-          gMat.emissiveIntensity = 0.06 + lampPower * nightTarget;
+          gMat.emissiveIntensity = 0.06 + lp * nightTarget;
         }
         if (ud.tvScreenMat) {
           const tvMat = ud.tvScreenMat as THREE.MeshStandardMaterial;
@@ -4613,11 +4704,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const cid = furnObj.catalogId;
 
         if (cid === 'floor_lamp') {
-          pushFixtureLight(fx, 1.62, fz, 0xffd599, 4.2 * lampPower, 6.4, 1.75, 10);
+          pushFixtureLight(fx, 1.62, fz, 0xffd599, 4.2 * lp, 6.4, 1.75, 10);
         } else if (cid === 'nightstand_lamp') {
-          pushFixtureLight(fx, 0.94, fz, 0xffd18c, 2.8 * lampPower, 4.8, 1.85, 9);
+          pushFixtureLight(fx, 0.94, fz, 0xffd18c, 2.8 * lp, 4.8, 1.85, 9);
         } else if (cid === 'table_lamp') {
-          pushFixtureLight(fx, 0.62, fz, 0xffdc9e, 2.6 * lampPower, 4.6, 1.85, 9);
+          pushFixtureLight(fx, 0.62, fz, 0xffdc9e, 2.6 * lp, 4.6, 1.85, 9);
         } else if (cid === 'fireplace_hygge' || cid === 'living_fireplace') {
           const flicker = Math.sin(elapsed * 7.3 + fx) * 0.28 + Math.sin(elapsed * 13.7 + fz) * 0.14;
           pushFixtureLight(
@@ -4644,40 +4735,40 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             11
           );
         } else if (cid === 'desk_computer') {
-          const isDeskActive = activeDeskIds.has(fid);
-          if (isDeskActive || lampPower > 0.12) {
+          // Only a working screen gives light: a soft cool glow just in front of it, not a lamp
+          if (activeDeskIds.has(fid)) {
             pushFixtureLight(
-              fx,
-              1.18,
-              fz,
-              isDeskActive ? 0xdbeafe : 0xfde68a,
-              isDeskActive ? 1.9 * (0.3 + lampPower * 0.8) : 1.05 * lampPower,
-              3.8,
-              1.9,
-              7
+              fx - cosR * 0.1 + sinR * 0.05,
+              1.1,
+              fz + sinR * 0.1 + cosR * 0.05,
+              0xcfe0ff,
+              0.55 * (0.35 + lampPower * 0.65),
+              2.2,
+              2,
+              6
             );
           }
         } else if (cid === 'festive_tree') {
           pushFixtureLight(fx, 1.15, fz, 0xfde68a, 1.9 * lampPower, 4.2, 1.85, 7);
         } else if (cid === 'ceiling_pendant') {
-          pushFixtureLight(fx, 1.72, fz, 0xffd9a0, 5.0 * lampPower, 6.5, 1.6, 10);
+          pushFixtureLight(fx, 1.72, fz, 0xffd9a0, 5.0 * lp, 6.5, 1.6, 10);
         } else if (cid === 'ceiling_chandelier') {
-          pushFixtureLight(fx, 1.9, fz, 0xffd08a, 6.5 * lampPower, 7.5, 1.5, 11);
+          pushFixtureLight(fx, 1.9, fz, 0xffd08a, 6.5 * lp, 7.5, 1.5, 11);
         } else if (cid === 'ceiling_flush') {
-          pushFixtureLight(fx, 2.2, fz, 0xfff0d8, 5.5 * lampPower, 7, 1.5, 10);
+          pushFixtureLight(fx, 2.2, fz, 0xfff0d8, 5.5 * lp, 7, 1.5, 10);
         } else if (cid === 'ceiling_globes') {
-          pushFixtureLight(fx, 1.85, fz, 0xffdca8, 5.0 * lampPower, 6.5, 1.6, 10);
+          pushFixtureLight(fx, 1.85, fz, 0xffdca8, 5.0 * lp, 6.5, 1.6, 10);
         } else if (cid === 'floor_lamp_arc') {
-          pushFixtureLight(fx + sinR * 0.45, 1.42, fz + cosR * 0.45, 0xffd599, 3.8 * lampPower, 5.5, 1.8, 9);
+          pushFixtureLight(fx + sinR * 0.45, 1.42, fz + cosR * 0.45, 0xffd599, 3.8 * lp, 5.5, 1.8, 9);
         } else if (cid === 'floor_lamp_tripod') {
-          pushFixtureLight(fx, 1.3, fz, 0xffd599, 3.8 * lampPower, 6, 1.8, 9);
+          pushFixtureLight(fx, 1.3, fz, 0xffd599, 3.8 * lp, 6, 1.8, 9);
         } else if (cid === 'lamp_globe') {
-          pushFixtureLight(fx, 0.4, fz, 0xffe2b0, 2.8 * lampPower, 4.8, 1.85, 8);
+          pushFixtureLight(fx, 0.4, fz, 0xffe2b0, 2.8 * lp, 4.8, 1.85, 8);
         } else if (cid === 'lamp_mushroom') {
-          pushFixtureLight(fx, 0.3, fz, 0xffc9a8, 1.6 * lampPower, 3.2, 1.9, 7);
+          pushFixtureLight(fx, 0.3, fz, 0xffc9a8, 1.6 * lp, 3.2, 1.9, 7);
         } else if (cid === 'garden_lamp') {
           // Tight warm outdoor lantern pool — illuminates only the immediate yard area around the lantern!
-          pushFixtureLight(fx, 1.44, fz, 0xffc870, 3.3 * lampPower, 4.4, 2.0, 8);
+          pushFixtureLight(fx, 1.44, fz, 0xffc870, 3.3 * lp, 4.4, 2.0, 8);
         }
 
         if (furnObj.servedMeal?.candlesLit) {
@@ -4872,7 +4963,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           clampCameraTarget();
         }
       }
-      roomLightMask.update(propsRef.current.house.walls);
+      roomLightMask.update(propsRef.current.house.walls, propsRef.current.house.floorTiles);
       roomLightMask.patchScene(scene);
       camera.updateMatrixWorld();
       roomLightMask.setCamera(camera);

@@ -1,0 +1,23 @@
+/**
+ * Lamps and ceiling lights a Sim can switch. In 'auto' (the default) a lamp is on after dark only
+ * while an awake Sim is in its room; 'on' and 'off' are the player's manual choice.
+ */
+export type LightMode = 'auto' | 'on' | 'off';
+
+export const SWITCHABLE_LIGHT_IDS: ReadonlySet<string> = new Set([
+  'floor_lamp',
+  'table_lamp',
+  'nightstand_lamp',
+  'floor_lamp_arc',
+  'floor_lamp_tripod',
+  'lamp_globe',
+  'lamp_mushroom',
+  'ceiling_pendant',
+  'ceiling_chandelier',
+  'ceiling_flush',
+  'ceiling_globes',
+  'garden_lamp',
+]);
+
+/** Outdoor lanterns light the yard all night in 'auto'; they don't wait for a Sim to walk by. */
+export const ALWAYS_ON_AT_NIGHT_IDS: ReadonlySet<string> = new Set(['garden_lamp']);

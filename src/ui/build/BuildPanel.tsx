@@ -1,67 +1,71 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
+  AppWindow,
   Archive,
   Armchair,
   Baby,
+  Bath,
+  Bed,
   BedDouble,
   BedSingle,
   BookOpen,
+  BrickWall,
+  Briefcase,
   Coffee,
+  CookingPot,
+  DoorOpen,
   Droplets,
   Dumbbell,
-  Frame,
-  LampFloor,
-  Library,
-  Mailbox,
-  Monitor,
-  Puzzle,
-  Refrigerator,
-  Shirt,
-  ShowerHead,
-  Sprout,
-  Sun,
-  Toilet,
-  Bath,
-  Bed,
-  Briefcase,
-  BrickWall,
-  ChevronDown,
-  ChevronUp,
-  DoorOpen,
   Eraser,
   Fence,
   Flame,
+  Frame,
   Grid2x2,
   Home,
   Lamp,
+  LampFloor,
   LayoutGrid,
+  Library,
+  Mailbox,
+  Monitor,
+  MousePointer2,
   Move,
   PaintBucket,
   PaintRoller,
   Palette,
+  Plus,
+  Puzzle,
   Redo2,
+  Refrigerator,
   RotateCcw,
   RotateCw,
+  Shirt,
+  ShowerHead,
   Sofa,
   Sparkles,
+  Sprout,
+  Sun,
+  Toilet,
   Trash2,
   Trees,
   Tv,
   Undo2,
   Utensils,
+  Wand2,
   X,
 } from 'lucide-react';
-import { FLOOR_STYLES, FURNITURE_CATALOG, MATERIAL_FINISHES, WALL_STYLES } from '../../data/catalog';
 import {
-  FurnitureCatalogItem,
-  GameState,
-  MaterialFinishId,
-  PlacedFurniture,
-  RoofShapeId,
-} from '../../types/game';
+  CATALOG_MAP,
+  FLOOR_STYLES,
+  FURNITURE_CATALOG,
+  SURFACE_COLOR_PALETTE,
+  WALL_STYLES,
+} from '../../data/catalog';
+import { FurnitureCatalogItem, GameState, MaterialFinishId, PlacedFurniture, RoofShapeId } from '../../types/game';
 import { BuildToolState } from '../../components/SceneViewport';
 import { CatalogTile, FurnitureThumb, surfaceBackground } from './CatalogTile';
+import { SelectionBar } from './SelectionBar';
 
 interface Props {
   state: GameState;
@@ -71,7 +75,7 @@ interface Props {
   onStartMoveSelected: () => void;
   onCancelMove: () => void;
   onDeselectFurniture: () => void;
-  onRotateSelected: () => void;
+  onRotateSelected: (delta: -1 | 1) => void;
   onNudgeSelected: (dx: number, dz: number) => void;
   onRecolorSelected: (color: string) => void;
   onChangeMaterialFinish: (finish: MaterialFinishId) => void;
@@ -93,21 +97,12 @@ interface Props {
 }
 
 type RoomTabId = FurnitureCatalogItem['category'] | 'kids';
+type Cat = RoomTabId | 'walls' | 'doors' | 'windows' | 'floors' | 'paint' | 'roof' | 'fence';
 
-type BuildSection =
-  | RoomTabId
-  | 'floors'
-  | 'walls'
-  | 'openings'
-  | 'roof'
-  | 'paint'
-  | 'fence';
-
-type SubFilter = string;
-
-const ROOM_TABS: { id: RoomTabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+/** Furniture categories: green icons */
+const ROOM_CATS: { id: RoomTabId; label: string; icon: LucideIcon }[] = [
   { id: 'living', label: 'Вітальня', icon: Sofa },
-  { id: 'kitchen', label: 'Кухня', icon: Utensils },
+  { id: 'kitchen', label: 'Кухня', icon: CookingPot },
   { id: 'bedroom', label: 'Спальня', icon: Bed },
   { id: 'kids', label: 'Дитяча', icon: Baby },
   { id: 'bath', label: 'Ванна', icon: Bath },
@@ -115,46 +110,138 @@ const ROOM_TABS: { id: RoomTabId; label: string; icon: React.ComponentType<{ cla
   { id: 'garden', label: 'Двір', icon: Trees },
 ];
 
-const ARCH_TABS: { id: BuildSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'floors', label: 'Підлога', icon: Grid2x2 },
+/** Construction categories: amber icons */
+const BUILD_CATS: { id: Cat; label: string; icon: LucideIcon }[] = [
   { id: 'walls', label: 'Стіни', icon: BrickWall },
-  { id: 'openings', label: 'Двері й вікна', icon: DoorOpen },
+  { id: 'doors', label: 'Двері', icon: DoorOpen },
+  { id: 'windows', label: 'Вікна', icon: AppWindow },
+  { id: 'floors', label: 'Підлога', icon: Grid2x2 },
+  { id: 'paint', label: 'Покриття стін', icon: PaintRoller },
   { id: 'roof', label: 'Дах', icon: Home },
-  { id: 'paint', label: 'Фарбування', icon: PaintRoller },
   { id: 'fence', label: 'Паркан', icon: Fence },
 ];
 
+const CAT_LABEL = Object.fromEntries([...ROOM_CATS, ...BUILD_CATS].map((c) => [c.id, c.label])) as Record<Cat, string>;
+const isRoom = (c: Cat): c is RoomTabId => ROOM_CATS.some((r) => r.id === c);
 
-const QUICK_COLORS = [
-  '#f8fafc',
-  '#e7e5e4',
-  '#d6c7b2',
-  '#b08458',
-  '#7c5335',
-  '#475569',
-  '#e8a598',
-  '#d9e4dd',
-  '#93c5fd',
-  '#f5d08a',
+const OPENING_COLORS: Array<{ hex: string; label: string }> = [
+  { hex: '#b8844c', label: 'Дуб' },
+  { hex: '#5c3a21', label: 'Горіх' },
+  { hex: '#f1f5f9', label: 'Білий' },
+  { hex: '#e2d4be', label: 'Крем' },
+  { hex: '#94a3b8', label: 'Сірий' },
+  { hex: '#334155', label: 'Графіт' },
+  { hex: '#1e293b', label: 'Чорний' },
+  { hex: '#2f6f5e', label: 'Смарагд' },
+  { hex: '#5b8db8', label: 'Небесний' },
+  { hex: '#b5654d', label: 'Теракота' },
+  { hex: '#7f2f39', label: 'Бордо' },
 ];
 
-const ROOF_COLORS = [
-  '#475569',
-  '#334155',
-  '#8c3b2b',
-  '#7c4a2d',
-  '#2f4f4f',
-  '#5b4636',
-  '#64748b',
-  '#1e293b',
+const ROOF_COLORS: Array<{ hex: string; label: string }> = [
+  { hex: '#475569', label: 'Сланець' },
+  { hex: '#334155', label: 'Графіт' },
+  { hex: '#8c3b2b', label: 'Червона черепиця' },
+  { hex: '#7c4a2d', label: 'Коричнева' },
+  { hex: '#2f4f4f', label: 'Темно-зелена' },
+  { hex: '#5b4636', label: 'Кавова' },
+  { hex: '#64748b', label: 'Сіра' },
+  { hex: '#1e293b', label: 'Чорна' },
 ];
 
-const ROOF_SHAPES: { id: RoofShapeId; label: string }[] = [
-  { id: 'gable', label: 'Двосхилий' },
-  { id: 'hip', label: 'Чотирисхилий' },
-  { id: 'flat', label: 'Плаский' },
-  { id: 'none', label: 'Без даху' },
+/** Floor and wall families; their tab shows a little swatch of the family instead of a word. */
+const FLOOR_SUBS: Array<{ id: string; label: string; patterns: string[] }> = [
+  { id: 'wood', label: 'Паркет і ламінат', patterns: ['wood', 'herringbone', 'deck'] },
+  { id: 'tile', label: 'Плитка', patterns: ['tile', 'checker'] },
+  { id: 'stone', label: 'Камінь', patterns: ['stone', 'terracotta'] },
+  { id: 'carpet', label: 'Ковролін', patterns: ['carpet'] },
 ];
+
+const WALL_SUBS: Array<{ id: string; label: string; patterns: string[] }> = [
+  { id: 'plaster', label: 'Фарба', patterns: ['plaster'] },
+  { id: 'paper', label: 'Шпалери', patterns: ['stripes', 'botanical'] },
+  { id: 'panel', label: 'Панелі й дерево', patterns: ['panel', 'wood'] },
+  { id: 'brick', label: 'Цегла й камінь', patterns: ['brick', 'stonewall'] },
+  { id: 'tile', label: 'Плитка', patterns: ['subway', 'tile'] },
+];
+
+/** Little roof silhouettes over a wall box, so the shape reads without words. */
+const RoofIcon: React.FC<{ shape: RoofShapeId }> = ({ shape }) => (
+  <svg viewBox="0 0 32 32" className="w-9 h-9" aria-hidden>
+    <rect x="7" y="18" width="18" height="10" rx="1" fill="#e7dfd0" stroke="#0f172a" strokeOpacity="0.35" />
+    <rect x="14" y="22" width="4" height="6" fill="#b8844c" />
+    {shape === 'gable' && <path d="M4 19 L16 6 L28 19 Z" fill="#c2410c" stroke="#7c2d12" strokeLinejoin="round" />}
+    {shape === 'hip' && <path d="M4 19 L10 9 H22 L28 19 Z" fill="#c2410c" stroke="#7c2d12" strokeLinejoin="round" />}
+    {shape === 'flat' && <rect x="5" y="14" width="22" height="4" rx="1" fill="#64748b" stroke="#334155" />}
+    {shape === 'none' && (
+      <path d="M5 15 H27" stroke="#f87171" strokeWidth="2" strokeDasharray="3 2" />
+    )}
+  </svg>
+);
+
+/** Ridge direction of the next roof section: a gable seen along or across */
+const RidgeIcon: React.FC<{ along: boolean }> = ({ along }) => (
+  <svg viewBox="0 0 32 32" className="w-9 h-9" aria-hidden>
+    {along ? (
+      <>
+        <path d="M5 22 L11 10 H27 L21 22 Z" fill="#c2410c" stroke="#7c2d12" strokeLinejoin="round" />
+        <path d="M11 10 L5 22" stroke="#fde68a" strokeWidth="1.5" />
+      </>
+    ) : (
+      <>
+        <path d="M6 22 L16 8 L26 22 Z" fill="#c2410c" stroke="#7c2d12" strokeLinejoin="round" />
+      </>
+    )}
+    <path d="M24 4 a6 6 0 0 1 4 7" fill="none" stroke="#e2e8f0" strokeWidth="1.8" strokeLinecap="round" />
+    <path d="M28 11 l-3 -1 m3 1 l1 -3" stroke="#e2e8f0" strokeWidth="1.8" strokeLinecap="round" />
+  </svg>
+);
+
+const iconBtn = (on: boolean, tone: 'amber' | 'rose' = 'amber') =>
+  `hud-press w-10 h-10 rounded-[14px] flex items-center justify-center cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
+    on ? (tone === 'rose' ? 'bg-rose-500 text-white' : 'bg-amber-400 text-slate-950') : 'text-slate-200 hover:bg-white/10'
+  }`;
+
+const Dot: React.FC<{ hex: string; active: boolean; label: string; onClick: () => void }> = ({ hex, active, label, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`hud-press w-6 h-6 rounded-full border-2 shrink-0 cursor-pointer ${active ? 'border-white scale-110' : 'border-white/20'}`}
+    style={{ backgroundColor: hex }}
+    title={label}
+    aria-label={label}
+  />
+);
+
+/** «Own colour» of a finish: a two-tone dot instead of a word */
+const NativeDot: React.FC<{ active: boolean; onClick: () => void }> = ({ active, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`hud-press w-6 h-6 rounded-full border-2 shrink-0 cursor-pointer bg-[conic-gradient(#e7dfd0_0_25%,#b8844c_0_50%,#e7dfd0_0_75%,#b8844c_0)] ${
+      active ? 'border-white scale-110' : 'border-white/20'
+    }`}
+    title="Рідний колір"
+    aria-label="Рідний колір"
+  />
+);
+
+const ColorPicker: React.FC<{ value: string; label: string; onChange: (hex: string) => void }> = ({ value, label, onChange }) => (
+  <label
+    className="relative w-6 h-6 rounded-full border-2 border-white/30 bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
+    title={label}
+  >
+    <Palette className="w-3 h-3 text-white pointer-events-none" />
+    <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer" aria-label={label} />
+  </label>
+);
+
+interface Tab {
+  id: string;
+  label: string;
+  icon?: LucideIcon;
+  swatch?: string;
+}
 
 interface RoomSub {
   id: string;
@@ -225,922 +312,569 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
   ],
 };
 
+
 const FENCE_IDS = ['fence_wood', 'fence_corner', 'fence_gate'];
 const MAPPED_IDS = new Set(Object.values(ROOM_SUBS).flatMap((subs) => subs.flatMap((sb) => sb.items)));
 
 const byPrice = <T extends { price: number }>(list: T[]): T[] => [...list].sort((a, b) => a.price - b.price);
 
-export const BuildPanel: React.FC<Props> = ({
-  state,
-  buildTool,
-  onSetBuildTool,
-  selectedFurniture,
-  onCancelMove,
-  onDeselectFurniture,
-  onRotateSelected,
-  onRecolorSelected,
-  onChangeMaterialFinish,
-  onSellSelected,
-  onChangeWallStyle,
-  onChangeWallColor,
-  onChangeDoorColor,
-  onChangeWindowColor,
-  onResetWallCoating,
-  onFillInteriorFloors,
-  onChangeRoofStyle,
-  onChangeRoofColor,
-  onAutoFitRoof,
-  onShowRoofView,
-  canUndo,
-  canRedo,
-  onUndo,
-  onRedo,
-}) => {
-  const [section, setSection] = useState<BuildSection>('living');
-  const [subFilter, setSubFilter] = useState<SubFilter>('all');
-  const [drawerOpen, setDrawerOpen] = useState(true);
-  const [paletteOpen, setPaletteOpen] = useState(false);
+/**
+ * Build mode: a category card on the left (money, tools, green furniture rooms and amber
+ * construction) and a catalog card of the same height with two rows of picture tiles, cheapest first.
+ * Only the icon tab strip sticks out above the catalog. Words live in tooltips, not on the panel.
+ */
+export const BuildPanel: React.FC<Props> = (props) => {
+  const { state, buildTool, onSetBuildTool, selectedFurniture } = props;
+  const [cat, setCat] = useState<Cat>('living');
+  const [subByCat, setSubByCat] = useState<Partial<Record<Cat, string>>>({});
+  const sub = subByCat[cat] ?? 'all';
+  const setSub = (id: string) => setSubByCat((m) => ({ ...m, [cat]: id }));
+  const house = state.house;
 
-  const selectedCatalogItem = useMemo(
-    () =>
-      selectedFurniture
-        ? FURNITURE_CATALOG.find((c) => c.id === selectedFurniture.catalogId) ?? null
-        : null,
-    [selectedFurniture]
+  const owned = FURNITURE_CATALOG.filter(
+    (item) =>
+      (!item.packId || state.installedPackIds.includes(item.packId)) &&
+      (!item.eventRewardId || state.unlockedRewardItemIds.includes(item.id))
   );
-
-  const isRoomSection = ROOM_TABS.some((t) => t.id === section);
-  const isDeleteMode = buildTool.kind === 'delete';
-  const isMoveMode = buildTool.kind === 'move';
-  const isPlacementMode = buildTool.kind === 'furniture';
-
-  // Only what the player owns: installed packs and unlocked reward items
-  const ownedCatalog = useMemo(
-    () =>
-      FURNITURE_CATALOG.filter(
-        (item) =>
-          (!item.packId || state.installedPackIds.includes(item.packId)) &&
-          (!item.eventRewardId || state.unlockedRewardItemIds.includes(item.id))
-      ),
-    [state.installedPackIds, state.unlockedRewardItemIds]
-  );
-  const roomItems = (room: RoomTabId, sub: SubFilter) => {
+  const roomItems = (room: RoomTabId, subId: string) => {
     const subs = ROOM_SUBS[room];
-    if (sub !== 'all') {
-      const ids = subs.find((sb) => sb.id === sub)?.items ?? [];
-      return byPrice(ownedCatalog.filter((i) => ids.includes(i.id)));
+    if (subId !== 'all') {
+      const ids = subs.find((sb) => sb.id === subId)?.items ?? [];
+      return byPrice(owned.filter((i) => ids.includes(i.id)));
     }
     const ids = new Set(subs.flatMap((sb) => sb.items));
     return byPrice(
-      ownedCatalog.filter(
+      owned.filter(
         (i) => ids.has(i.id) || (!MAPPED_IDS.has(i.id) && !FENCE_IDS.includes(i.id) && i.category === room)
       )
     );
   };
-  const itemsInSection = isRoomSection ? roomItems(section as RoomTabId, subFilter) : [];
-  const roomSubTabs = isRoomSection
-    ? [
-        { id: 'all', label: 'Усе', icon: LayoutGrid as LucideIcon },
-        ...ROOM_SUBS[section as RoomTabId].filter((sb) => roomItems(section as RoomTabId, sb.id).length > 0),
-      ]
-    : [];
-  const fenceItems = byPrice(ownedCatalog.filter((i) => FENCE_IDS.includes(i.id)));
-  const floorsOwned = byPrice(FLOOR_STYLES).filter((f) => !f.packId || state.installedPackIds.includes(f.packId));
-  const wallsOwned = byPrice(WALL_STYLES).filter((w) => !w.packId || state.installedPackIds.includes(w.packId));
+  const floorsAll = byPrice(FLOOR_STYLES).filter((f) => !f.packId || state.installedPackIds.includes(f.packId));
+  const wallsAll = byPrice(WALL_STYLES).filter((w) => !w.packId || state.installedPackIds.includes(w.packId));
+  const floorSub = FLOOR_SUBS.find((f) => f.id === sub);
+  const wallSub = WALL_SUBS.find((w) => w.id === sub);
+  const floors = floorSub ? floorsAll.filter((f) => floorSub.patterns.includes(f.pattern)) : floorsAll;
+  const walls = wallSub ? wallsAll.filter((w) => wallSub.patterns.includes(w.pattern)) : wallsAll;
 
-  const handleSelectSection = (next: BuildSection) => {
-    setSection(next);
-    setDrawerOpen(true);
-    setSubFilter('all');
-    if (next === 'floors') {
-      const style = FLOOR_STYLES[0];
-      onSetBuildTool({
-        kind: 'floor',
-        floorStyleId: buildTool.floorStyleId ?? style.id,
-        floorColor: buildTool.floorColor,
-        rotation: 0,
-      });
-    } else if (next === 'walls') {
-      onSetBuildTool({
-        kind: 'wall',
-        wallOpeningMode: 'build',
-        rotation: 0,
-      });
-    } else if (next === 'openings') {
-      onSetBuildTool({
-        kind: 'wall',
-        wallOpeningMode: 'door',
-        openingColor: buildTool.openingColor ?? state.house.doorColor ?? '#7c4a2d',
-        rotation: 0,
-      });
-    } else if (next === 'roof') {
-      onShowRoofView();
-      onSetBuildTool({
-        kind: 'roof',
-        roofToolMode: 'add',
-        roofShape:
-          buildTool.roofShape ??
-          (state.house.roofStyle && state.house.roofStyle !== 'none' ? state.house.roofStyle : 'gable'),
-        roofColor: buildTool.roofColor ?? state.house.roofColor ?? '#475569',
-        roofOrientation: buildTool.roofOrientation ?? 'x',
-        rotation: 0,
-      });
-    } else if (next === 'paint') {
+  const swatchOf = (st?: { pattern: string; color: string; accentColor?: string; trimColor?: string }) =>
+    st ? surfaceBackground(st.pattern as never, st.color, st.accentColor ?? st.trimColor ?? st.color) : undefined;
+  let subTabs: Tab[] = [];
+  if (isRoom(cat))
+    subTabs = [
+      { id: 'all', label: 'Усе', icon: LayoutGrid },
+      ...ROOM_SUBS[cat].filter((sb) => roomItems(cat, sb.id).length > 0).map(({ id, label, icon }) => ({ id, label, icon })),
+    ];
+  else if (cat === 'floors')
+    subTabs = [
+      { id: 'all', label: 'Усе', icon: LayoutGrid },
+      ...FLOOR_SUBS.map((f) => ({ id: f.id, label: f.label, swatch: swatchOf(floorsAll.find((fl) => f.patterns.includes(fl.pattern) && fl.price > 0)) })).filter((t) => t.swatch),
+    ];
+  else if (cat === 'paint')
+    subTabs = [
+      { id: 'all', label: 'Усе', icon: LayoutGrid },
+      ...WALL_SUBS.map((w) => ({ id: w.id, label: w.label, swatch: swatchOf(wallsAll.find((ws) => w.patterns.includes(ws.pattern))) })).filter((t) => t.swatch),
+    ];
+
+  const roofColor = buildTool.roofColor ?? house.roofColor ?? '#475569';
+  const roofShape = buildTool.roofShape ?? (house.roofStyle && house.roofStyle !== 'none' ? house.roofStyle : 'gable');
+  const roofTool = (patch: Partial<BuildToolState>): BuildToolState => ({
+    kind: 'roof',
+    roofToolMode: 'add',
+    roofShape,
+    roofColor,
+    roofOrientation: buildTool.roofOrientation ?? 'x',
+    rotation: 0,
+    ...patch,
+  });
+
+  const pickCat = (c: Cat) => {
+    setCat(c);
+    if (c === 'walls') onSetBuildTool({ kind: 'wall', wallOpeningMode: 'build', rotation: 0 });
+    else if (c === 'doors')
+      onSetBuildTool({ kind: 'wall', wallOpeningMode: 'door', openingColor: house.doorColor ?? '#7c4a2d', rotation: 0 });
+    else if (c === 'windows')
+      onSetBuildTool({ kind: 'wall', wallOpeningMode: 'window', openingColor: house.windowColor ?? '#f8fafc', rotation: 0 });
+    else if (c === 'floors')
+      onSetBuildTool({ kind: 'floor', floorStyleId: buildTool.floorStyleId ?? FLOOR_STYLES[0].id, floorColor: buildTool.floorColor, rotation: 0 });
+    else if (c === 'paint')
       onSetBuildTool({
         kind: 'wall_paint',
-        wallStyleId: buildTool.wallStyleId ?? state.house.wallStyleId ?? WALL_STYLES[0].id,
-        wallColor: buildTool.wallColor ?? state.house.wallColor,
+        wallStyleId: buildTool.wallStyleId ?? house.wallStyleId ?? WALL_STYLES[0].id,
+        wallColor: buildTool.wallColor,
         rotation: 0,
       });
-    } else if (next === 'fence') {
-      const fenceItem = FURNITURE_CATALOG.find((c) => /fence|hedge|garden_lamp|garden_arch/.test(c.id));
-      if (fenceItem) {
-        onSetBuildTool({
-          kind: 'furniture',
-          catalogId: fenceItem.id,
-          color: fenceItem.swatches[0],
-          rotation: 0,
-        });
-      }
-    }
+    else if (c === 'roof') {
+      props.onShowRoofView();
+      onSetBuildTool(roofTool({}));
+    } else onSetBuildTool({ kind: 'select', rotation: 0 });
   };
 
-  const formattedMoney = `§${state.money.toLocaleString('uk-UA')}`;
-  const activeRoofShape = state.house.roofStyle ?? 'gable';
-  const activeRoofColor = buildTool.roofColor ?? state.house.roofColor ?? '#475569';
+  const pickFurniture = (id: string, color: string) => {
+    if (buildTool.kind === 'furniture' && buildTool.catalogId === id) {
+      onSetBuildTool({ kind: 'select', rotation: 0 });
+      return;
+    }
+    onSetBuildTool({ kind: 'furniture', catalogId: id, color, rotation: 0 });
+  };
+
+  // ---- Catalog content: an optional pill of colour dots above, and the tiles ----
+  let header: React.ReactNode = null;
+  let tiles: React.ReactNode = null;
+  const wMode = buildTool.kind === 'wall' ? buildTool.wallOpeningMode ?? 'build' : null;
+
+  if (cat === 'walls') {
+    tiles = (
+      <>
+        <CatalogTile
+          title="Звести стіну: проведіть по лінії сітки"
+          price="§30"
+          active={wMode === 'build'}
+          onClick={() => onSetBuildTool({ kind: 'wall', wallOpeningMode: 'build', rotation: 0 })}
+        >
+          <span className="relative">
+            <BrickWall className="w-7 h-7 text-amber-200" />
+            <Plus className="absolute -right-2 -bottom-1 w-4 h-4 text-emerald-300" strokeWidth={3} />
+          </span>
+        </CatalogTile>
+        <CatalogTile
+          title="Знести стіну: проведіть по стіні"
+          price="+§20"
+          priceTone="good"
+          active={wMode === 'erase'}
+          onClick={() => onSetBuildTool({ kind: 'wall', wallOpeningMode: 'erase', rotation: 0 })}
+        >
+          <span className="relative">
+            <BrickWall className="w-7 h-7 text-slate-400" />
+            <X className="absolute -right-2 -bottom-1 w-4 h-4 text-rose-400" strokeWidth={3} />
+          </span>
+        </CatalogTile>
+      </>
+    );
+  } else if (cat === 'doors' || cat === 'windows') {
+    const isDoor = cat === 'doors';
+    const Icon = isDoor ? DoorOpen : AppWindow;
+    const modeId = isDoor ? 'door' : 'window';
+    const price = isDoor ? 65 : 55;
+    tiles = (
+      <>
+        <CatalogTile
+          title={isDoor ? 'Перенести двері' : 'Перенести вікно'}
+          active={wMode === 'move_opening'}
+          onClick={() => onSetBuildTool({ kind: 'wall', wallOpeningMode: 'move_opening', rotation: 0 })}
+        >
+          <Move className="w-7 h-7 text-sky-300" />
+        </CatalogTile>
+        {OPENING_COLORS.map((c) => {
+          const active = wMode === modeId && (buildTool.openingColor ?? '').toLowerCase() === c.hex.toLowerCase();
+          return (
+            <CatalogTile
+              key={c.hex}
+              title={`${isDoor ? 'Двері' : 'Вікно'}: ${c.label}`}
+              price={`§${price}`}
+              priceTone={state.money < price ? 'bad' : 'normal'}
+              active={active}
+              onClick={() => {
+                if (isDoor) props.onChangeDoorColor(c.hex);
+                else props.onChangeWindowColor(c.hex);
+                onSetBuildTool({ kind: 'wall', wallOpeningMode: modeId, openingColor: c.hex, rotation: 0 });
+              }}
+            >
+              <span
+                className="w-10 h-10 rounded-lg border border-black/25 flex items-center justify-center"
+                style={{ backgroundColor: c.hex }}
+              >
+                <Icon className="w-5 h-5 text-white drop-shadow" />
+              </span>
+            </CatalogTile>
+          );
+        })}
+      </>
+    );
+  } else if (cat === 'floors') {
+    const styleId = buildTool.floorStyleId && buildTool.floorStyleId !== '__erase__' ? buildTool.floorStyleId : FLOOR_STYLES[0].id;
+    const setFloorColor = (hex?: string) =>
+      onSetBuildTool({ kind: 'floor', floorStyleId: styleId, floorColor: hex, rotation: 0 });
+    header = (
+      <>
+        <NativeDot active={!buildTool.floorColor} onClick={() => setFloorColor(undefined)} />
+        {SURFACE_COLOR_PALETTE.slice(0, 10).map(({ hex, label }) => (
+          <Dot key={hex} hex={hex} label={label} active={buildTool.floorColor?.toLowerCase() === hex.toLowerCase()} onClick={() => setFloorColor(hex)} />
+        ))}
+        <ColorPicker value={buildTool.floorColor ?? '#c89b6e'} label="Свій колір підлоги" onChange={setFloorColor} />
+      </>
+    );
+    tiles = (
+      <>
+        {sub === 'all' && (
+          <CatalogTile
+            title="Прибрати плитку"
+            price="+§10"
+            priceTone="good"
+            active={buildTool.kind === 'floor' && buildTool.floorStyleId === '__erase__'}
+            onClick={() => onSetBuildTool({ kind: 'floor', floorStyleId: '__erase__', rotation: 0 })}
+          >
+            <span className="relative">
+              <Grid2x2 className="w-7 h-7 text-slate-400" />
+              <X className="absolute -right-2 -bottom-1 w-4 h-4 text-rose-400" strokeWidth={3} />
+            </span>
+          </CatalogTile>
+        )}
+        <CatalogTile title="Покрити підлогу в усьому домі" price="§80" onClick={() => props.onFillInteriorFloors(styleId, buildTool.floorColor)}>
+          <span className="relative">
+            <Home className="w-7 h-7 text-amber-200" />
+            <PaintBucket className="absolute -right-2 -bottom-1 w-4 h-4 text-emerald-300" strokeWidth={2.5} />
+          </span>
+        </CatalogTile>
+        {floors.map((fl) => {
+          const active = buildTool.kind === 'floor' && buildTool.floorStyleId === fl.id;
+          return (
+            <CatalogTile
+              key={fl.id}
+              title={fl.name}
+              price={`§${fl.price}`}
+              priceTone={state.money < fl.price ? 'bad' : 'normal'}
+              active={active}
+              onClick={() => onSetBuildTool({ kind: 'floor', floorStyleId: fl.id, floorColor: buildTool.floorColor, rotation: 0 })}
+            >
+              <span
+                className="w-10 h-10 rounded-lg border border-black/20 shadow-inner"
+                style={{ background: surfaceBackground(fl.pattern, buildTool.floorColor ?? fl.color, fl.accentColor) }}
+              />
+            </CatalogTile>
+          );
+        })}
+      </>
+    );
+  } else if (cat === 'paint') {
+    const paintColor = buildTool.kind === 'wall_paint' ? buildTool.wallColor : undefined;
+    const paintStyle = buildTool.kind === 'wall_paint' ? buildTool.wallStyleId : undefined;
+    header = (
+      <>
+        <NativeDot active={!paintColor} onClick={() => props.onChangeWallColor(undefined)} />
+        {SURFACE_COLOR_PALETTE.slice(0, 10).map(({ hex, label }) => (
+          <Dot key={hex} hex={hex} label={label} active={paintColor?.toLowerCase() === hex.toLowerCase()} onClick={() => props.onChangeWallColor(hex)} />
+        ))}
+        <ColorPicker value={paintColor ?? '#e7dfd0'} label="Свій колір стін" onChange={(hex) => props.onChangeWallColor(hex)} />
+      </>
+    );
+    tiles = (
+      <>
+        {sub === 'all' && (
+          <CatalogTile title="Зняти покриття" active={paintStyle === '__reset__'} onClick={props.onResetWallCoating}>
+            <span className="relative w-10 h-10 rounded-lg bg-[#e7dfd0] border border-white/20 flex items-center justify-center">
+              <Eraser className="w-5 h-5 text-slate-600" />
+            </span>
+          </CatalogTile>
+        )}
+        {walls.map((ws) => (
+          <CatalogTile
+            key={ws.id}
+            title={ws.name}
+            price={`§${ws.price}`}
+            priceTone={state.money < ws.price ? 'bad' : 'normal'}
+            active={paintStyle === ws.id}
+            onClick={() => props.onChangeWallStyle(ws.id)}
+          >
+            <span
+              className="w-10 h-10 rounded-lg border border-black/20 shadow-inner"
+              style={{ background: surfaceBackground(ws.pattern, paintColor ?? ws.color, ws.trimColor) }}
+            />
+          </CatalogTile>
+        ))}
+      </>
+    );
+  } else if (cat === 'roof') {
+    const adding = buildTool.kind === 'roof' && (buildTool.roofToolMode ?? 'add') === 'add';
+    const along = (buildTool.roofOrientation ?? 'x') === 'z';
+    header = (
+      <>
+        {ROOF_COLORS.map((c) => (
+          <Dot
+            key={c.hex}
+            hex={c.hex}
+            label={c.label}
+            active={roofColor.toLowerCase() === c.hex.toLowerCase()}
+            onClick={() => {
+              props.onChangeRoofColor(c.hex);
+              onSetBuildTool(roofTool({ roofToolMode: buildTool.roofToolMode ?? 'add', roofColor: c.hex }));
+            }}
+          />
+        ))}
+      </>
+    );
+    const shapes: Array<{ id: Exclude<RoofShapeId, 'none'>; label: string }> = [
+      { id: 'gable', label: 'Двосхилий дах: проведіть по клітинках' },
+      { id: 'hip', label: 'Чотирисхилий дах: проведіть по клітинках' },
+      { id: 'flat', label: 'Плаский дах: проведіть по клітинках' },
+    ];
+    tiles = (
+      <>
+        <CatalogTile
+          title="Дах автоматично над усім домом"
+          onClick={() => {
+            props.onAutoFitRoof();
+            props.onShowRoofView();
+          }}
+        >
+          <span className="relative">
+            <Home className="w-7 h-7 text-amber-200" />
+            <Wand2 className="absolute -right-2 -bottom-1 w-4 h-4 text-emerald-300" strokeWidth={2.5} />
+          </span>
+        </CatalogTile>
+        {shapes.map((rs) => (
+          <CatalogTile
+            key={rs.id}
+            title={rs.label}
+            active={adding && roofShape === rs.id}
+            onClick={() => {
+              // With no roof the shape only picks what the next drawn section becomes;
+              // otherwise it restyles the existing sections too
+              if (house.roofStyle !== 'none') props.onChangeRoofStyle(rs.id);
+              props.onShowRoofView();
+              onSetBuildTool(roofTool({ roofShape: rs.id }));
+            }}
+          >
+            <RoofIcon shape={rs.id} />
+          </CatalogTile>
+        ))}
+        <CatalogTile
+          title="Повернути гребінь даху"
+          onClick={() => onSetBuildTool(roofTool({ roofOrientation: along ? 'x' : 'z' }))}
+        >
+          <RidgeIcon along={along} />
+        </CatalogTile>
+        <CatalogTile
+          title="Прибрати секцію даху: торкніться її"
+          active={buildTool.kind === 'roof' && buildTool.roofToolMode === 'erase'}
+          onClick={() => onSetBuildTool(roofTool({ roofToolMode: 'erase' }))}
+        >
+          <span className="relative">
+            <Home className="w-7 h-7 text-slate-400" />
+            <X className="absolute -right-2 -bottom-1 w-4 h-4 text-rose-400" strokeWidth={3} />
+          </span>
+        </CatalogTile>
+        <CatalogTile
+          title="Без даху"
+          active={house.roofStyle === 'none'}
+          onClick={() => props.onChangeRoofStyle('none')}
+        >
+          <RoofIcon shape="none" />
+        </CatalogTile>
+      </>
+    );
+  } else {
+    const items = cat === 'fence' ? byPrice(owned.filter((i) => FENCE_IDS.includes(i.id))) : isRoom(cat) ? roomItems(cat, sub) : [];
+    const chosen = buildTool.kind === 'furniture' && buildTool.catalogId ? CATALOG_MAP[buildTool.catalogId] : null;
+    const chosenHere = chosen && items.some((i) => i.id === chosen.id) ? chosen : null;
+    header = chosenHere ? (
+      <>
+        {chosenHere.swatches.slice(0, 6).map((sw) => (
+          <Dot
+            key={sw}
+            hex={sw}
+            label={`Колір ${sw}`}
+            active={(buildTool.color ?? '').toLowerCase() === sw.toLowerCase()}
+            onClick={() => onSetBuildTool({ ...buildTool, color: sw })}
+          />
+        ))}
+      </>
+    ) : null;
+    tiles = items.map((item) => (
+      <CatalogTile
+        key={item.id}
+        title={item.name}
+        price={item.price === 0 ? '🏆' : `§${item.price}`}
+        priceTone={state.money < item.price ? 'bad' : 'normal'}
+        active={buildTool.kind === 'furniture' && buildTool.catalogId === item.id}
+        onClick={() => pickFurniture(item.id, item.swatches[0] ?? item.defaultColor)}
+      >
+        <FurnitureThumb catalogId={item.id} color={item.swatches[0] ?? item.defaultColor} size={44} />
+      </CatalogTile>
+    ));
+  }
+
+  const selItem = selectedFurniture ? CATALOG_MAP[selectedFurniture.catalogId] : null;
+  const isPlacing = buildTool.kind === 'furniture';
+  const isDeleteMode = buildTool.kind === 'delete';
+  const movingOpening = buildTool.movingOpening;
 
   return (
-    <div className="fixed inset-x-2 bottom-2 z-20 pointer-events-none flex flex-col items-stretch gap-2 pb-[env(safe-area-inset-bottom)]">
-      {/* Compact floating rotate/confirm pill while placing or moving an object */}
-      {(isMoveMode || isPlacementMode) && (
-        <div className="self-center pointer-events-auto hud-panel rounded-full px-3 py-1.5 flex items-center gap-2">
-          <span className="text-[12px] font-semibold text-emerald-300 whitespace-nowrap">
-            {isMoveMode ? 'Перетягніть або торкніться клітинки' : 'Торкніться клітинки для розміщення'}
+    <div className="fixed left-2 right-2 bottom-2 sm:left-3 sm:right-3 sm:bottom-3 z-20 flex flex-col-reverse sm:flex-row items-stretch sm:items-end gap-1.5 sm:gap-2 pointer-events-none pb-[env(safe-area-inset-bottom)] [&>*]:pointer-events-auto">
+      {/* Category card: same height as the catalog card */}
+      <nav
+        className="hud-panel rounded-[22px] px-1.5 py-1.5 shrink-0 flex flex-col justify-between gap-1 h-auto sm:h-[160px]"
+        aria-label="Категорії"
+      >
+        <div className="flex items-center gap-0.5 pb-1 border-b border-white/10">
+          <span className="px-2 text-[14px] font-extrabold font-mono-num text-emerald-300 mr-auto" title="Гроші сім’ї">
+            §{state.money.toLocaleString('uk-UA')}
           </span>
           <button
             type="button"
-            onClick={() =>
-              onSetBuildTool({
-                ...buildTool,
-                rotation: ((buildTool.rotation + 3) % 4) as 0 | 1 | 2 | 3,
-              })
-            }
-            className="hud-press w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
-            title="Повернути ліворуч"
-            aria-label="Повернути ліворуч"
+            className={iconBtn(buildTool.kind === 'select' || buildTool.kind === 'move')}
+            onClick={() => onSetBuildTool({ kind: 'select', rotation: 0 })}
+            aria-label="Вибрати й перемістити"
+            title="Вибрати й перемістити"
           >
-            <RotateCcw className="w-4 h-4" />
+            <MousePointer2 className="w-[18px] h-[18px]" />
           </button>
           <button
             type="button"
-            onClick={() =>
-              onSetBuildTool({
-                ...buildTool,
-                rotation: ((buildTool.rotation + 1) % 4) as 0 | 1 | 2 | 3,
-              })
-            }
-            className="hud-press w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
-            title="Повернути праворуч"
-            aria-label="Повернути праворуч"
+            className={iconBtn(isDeleteMode, 'rose')}
+            onClick={() => onSetBuildTool({ kind: isDeleteMode ? 'select' : 'delete', rotation: 0 })}
+            aria-label="Продати предмети"
+            title="Продати предмети: торкніться предмета"
           >
-            <RotateCw className="w-4 h-4" />
+            <Trash2 className="w-[18px] h-[18px]" />
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (isMoveMode) onCancelMove();
-              else onSetBuildTool({ kind: 'select', rotation: 0 });
-            }}
-            className="hud-press w-8 h-8 rounded-full bg-rose-500/25 hover:bg-rose-500/40 flex items-center justify-center text-rose-200 cursor-pointer"
-            title="Скасувати"
-            aria-label="Скасувати"
-          >
-            <X className="w-4 h-4" />
+          <button type="button" className={iconBtn(false)} onClick={props.onUndo} disabled={!props.canUndo} aria-label="Скасувати" title="Скасувати (Ctrl+Z)">
+            <Undo2 className="w-[18px] h-[18px]" />
+          </button>
+          <button type="button" className={iconBtn(false)} onClick={props.onRedo} disabled={!props.canRedo} aria-label="Повторити" title="Повторити (Ctrl+Y)">
+            <Redo2 className="w-[18px] h-[18px]" />
           </button>
         </div>
-      )}
-
-      {/* Design/Palette popover for selected furniture (opened via the palette icon beside money) */}
-      {paletteOpen && selectedFurniture && selectedCatalogItem && (
-        <div className="self-start sm:self-center pointer-events-auto hud-panel rounded-2xl px-3 py-2 flex flex-wrap items-center gap-2 max-w-[min(96vw,680px)]">
-          <span className="text-[12px] font-bold text-white pr-1">{selectedCatalogItem.name}</span>
-          <div className="flex items-center gap-1.5">
-            {selectedCatalogItem.swatches.map((sw) => (
-              <button
-                key={sw}
-                type="button"
-                onClick={() => onRecolorSelected(sw)}
-                className={`hud-press w-6 h-6 rounded-full border-2 cursor-pointer ${
-                  selectedFurniture.color.toLowerCase() === sw.toLowerCase()
-                    ? 'border-white scale-110'
-                    : 'border-white/25'
-                }`}
-                style={{ backgroundColor: sw }}
-                aria-label={`Колір ${sw}`}
-              />
-            ))}
-            <label
-              className="relative w-6 h-6 rounded-full border-2 border-white/30 bg-white/10 flex items-center justify-center cursor-pointer"
-              title="Свій колір"
-            >
-              <Palette className="w-3 h-3 text-white pointer-events-none" />
-              <input
-                type="color"
-                value={selectedFurniture.color}
-                onChange={(e) => onRecolorSelected(e.target.value)}
-                className="absolute inset-0 opacity-0 cursor-pointer"
-                aria-label="Свій колір"
-              />
-            </label>
+        {[ROOM_CATS as { id: Cat; label: string; icon: LucideIcon }[], BUILD_CATS].map((group, gi) => (
+          <div key={gi} className="grid grid-cols-7 gap-0.5 justify-items-center sm:justify-items-stretch">
+            {group.map(({ id, icon: Icon, label }) => {
+              const on = cat === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => pickCat(id)}
+                  aria-pressed={on}
+                  aria-label={label}
+                  title={label}
+                  className={`hud-press w-10 h-10 rounded-[14px] flex items-center justify-center cursor-pointer transition-colors ${
+                    on ? (gi === 0 ? 'bg-emerald-400/25 ring-2 ring-emerald-300' : 'bg-amber-400/25 ring-2 ring-amber-300') : 'hover:bg-white/10'
+                  }`}
+                >
+                  <Icon className={`w-5 h-5 ${gi === 0 ? 'text-emerald-200' : 'text-amber-200'}`} />
+                </button>
+              );
+            })}
           </div>
-          <select
-            value={selectedFurniture.materialFinish ?? 'default'}
-            onChange={(e) => onChangeMaterialFinish(e.target.value as MaterialFinishId)}
-            className="h-8 px-2 rounded-xl bg-white/10 border border-white/10 text-[11px] text-slate-100 cursor-pointer focus:outline-none"
-            aria-label="Матеріал"
-          >
-            {MATERIAL_FINISHES.map((mf) => (
-              <option key={mf.id} value={mf.id} className="bg-[#101b1a]">
-                {mf.label}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={onRotateSelected}
-            className="hud-press h-8 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-          >
-            <RotateCw className="w-3.5 h-3.5" />
-            Повернути
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setPaletteOpen(false);
-              onDeselectFurniture();
-            }}
-            className="hud-press w-7 h-7 rounded-lg bg-white/8 hover:bg-white/16 flex items-center justify-center text-slate-300 cursor-pointer"
-            aria-label="Закрити"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+        ))}
+      </nav>
 
-      {/* Main bottom dock: Left tools card + Right catalog card */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2 max-w-full">
-        {/* Left Compact Control Card: Money + Palette + Trash/Delete + Undo/Redo + Category Tabs */}
-        <div className="pointer-events-auto hud-panel rounded-[22px] p-2 flex flex-col gap-1.5 shrink-0 sm:w-[292px]">
-          <div className="flex items-center justify-between gap-1.5 px-1">
-            <span className="text-[14px] font-extrabold text-emerald-300 font-mono-num">
-              {formattedMoney}
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  if (selectedFurniture) {
-                    setPaletteOpen((v) => !v);
-                  } else {
-                    onSetBuildTool({ kind: 'select', rotation: 0 });
-                    setPaletteOpen((v) => !v);
-                  }
-                }}
-                className={`hud-press w-8 h-8 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
-                  paletteOpen
-                    ? 'bg-amber-400 text-slate-950'
-                    : selectedFurniture
-                    ? 'bg-emerald-500/25 text-emerald-200 hover:bg-emerald-500/35'
-                    : 'bg-white/8 text-slate-200 hover:bg-white/15'
-                }`}
-                title="Змінити дизайн / колір обраного предмета"
-                aria-label="Дизайн предмета"
-              >
-                <Palette className="w-4 h-4" />
+      {/* Catalog: the picked-object toolbar, then the tab strip sticking out above the card */}
+      <div className="flex-1 min-w-0 flex flex-col items-stretch gap-1.5">
+        {selectedFurniture && selItem && (
+          <div className="flex justify-center min-w-0">
+            <SelectionBar
+              item={selItem}
+              placed={selectedFurniture}
+              buildTool={buildTool}
+              onStartMove={props.onStartMoveSelected}
+              onCancelMove={props.onCancelMove}
+              onRotate={props.onRotateSelected}
+              onNudge={props.onNudgeSelected}
+              onRecolor={props.onRecolorSelected}
+              onMaterial={props.onChangeMaterialFinish}
+              onSell={props.onSellSelected}
+              onDone={props.onDeselectFurniture}
+            />
+          </div>
+        )}
+        {isPlacing && !selectedFurniture && (
+          <div className="flex justify-center">
+            <div className="hud-panel hud-fade rounded-2xl p-1 flex items-center gap-0.5">
+              <button type="button" className={iconBtn(false)} onClick={() => props.onRotateSelected(-1)} aria-label="Повернути ліворуч" title="Повернути ліворуч">
+                <RotateCcw className="w-4 h-4" />
+              </button>
+              <button type="button" className={iconBtn(false)} onClick={() => props.onRotateSelected(1)} aria-label="Повернути праворуч" title="Повернути праворуч">
+                <RotateCw className="w-4 h-4" />
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  if (selectedFurniture) {
-                    onSellSelected();
-                    setPaletteOpen(false);
-                  } else if (isDeleteMode) {
-                    onSetBuildTool({ kind: 'select', rotation: 0 });
-                  } else {
-                    onSetBuildTool({ kind: 'delete', rotation: 0 });
-                  }
-                }}
-                className={`hud-press w-8 h-8 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
-                  isDeleteMode
-                    ? 'bg-rose-500 text-white'
-                    : selectedFurniture
-                    ? 'bg-rose-500/25 text-rose-200 hover:bg-rose-500/40'
-                    : 'bg-white/8 text-slate-200 hover:bg-white/15'
-                }`}
-                title={selectedFurniture ? 'Видалити обраний предмет' : 'Режим видалення предметів'}
-                aria-label="Видалити предмет"
+                className="hud-press w-10 h-10 rounded-[14px] flex items-center justify-center text-rose-200 hover:bg-rose-500/25 cursor-pointer"
+                onClick={() => onSetBuildTool({ kind: 'select', rotation: 0 })}
+                aria-label="Скасувати"
+                title="Скасувати"
               >
-                <Trash2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={onUndo}
-                disabled={!canUndo}
-                className="hud-press w-8 h-8 rounded-xl bg-white/8 hover:bg-white/15 disabled:opacity-35 flex items-center justify-center text-slate-200 cursor-pointer disabled:cursor-not-allowed"
-                title="Скасувати дію"
-                aria-label="Назад"
-              >
-                <Undo2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={onRedo}
-                disabled={!canRedo}
-                className="hud-press w-8 h-8 rounded-xl bg-white/8 hover:bg-white/15 disabled:opacity-35 flex items-center justify-center text-slate-200 cursor-pointer disabled:cursor-not-allowed"
-                title="Повернути дію"
-                aria-label="Вперед"
-              >
-                <Redo2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setDrawerOpen((v) => !v)}
-                className="hud-press w-8 h-8 rounded-xl bg-white/8 hover:bg-white/15 flex items-center justify-center text-slate-300 cursor-pointer"
-                title={drawerOpen ? 'Згорнути каталог' : 'Розгорнути каталог'}
-                aria-label="Перемкнути каталог"
-              >
-                {drawerOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>
-
-          {/* Room categories row */}
-          <div className="grid grid-cols-7 gap-1">
-            {ROOM_TABS.map(({ id, label, icon: Icon }) => {
-              const active = section === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => handleSelectSection(id)}
-                  title={label}
-                  aria-label={label}
-                  className={`hud-press h-9 rounded-xl flex items-center justify-center border transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                      : 'bg-white/[0.04] border-transparent text-slate-300 hover:bg-white/10'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Architecture & surfaces row (Floors, Walls, Doors/Windows, Roof, Paint, Yard) */}
-          <div className="grid grid-cols-6 gap-1">
-            {ARCH_TABS.map(({ id, label, icon: Icon }) => {
-              const active = section === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => handleSelectSection(id)}
-                  title={label}
-                  aria-label={label}
-                  className={`hud-press h-9 rounded-xl flex items-center justify-center border transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-amber-400/20 border-amber-300 text-amber-200'
-                      : 'bg-white/[0.04] border-transparent text-slate-300 hover:bg-white/10'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Right Catalog / Tool Drawer */}
-        {drawerOpen && (
-          <div className="pointer-events-auto flex-1 min-w-0 hud-panel rounded-[22px] p-2 flex flex-col gap-1.5 overflow-hidden">
-            {/* Room Furniture Catalog */}
-            {isRoomSection && (
-              <>
-                <div className="flex items-center gap-1 overflow-x-auto thin-scroll pb-0.5">
-                  {roomSubTabs.map(({ id, label, icon: Icon }) => {
-                    const active = subFilter === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setSubFilter(id)}
-                        title={label}
-                        className={`hud-press h-7 px-2 rounded-lg flex items-center gap-1 text-[11px] font-semibold shrink-0 cursor-pointer ${
-                          active
-                            ? 'bg-amber-400 text-slate-950'
-                            : 'bg-white/6 text-slate-300 hover:bg-white/12'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5" />
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto thin-scroll pb-0.5">
-                  {itemsInSection.map((item) => {
-                    const active =
-                      buildTool.kind === 'furniture' && buildTool.catalogId === item.id;
-                    const canAfford = state.money >= item.price;
-                    return (
-                      <div key={item.id} className="shrink-0">
-                        <CatalogTile
-                          active={active}
-                          disabled={!canAfford}
-                          price={`§${item.price}`}
-                          priceTone={canAfford ? 'normal' : 'bad'}
-                          title={item.name}
-                          onClick={() =>
-                            onSetBuildTool({
-                              kind: 'furniture',
-                              catalogId: item.id,
-                              color: item.swatches[0],
-                              rotation: 0,
-                            })
-                          }
-                        >
-                          <FurnitureThumb catalogId={item.id} color={item.swatches[0]} size={42} />
-                        </CatalogTile>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-
-            {/* Floors Catalog */}
-            {section === 'floors' && (
-              <>
-                <div className="flex items-center justify-between gap-2 overflow-x-auto thin-scroll">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onFillInteriorFloors(
-                        buildTool.floorStyleId ?? FLOOR_STYLES[0].id,
-                        buildTool.floorColor
-                      )
-                    }
-                    className="hud-press h-8 px-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
-                  >
-                    <PaintBucket className="w-3.5 h-3.5" />
-                    Весь дім
-                  </button>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSetBuildTool({
-                          ...buildTool,
-                          kind: 'floor',
-                          floorStyleId: buildTool.floorStyleId ?? FLOOR_STYLES[0].id,
-                          floorColor: undefined,
-                        })
-                      }
-                      className={`hud-press h-7 px-2 rounded-lg text-[10px] font-semibold cursor-pointer ${
-                        !buildTool.floorColor
-                          ? 'bg-white/20 text-white'
-                          : 'bg-white/6 text-slate-300 hover:bg-white/12'
-                      }`}
-                    >
-                      Рідний
-                    </button>
-                    {QUICK_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() =>
-                          onSetBuildTool({
-                            ...buildTool,
-                            kind: 'floor',
-                            floorStyleId: buildTool.floorStyleId ?? FLOOR_STYLES[0].id,
-                            floorColor: c,
-                          })
-                        }
-                        className={`hud-press w-6 h-6 rounded-full border-2 cursor-pointer ${
-                          buildTool.floorColor === c ? 'border-amber-300 scale-110' : 'border-white/25'
-                        }`}
-                        style={{ backgroundColor: c }}
-                        aria-label={`Колір підлоги ${c}`}
-                      />
-                    ))}
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto thin-scroll pb-0.5">
-                  {floorsOwned.map((st) => {
-                    const active = buildTool.kind === 'floor' && buildTool.floorStyleId === st.id;
-                    return (
-                      <div key={st.id} className="shrink-0">
-                        <CatalogTile
-                          active={active}
-                          price={`§${st.price}`}
-                          title={st.name}
-                          onClick={() =>
-                            onSetBuildTool({
-                              kind: 'floor',
-                              floorStyleId: st.id,
-                              floorColor: buildTool.floorColor,
-                              rotation: 0,
-                            })
-                          }
-                        >
-                          <div
-                            className="w-10 h-10 rounded-xl border border-white/20"
-                            style={{
-                              background: surfaceBackground(
-                                st.pattern,
-                                buildTool.floorColor ?? st.color,
-                                st.accentColor
-                              ),
-                            }}
-                          />
-                        </CatalogTile>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-
-            {/* Walls Build / Erase */}
-            {section === 'walls' && (
-              <div className="flex flex-wrap items-center gap-2 py-1">
-                <button
-                  type="button"
-                  onClick={() => onSetBuildTool({ kind: 'wall', wallOpeningMode: 'build', rotation: 0 })}
-                  className={`hud-press h-10 px-3.5 rounded-xl text-[12px] font-bold flex items-center gap-2 cursor-pointer ${
-                    buildTool.kind === 'wall' && buildTool.wallOpeningMode === 'build'
-                      ? 'bg-amber-400 text-slate-950'
-                      : 'bg-white/8 text-slate-200 hover:bg-white/14'
-                  }`}
-                >
-                  <BrickWall className="w-4 h-4" />
-                  Будувати стіну
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSetBuildTool({ kind: 'wall', wallOpeningMode: 'erase', rotation: 0 })}
-                  className={`hud-press h-10 px-3.5 rounded-xl text-[12px] font-bold flex items-center gap-2 cursor-pointer ${
-                    buildTool.kind === 'wall' && buildTool.wallOpeningMode === 'erase'
-                      ? 'bg-rose-500 text-white'
-                      : 'bg-white/8 text-slate-200 hover:bg-white/14'
-                  }`}
-                >
-                  <Eraser className="w-4 h-4" />
-                  Знести стіну
-                </button>
-                <span className="text-[11px] text-slate-300 px-1">
-                  Торкніться або проведіть по лінії сітки, щоб побудувати чи прибрати стіну
-                </span>
-              </div>
-            )}
-
-            {/* Doors & Windows (strictly on existing walls) */}
-            {section === 'openings' && (
-              <div className="flex flex-col gap-1.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSetBuildTool({
-                        kind: 'wall',
-                        wallOpeningMode: 'door',
-                        openingColor: state.house.doorColor ?? '#7c4a2d',
-                        rotation: 0,
-                      })
-                    }
-                    className={`hud-press h-9 px-3 rounded-xl text-[12px] font-bold flex items-center gap-1.5 cursor-pointer ${
-                      buildTool.kind === 'wall' && buildTool.wallOpeningMode === 'door'
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-white/8 text-slate-200 hover:bg-white/14'
-                    }`}
-                  >
-                    <DoorOpen className="w-4 h-4" />
-                    Двері (§65)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSetBuildTool({
-                        kind: 'wall',
-                        wallOpeningMode: 'window',
-                        openingColor: state.house.windowColor ?? '#f8fafc',
-                        rotation: 0,
-                      })
-                    }
-                    className={`hud-press h-9 px-3 rounded-xl text-[12px] font-bold flex items-center gap-1.5 cursor-pointer ${
-                      buildTool.kind === 'wall' && buildTool.wallOpeningMode === 'window'
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-white/8 text-slate-200 hover:bg-white/14'
-                    }`}
-                  >
-                    <Grid2x2 className="w-4 h-4" />
-                    Вікно (§55)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSetBuildTool({
-                        kind: 'wall',
-                        wallOpeningMode: 'move_opening',
-                        rotation: 0,
-                      })
-                    }
-                    className={`hud-press h-9 px-3 rounded-xl text-[12px] font-bold flex items-center gap-1.5 cursor-pointer ${
-                      buildTool.kind === 'wall' && buildTool.wallOpeningMode === 'move_opening'
-                        ? 'bg-emerald-400 text-slate-950'
-                        : 'bg-white/8 text-slate-200 hover:bg-white/14'
-                    }`}
-                  >
-                    <Move className="w-4 h-4" />
-                    Перенести
-                  </button>
-                </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto thin-scroll">
-                  <span className="text-[11px] text-slate-400 shrink-0">Колір рами:</span>
-                  {QUICK_COLORS.map((c) => {
-                    const isWin = buildTool.wallOpeningMode === 'window';
-                    const active =
-                      (buildTool.openingColor ??
-                        (isWin ? state.house.windowColor : state.house.doorColor)) === c;
-                    return (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => {
-                          if (isWin) onChangeWindowColor(c);
-                          else onChangeDoorColor(c);
-                          onSetBuildTool({
-                            ...buildTool,
-                            kind: 'wall',
-                            wallOpeningMode: buildTool.wallOpeningMode ?? 'door',
-                            openingColor: c,
-                          });
-                        }}
-                        className={`hud-press w-6 h-6 rounded-full border-2 shrink-0 cursor-pointer ${
-                          active ? 'border-amber-300 scale-110' : 'border-white/25'
-                        }`}
-                        style={{ backgroundColor: c }}
-                        aria-label={`Колір ${c}`}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Roof Builder Category («Дах») */}
-            {section === 'roof' && (
-              <div className="flex flex-col gap-1.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {ROOF_SHAPES.map((rs) => {
-                    const active =
-                      buildTool.kind === 'roof' && buildTool.roofToolMode === 'add'
-                        ? buildTool.roofShape === rs.id
-                        : activeRoofShape === rs.id;
-                    return (
-                      <button
-                        key={rs.id}
-                        type="button"
-                        onClick={() => {
-                          onChangeRoofStyle(rs.id);
-                          onShowRoofView();
-                          if (rs.id !== 'none') {
-                            onSetBuildTool({
-                              kind: 'roof',
-                              roofToolMode: 'add',
-                              roofShape: rs.id,
-                              roofColor: activeRoofColor,
-                              roofOrientation: buildTool.roofOrientation ?? 'x',
-                              rotation: 0,
-                            });
-                          }
-                        }}
-                        className={`hud-press h-8 px-2.5 rounded-xl text-[11px] font-bold cursor-pointer ${
-                          active
-                            ? 'bg-amber-400 text-slate-950'
-                            : 'bg-white/8 text-slate-200 hover:bg-white/14'
-                        }`}
-                      >
-                        {rs.label}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSetBuildTool({
-                        kind: 'roof',
-                        roofToolMode: 'add',
-                        roofShape: buildTool.roofShape ?? 'gable',
-                        roofColor: activeRoofColor,
-                        roofOrientation: buildTool.roofOrientation === 'x' ? 'z' : 'x',
-                        rotation: 0,
-                      })
-                    }
-                    className="hud-press h-8 px-2.5 rounded-xl bg-white/8 hover:bg-white/15 text-slate-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-                    title="Повернути скат даху"
-                  >
-                    <RotateCw className="w-3.5 h-3.5" />
-                    Повернути
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSetBuildTool({
-                        kind: 'roof',
-                        roofToolMode: 'erase',
-                        roofShape: buildTool.roofShape ?? 'gable',
-                        roofColor: activeRoofColor,
-                        roofOrientation: buildTool.roofOrientation ?? 'x',
-                        rotation: 0,
-                      })
-                    }
-                    className={`hud-press h-8 px-2.5 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
-                      buildTool.kind === 'roof' && buildTool.roofToolMode === 'erase'
-                        ? 'bg-rose-500 text-white'
-                        : 'bg-white/8 text-slate-200 hover:bg-white/14'
-                    }`}
-                  >
-                    <Eraser className="w-3.5 h-3.5" />
-                    Стерти
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onAutoFitRoof();
-                      onShowRoofView();
-                    }}
-                    className="hud-press h-8 px-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold cursor-pointer"
-                  >
-                    Авто-дах
-                  </button>
-                </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto thin-scroll">
-                  <span className="text-[11px] text-slate-400 shrink-0">Черепиця:</span>
-                  {ROOF_COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => {
-                        onChangeRoofColor(c);
-                        onSetBuildTool({
-                          ...buildTool,
-                          kind: 'roof',
-                          roofToolMode: buildTool.roofToolMode ?? 'add',
-                          roofShape: buildTool.roofShape ?? 'gable',
-                          roofColor: c,
-                        });
-                      }}
-                      className={`hud-press w-6 h-6 rounded-full border-2 shrink-0 cursor-pointer ${
-                        activeRoofColor.toLowerCase() === c.toLowerCase()
-                          ? 'border-amber-300 scale-110'
-                          : 'border-white/25'
-                      }`}
-                      style={{ backgroundColor: c }}
-                      aria-label={`Колір даху ${c}`}
-                    />
-                  ))}
-                  <span className="text-[10px] text-slate-400 ml-1 whitespace-nowrap">
-                    Проведіть по клітинках, щоб додати секцію даху
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* Wall Paint / Wallpaper (room-scoped & exterior-scoped) */}
-            {section === 'paint' && (
-              <>
-                <div className="flex items-center justify-between gap-2 overflow-x-auto thin-scroll">
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onChangeWallColor(undefined);
-                        onSetBuildTool({
-                          kind: 'wall_paint',
-                          wallStyleId: buildTool.wallStyleId ?? state.house.wallStyleId,
-                          wallColor: undefined,
-                          rotation: 0,
-                        });
-                      }}
-                      className={`hud-press h-7 px-2 rounded-lg text-[10px] font-semibold cursor-pointer ${
-                        !buildTool.wallColor
-                          ? 'bg-white/20 text-white'
-                          : 'bg-white/6 text-slate-300 hover:bg-white/12'
-                      }`}
-                    >
-                      Рідний
-                    </button>
-                    {QUICK_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => {
-                          onSetBuildTool({
-                            kind: 'wall_paint',
-                            wallStyleId: buildTool.wallStyleId ?? state.house.wallStyleId,
-                            wallColor: c,
-                            rotation: 0,
-                          });
-                        }}
-                        className={`hud-press w-6 h-6 rounded-full border-2 cursor-pointer ${
-                          buildTool.wallColor === c ? 'border-amber-300 scale-110' : 'border-white/25'
-                        }`}
-                        style={{ backgroundColor: c }}
-                        aria-label={`Колір стін ${c}`}
-                      />
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onResetWallCoating}
-                    className="hud-press h-7 px-2 rounded-lg bg-white/8 hover:bg-white/15 text-[10px] text-slate-300 shrink-0 cursor-pointer"
-                  >
-                    Скинути
-                  </button>
-                </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto thin-scroll pb-0.5">
-                  {wallsOwned.map((ws) => {
-                    const active =
-                      buildTool.kind === 'wall_paint' &&
-                      (buildTool.wallStyleId ?? state.house.wallStyleId) === ws.id;
-                    return (
-                      <div key={ws.id} className="shrink-0">
-                        <CatalogTile
-                          active={active}
-                          price={`§${ws.price}`}
-                          title={ws.name}
-                          onClick={() => {
-                            onChangeWallStyle(ws.id);
-                            onSetBuildTool({
-                              kind: 'wall_paint',
-                              wallStyleId: ws.id,
-                              wallColor: buildTool.wallColor,
-                              rotation: 0,
-                            });
-                          }}
-                        >
-                          <div
-                            className="w-10 h-10 rounded-xl border border-white/20"
-                            style={{
-                              background: surfaceBackground(
-                                ws.pattern,
-                                buildTool.wallColor ?? ws.color,
-                                ws.trimColor
-                              ),
-                            }}
-                          />
-                        </CatalogTile>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-
-            {/* Yard & Fence items */}
-            {section === 'fence' && (
-              <div className="flex items-center gap-1.5 overflow-x-auto thin-scroll pb-0.5">
-                {fenceItems.map((item) => {
-                  const active =
-                    buildTool.kind === 'furniture' && buildTool.catalogId === item.id;
-                  const canAfford = state.money >= item.price;
-                  return (
-                    <div key={item.id} className="shrink-0">
-                      <CatalogTile
-                        active={active}
-                        disabled={!canAfford}
-                        price={`§${item.price}`}
-                        priceTone={canAfford ? 'normal' : 'bad'}
-                        title={item.name}
-                        onClick={() =>
-                          onSetBuildTool({
-                            kind: 'furniture',
-                            catalogId: item.id,
-                            color: item.swatches[0],
-                            rotation: 0,
-                          })
-                        }
-                      >
-                        <FurnitureThumb catalogId={item.id} color={item.swatches[0]} size={42} />
-                      </CatalogTile>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+        )}
+        {movingOpening && (
+          <div className="flex justify-center">
+            <div className="hud-panel hud-fade rounded-2xl p-1 pl-3 flex items-center gap-2">
+              {movingOpening.opening === 'door' ? <DoorOpen className="w-4 h-4 text-sky-300" /> : <AppWindow className="w-4 h-4 text-sky-300" />}
+              <Move className="w-4 h-4 text-sky-300" />
+              <button
+                type="button"
+                onClick={() => onSetBuildTool({ kind: 'wall', wallOpeningMode: 'move_opening', rotation: 0 })}
+                className="hud-press w-9 h-9 rounded-xl flex items-center justify-center text-slate-200 hover:bg-white/10 cursor-pointer"
+                aria-label="Скасувати"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
+        <div className="flex flex-col min-w-0">
+          <div className="flex items-end justify-between gap-2 min-w-0">
+            <div
+              className="hud-panel rounded-t-[18px] rounded-b-none border-b-0 h-10 px-1.5 flex items-center gap-1 shrink-0 max-w-full overflow-x-auto thin-scroll"
+              role="tablist"
+              aria-label={CAT_LABEL[cat]}
+            >
+              {subTabs.length === 0 && (() => {
+                const CatIcon = [...ROOM_CATS, ...BUILD_CATS].find((c) => c.id === cat)?.icon ?? LayoutGrid;
+                return (
+                  <span className="w-10 h-8 flex items-center justify-center text-amber-200" title={CAT_LABEL[cat]}>
+                    <CatIcon className="w-[18px] h-[18px]" />
+                  </span>
+                );
+              })()}
+              {subTabs.map((tab) => {
+                const on = sub === tab.id;
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    aria-label={tab.label}
+                    title={tab.label}
+                    onClick={() => setSub(tab.id)}
+                    className={`hud-press w-10 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                      on ? 'bg-amber-400 text-slate-950' : 'text-slate-200 hover:bg-white/10'
+                    }`}
+                  >
+                    {Icon ? (
+                      <Icon className="w-[18px] h-[18px]" />
+                    ) : (
+                      <span
+                        className={`w-5 h-5 rounded-md border ${on ? 'border-slate-950/60' : 'border-white/25'}`}
+                        style={{ background: tab.swatch }}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            {header && (
+              <div className="hud-panel hud-fade rounded-full h-9 mb-1 px-2 flex items-center gap-1 min-w-0 overflow-x-auto thin-scroll">
+                {header}
+              </div>
+            )}
+          </div>
+          <section
+            className="hud-panel rounded-[22px] rounded-tl-none overflow-hidden h-[150px] sm:h-[160px]"
+            aria-label={CAT_LABEL[cat]}
+          >
+            <div
+              key={`${cat}-${sub}`}
+              className="hud-fade h-full p-2 grid grid-rows-2 grid-flow-col auto-cols-[68px] gap-1.5 overflow-x-auto overflow-y-hidden thin-scroll content-center"
+            >
+              {tiles}
+            </div>
+          </section>
+        </div>
       </div>
     </div>
   );
