@@ -56,19 +56,25 @@ export function makeWoodMat(color: string | number, maxAniso: number, gloss = 0.
 export function makeCeramicMat(color: string | number): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
     color,
-    roughness: 0.14,
-    metalness: 0.04,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.08,
+    // Satin glaze: a mirror-like coat flashed the sky and the moon as white blotches
+    roughness: 0.34,
+    metalness: 0.02,
+    clearcoat: 0.3,
+    clearcoatRoughness: 0.42,
   });
 }
 
+/**
+ * Brushed metal. Very low roughness (< 0.1) is kept for real mirrors; anything else is brushed,
+ * because polished appliance fronts mirrored the sky and the moon as bright blotches.
+ */
 export function makeMetalMat(color: string | number, roughness = 0.2): THREE.MeshPhysicalMaterial {
+  const mirror = roughness < 0.1;
   return new THREE.MeshPhysicalMaterial({
     color,
-    roughness,
-    metalness: 0.92,
-    clearcoat: 0.25,
+    roughness: mirror ? roughness : Math.max(0.46, roughness),
+    metalness: mirror ? 0.92 : 0.6,
+    clearcoat: 0,
   });
 }
 
@@ -394,10 +400,10 @@ function applyMaterialFinish(
     case 'glossy':
       return new THREE.MeshPhysicalMaterial({
         color,
-        roughness: 0.12,
-        metalness: 0.06,
-        clearcoat: 0.96,
-        clearcoatRoughness: 0.07,
+        roughness: 0.28,
+        metalness: 0.04,
+        clearcoat: 0.45,
+        clearcoatRoughness: 0.32,
       });
     case 'metal':
       return makeMetalMat(color, 0.22);
