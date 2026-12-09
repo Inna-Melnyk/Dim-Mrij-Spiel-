@@ -143,6 +143,8 @@ interface SceneViewportProps {
   onFurnitureClick: (instanceId: string, screenX: number, screenY: number) => void;
   onSimClick: (simId: string, screenX: number, screenY: number) => void;
   onWallEdgeClick: (x: number, z: number, orientation: 'h' | 'v') => void;
+  /** Hammer on a door or window: take the opening out, the wall stays */
+  onRemoveOpening?: (wallId: string) => void;
   onPickWallOpening: (wallId: string) => void;
   /** Drag-to-draw custom rectangular roof section on the lot grid. */
   onRoofSectionAdd?: (rect: { minX: number; minZ: number; maxX: number; maxZ: number }) => void;
@@ -2132,7 +2134,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (hitOpeningWallId) {
           const seg = p.house.walls.find((w) => w.id === hitOpeningWallId);
           if (seg) {
-            p.onWallStroke?.([{ x: seg.x, z: seg.z, orientation: seg.orientation }], 'erase');
+            if (p.onRemoveOpening && seg.opening && seg.opening !== 'none') p.onRemoveOpening(seg.id);
+            else p.onWallStroke?.([{ x: seg.x, z: seg.z, orientation: seg.orientation }], 'erase');
             return;
           }
         }

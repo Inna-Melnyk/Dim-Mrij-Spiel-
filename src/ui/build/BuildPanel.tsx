@@ -725,23 +725,21 @@ export const BuildPanel: React.FC<Props> = (props) => {
               if (buildTool.kind !== 'select' && !isMoving) onSetBuildTool({ kind: 'select', rotation: 0 });
             }}
             aria-label="Дизайн предмета"
+            aria-pressed={designOn}
             title="Дизайн: торкніться предмета, щоб змінити колір"
           >
             <Palette className="w-[18px] h-[18px]" />
           </button>
           <button
             type="button"
-            className={iconBtn(isDeleteMode || (!!selectedFurniture && !isPlacing), 'rose')}
+            className={iconBtn(isDeleteMode, 'rose')}
             onClick={() => {
-              if (selectedFurniture) {
-                props.onSellSelected();
-                return;
-              }
               setPaletteOn(false);
               onSetBuildTool({ kind: isDeleteMode ? 'select' : 'delete', rotation: 0 });
             }}
-            aria-label={selectedFurniture ? 'Продати вибраний предмет' : 'Продати предмети'}
-            title={selectedFurniture ? 'Продати вибраний предмет' : 'Продати: торкніться предмета'}
+            aria-label="Молоток: прибрати"
+            aria-pressed={isDeleteMode}
+            title="Молоток: торкніться предмета, стіни, дверей, вікна, даху чи плитки, щоб прибрати"
           >
             <Trash2 className="w-[18px] h-[18px]" />
           </button>

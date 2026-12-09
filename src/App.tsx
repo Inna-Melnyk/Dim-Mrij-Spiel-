@@ -1770,6 +1770,21 @@ export default function App() {
     [mode, pushBuildSnapshot, pushToast]
   );
 
+  const handleRemoveOpening = (wallId: string) => {
+    if (stateRef.current.visitingFriendId) return;
+    pushBuildSnapshot();
+    soundEngine.playTap();
+    setState((prev) => ({
+      ...prev,
+      house: {
+        ...prev.house,
+        walls: prev.house.walls.map((w) =>
+          w.id === wallId ? { ...w, opening: 'none' as const, openingColor: undefined } : w
+        ),
+      },
+    }));
+  };
+
   const handleDeleteFloorAt = useCallback(
     (gridX: number, gridZ: number) => {
       if (mode !== 'build' || stateRef.current.visitingFriendId) return;
@@ -3915,6 +3930,7 @@ export default function App() {
         onFinishDragMove={handleFinishDragMove}
         onDeleteFurnitureAt={handleDeleteFurnitureAt}
         onDeleteFloorAt={handleDeleteFloorAt}
+        onRemoveOpening={handleRemoveOpening}
         onFurnitureClick={handleFurnitureClick}
         onSimClick={handleSimClick}
         onWallEdgeClick={handleWallEdgeClick}
