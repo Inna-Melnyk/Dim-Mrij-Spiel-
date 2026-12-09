@@ -1,3 +1,4 @@
+import { getWeekday, SCHOOL_DAYS } from './weekdays';
 import {
   advanceClock,
   applyTimeRules,
@@ -3353,7 +3354,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
   }
 
   // Gentle morning school reminder (works with aging on or off)
-  if (timeOfDay >= 7.5 && timeOfDay <= 8.25) {
+  if (timeOfDay >= 7.5 && timeOfDay <= 8.25 && SCHOOL_DAYS.includes(getWeekday(day))) {
     finalSims = finalSims.map((s) => {
       if (s.isVisitor || s.schoolRemindedDay === day) return s;
       const st = getSimAgeGroup(s);

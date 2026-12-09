@@ -2,6 +2,14 @@ import React from 'react';
 import { Cloud, CloudMoon, CloudRain, Moon, Pause, Play, Sun } from 'lucide-react';
 import { WeatherType } from '../../types/game';
 import { useT } from '../i18n';
+import { isWeekend, weekdayName } from '../../engine/weekdays';
+
+/** The weekday name; Saturday and Sunday are tinted warm. */
+const DayLabel: React.FC<{ day: number; lang: 'uk' | 'en' }> = ({ day, lang }) => (
+  <span className={isWeekend(day) ? 'font-bold text-amber-300' : 'font-semibold text-slate-300'}>
+    {weekdayName(day, lang)}
+  </span>
+);
 
 interface Props {
   day: number;
@@ -75,7 +83,7 @@ export const BottomClock: React.FC<Props> = ({
           <div className="leading-none min-w-0">
             <div className="text-[15px] min-[390px]:text-[16px] font-extrabold text-white font-mono-num">{clock}</div>
             <div className="mt-0.5 text-[10px] text-slate-400 truncate">
-              {t('day')} {day}
+              <DayLabel day={day} lang={lang} />
             </div>
           </div>
         </div>
@@ -147,7 +155,7 @@ export const BottomClock: React.FC<Props> = ({
           {clock}
         </div>
         <div className="mt-0.5 text-[10px] text-slate-400">
-          {t('day')} {day}
+          <DayLabel day={day} lang={lang} />
         </div>
       </div>
       <div className="flex items-center gap-0.5 p-0.5 rounded-full bg-white/6">

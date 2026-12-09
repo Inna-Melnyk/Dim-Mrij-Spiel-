@@ -1,3 +1,4 @@
+import { formatDays } from '../engine/weekdays';
 import React, { useEffect, useState } from 'react';
 import { Award, BookOpen, Briefcase, CheckCircle2, Clock, FlaskConical, GraduationCap, Heart, Sparkles, Users, X } from 'lucide-react';
 import { CAREERS, EMOTION_META, SKILL_META, TRAIT_META } from '../data/catalog';
@@ -462,7 +463,7 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
                       </span>
                       <span className="flex items-center gap-1 text-slate-400">
                         <Clock className="w-3.5 h-3.5" />
-                        Графік: {String(activeCareer.shiftStart).padStart(2, '0')}:00–{String(activeCareer.shiftEnd).padStart(2, '0')}:00
+                        Графік: {formatDays(activeCareer.workDays)} · {String(activeCareer.shiftStart).padStart(2, '0')}:00–{String(activeCareer.shiftEnd).padStart(2, '0')}:00
                       </span>
                     </div>
                   </div>
@@ -569,7 +570,7 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
                             <span style={{ color: skillMeta.color }} className="font-semibold">
                               {skillMeta.label}
                             </span>{' '}
-                            · {String(career.shiftStart).padStart(2, '0')}:00–{String(career.shiftEnd).padStart(2, '0')}:00
+                            · {formatDays(career.workDays)} {String(career.shiftStart).padStart(2, '0')}:00–{String(career.shiftEnd).padStart(2, '0')}:00
                           </div>
                         </div>
                         <button

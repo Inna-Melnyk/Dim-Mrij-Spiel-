@@ -1,3 +1,4 @@
+import { weekdayName } from '../engine/weekdays';
 import React, { useState } from 'react';
 import {
   Check,
@@ -284,7 +285,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             </span>
           </div>
           <p className="text-[11px] text-slate-400">
-            День {state.day} · Дім «{state.house.name}» · §{state.money.toLocaleString('uk-UA')}
+            {weekdayName(state.day)}, день {state.day} · Дім «{state.house.name}» · §{state.money.toLocaleString('uk-UA')}
           </p>
 
           <div className="flex flex-wrap items-center gap-2 pt-1">

@@ -188,6 +188,8 @@ export interface CareerDef {
   primarySkill: SkillKey;
   shiftStart: number; // hour 0..23
   shiftEnd: number;
+  /** Working weekdays, 0 = Monday … 6 = Sunday. */
+  workDays: number[];
   levels: CareerLevelDef[];
 }
 
