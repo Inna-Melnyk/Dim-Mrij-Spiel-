@@ -1,3 +1,4 @@
+import { weekdayName } from '../engine/weekdays';
 import React from 'react';
 import { Bell, Trash2, X } from 'lucide-react';
 import { NotificationToast } from '../types/game';
@@ -108,7 +109,7 @@ export const NotificationPanel: React.FC<PanelProps> = ({ items, onDismiss, onCl
               <div className="text-xs font-semibold text-slate-100 leading-snug">{n.title}</div>
               {n.subtitle && <div className="text-[11px] text-slate-400 leading-snug">{n.subtitle}</div>}
               <div className="mt-0.5 text-[10px] text-slate-500 font-mono-num">
-                День {n.day} · {n.clock}
+                {weekdayName(n.day, 'uk', true)}, день {n.day} · {n.clock}
               </div>
             </div>
             <button

@@ -34,6 +34,7 @@ import { GameState, NeedKey, SimCharacter, SkillKey, ToddlerSkillKey } from '../
 import { FurnitureIcon } from '../../components/FurnitureIcon';
 import { HudSection, PANEL_MAX_H, PANEL_MIN_H } from '../uiPrefs';
 import { useT } from '../i18n';
+import { formatDays, getWeekday, PART_TIME_DAYS, SCHOOL_DAYS } from '../../engine/weekdays';
 import { EMOTION_ICON, SimPortrait } from './SimPortrait';
 
 interface Props {
@@ -297,6 +298,10 @@ export const SimInfoPanel: React.FC<Props> = ({
     const atWork = sim.currentAction?.hobbyKind === 'work_shift';
     const atSchool = sim.currentAction?.hobbyKind === 'school_day';
     const atPartTime = sim.currentAction?.hobbyKind === 'part_time_shift';
+    const wd = getWeekday(state.day);
+    const workDayOff = !career.workDays.includes(wd);
+    const schoolDayOff = !SCHOOL_DAYS.includes(wd);
+    const partTimeDayOff = !PART_TIME_DAYS.includes(wd);
     const perf = Math.round(sim.careerPerformance ?? 0);
     const skillNow = sim.skills[career.primarySkill]?.level ?? 1;
 
@@ -327,7 +332,7 @@ export const SimInfoPanel: React.FC<Props> = ({
                   {sched.title}
                 </div>
                 <div className="text-[10px] text-sky-300 font-mono-num truncate">
-                  {sched.scheduleLabel} · {Math.round(sc.performance)}%
+                  {formatDays(SCHOOL_DAYS, tr.lang)} {sched.scheduleLabel} · {Math.round(sc.performance)}%
                 </div>
               </div>
             </div>
@@ -340,11 +345,13 @@ export const SimInfoPanel: React.FC<Props> = ({
                 className={`hud-press flex-1 min-h-[28px] px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${
                   atSchool
                     ? 'bg-white/8 text-slate-400 cursor-not-allowed'
+                    : schoolDayOff
+                    ? 'bg-amber-400/15 border border-amber-300/35 text-amber-200 cursor-pointer'
                     : 'bg-sky-400 hover:bg-sky-300 text-slate-950 cursor-pointer'
                 }`}
               >
                 <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{atSchool ? t('inClass') : t('toSchool')}</span>
+                <span className="truncate">{atSchool ? t('inClass') : schoolDayOff ? t('dayOff') : t('toSchool')}</span>
               </button>
               <button
                 type="button"
@@ -370,7 +377,7 @@ export const SimInfoPanel: React.FC<Props> = ({
                 <div className="min-w-0">
                   <div className="text-[11px] font-bold text-white truncate">{ptJob.titles[ptLvl - 1]}</div>
                   <div className="text-[10px] text-amber-300 font-mono-num">
-                    §{ptJob.salaries[ptLvl - 1]} · {ptJob.shiftLabel}
+                    §{ptJob.salaries[ptLvl - 1]} · {formatDays(PART_TIME_DAYS, tr.lang)} {ptJob.shiftLabel}
                   </div>
                 </div>
               ) : (
@@ -385,6 +392,8 @@ export const SimInfoPanel: React.FC<Props> = ({
                 className={`hud-press w-full min-h-[28px] px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${
                   atPartTime
                     ? 'bg-white/8 text-slate-400 cursor-not-allowed'
+                    : ptJob && partTimeDayOff
+                    ? 'bg-amber-400/15 border border-amber-300/35 text-amber-200 cursor-pointer'
                     : ptJob
                     ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
                     : 'bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/35 text-amber-100 cursor-pointer'
@@ -392,7 +401,7 @@ export const SimInfoPanel: React.FC<Props> = ({
               >
                 <Briefcase className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">
-                  {atPartTime ? t('onShift') : ptJob ? t('toPartTime') : t('choosePartTime')}
+                  {atPartTime ? t('onShift') : ptJob ? (partTimeDayOff ? t('dayOff') : t('toPartTime')) : t('choosePartTime')}
                 </span>
               </button>
             </div>
@@ -455,7 +464,7 @@ export const SimInfoPanel: React.FC<Props> = ({
                 </span>
                 <span className="flex items-center gap-1 text-slate-300 font-mono-num" title={t('schedule')}>
                   <Clock className="w-3 h-3" />
-                  {pad(career.shiftStart)}–{pad(career.shiftEnd)}
+                  {formatDays(career.workDays, tr.lang)} {pad(career.shiftStart)}–{pad(career.shiftEnd)}
                 </span>
               </div>
               <div title={`${t('performance')} ${perf}%`}>
@@ -496,6 +505,8 @@ export const SimInfoPanel: React.FC<Props> = ({
             className={`hud-press w-full min-h-[30px] rounded-xl text-[12px] font-bold flex items-center justify-center gap-1.5 ${
               cannotWork || isRetired || atWork
                 ? 'bg-white/8 text-slate-400 cursor-not-allowed'
+                : workDayOff
+                ? 'bg-amber-400/15 border border-amber-300/35 text-amber-200 cursor-pointer'
                 : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
             }`}
           >
@@ -506,6 +517,8 @@ export const SimInfoPanel: React.FC<Props> = ({
               ? t('childStudies')
               : atWork
               ? t('atWork')
+              : workDayOff
+              ? t('dayOff')
               : t('goToWork')}
           </button>
         </div>

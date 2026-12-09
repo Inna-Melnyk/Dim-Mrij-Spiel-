@@ -318,6 +318,7 @@ export const CAREERS: CareerDef[] = [
     primarySkill: 'logic',
     shiftStart: 8,
     shiftEnd: 16,
+    workDays: [0, 1, 2, 3, 4],
     levels: [
       { level: 1, title: 'Інтерн клініки', salary: 180, reqSkillLevel: 1 },
       { level: 2, title: 'Терапевт', salary: 270, reqSkillLevel: 2 },
@@ -333,6 +334,7 @@ export const CAREERS: CareerDef[] = [
     primarySkill: 'charisma',
     shiftStart: 8,
     shiftEnd: 15,
+    workDays: [0, 1, 2, 3, 4],
     levels: [
       { level: 1, title: 'Асистент викладача', salary: 150, reqSkillLevel: 1 },
       { level: 2, title: 'Вчитель молодших класів', salary: 220, reqSkillLevel: 2 },
@@ -348,6 +350,7 @@ export const CAREERS: CareerDef[] = [
     primarySkill: 'cooking',
     shiftStart: 11,
     shiftEnd: 19,
+    workDays: [2, 3, 4, 5, 6],
     levels: [
       { level: 1, title: 'Помічник на кухні', salary: 160, reqSkillLevel: 1 },
       { level: 2, title: 'Кухар гарячого цеху', salary: 240, reqSkillLevel: 2 },
@@ -363,6 +366,7 @@ export const CAREERS: CareerDef[] = [
     primarySkill: 'creativity',
     shiftStart: 10,
     shiftEnd: 17,
+    workDays: [1, 2, 3, 4, 5],
     levels: [
       { level: 1, title: 'Ілюстратор-початківець', salary: 155, reqSkillLevel: 1 },
       { level: 2, title: 'Художник студії', salary: 235, reqSkillLevel: 2 },
@@ -378,6 +382,7 @@ export const CAREERS: CareerDef[] = [
     primarySkill: 'programming',
     shiftStart: 9,
     shiftEnd: 17,
+    workDays: [0, 1, 2, 3, 4],
     levels: [
       { level: 1, title: 'Junior розробник', salary: 195, reqSkillLevel: 1 },
       { level: 2, title: 'Middle інженер', salary: 295, reqSkillLevel: 2 },
@@ -393,6 +398,7 @@ export const CAREERS: CareerDef[] = [
     primarySkill: 'charisma',
     shiftStart: 9,
     shiftEnd: 17,
+    workDays: [0, 1, 2, 3, 4],
     levels: [
       { level: 1, title: 'Менеджер проєктів', salary: 175, reqSkillLevel: 1 },
       { level: 2, title: 'Керівник відділу', salary: 270, reqSkillLevel: 2 },
@@ -408,6 +414,7 @@ export const CAREERS: CareerDef[] = [
     primarySkill: 'gardening',
     shiftStart: 9,
     shiftEnd: 16,
+    workDays: [0, 1, 2, 3, 4],
     levels: [
       { level: 1, title: 'Лаборант-дослідник', salary: 170, reqSkillLevel: 1 },
       { level: 2, title: 'Ландшафтний інженер', salary: 260, reqSkillLevel: 2 },
@@ -423,6 +430,7 @@ export const CAREERS: CareerDef[] = [
     primarySkill: 'music',
     shiftStart: 13,
     shiftEnd: 20,
+    workDays: [3, 4, 5, 6, 0],
     levels: [
       { level: 1, title: 'Вуличний виконавець', salary: 145, reqSkillLevel: 1 },
       { level: 2, title: 'Сесійний музикант', salary: 230, reqSkillLevel: 2 },
@@ -438,6 +446,7 @@ export const CAREERS: CareerDef[] = [
     primarySkill: 'creativity',
     shiftStart: 9,
     shiftEnd: 17,
+    workDays: [0, 1, 2, 3, 4],
     levels: [
       { level: 1, title: 'Асистент дизайнера', salary: 165, reqSkillLevel: 1 },
       { level: 2, title: 'Дизайнер інтер’єрів', salary: 255, reqSkillLevel: 2 },

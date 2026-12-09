@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatDays, getWeekday, nextDayPhrase, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName } from './engine/weekdays';
 import { isRoofRectSupported } from './engine/roofSupport';
 import { Flag, Home, Settings } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
@@ -3250,10 +3251,18 @@ export default function App() {
       return;
     }
     if (sim.lastWorkedDay === state.day || hasQueuedKind(sim, 'work_shift')) {
-      refuse(sim, 'сьогодні вже на роботі', 'Наступна зміна — завтра');
+      refuse(sim, 'сьогодні вже на роботі', `Наступна зміна — ${nextDayPhrase(state.day, getCareerDef(sim.careerId).workDays)}`);
       return;
     }
     const career = getCareerDef(sim.careerId);
+    if (!career.workDays.includes(getWeekday(state.day))) {
+      refuse(
+        sim,
+        `сьогодні вихідний (${weekdayName(state.day)})`,
+        `${career.name}: ${formatDays(career.workDays)} · наступна зміна ${nextDayPhrase(state.day, career.workDays)}`
+      );
+      return;
+    }
     const tier = getCareerLevelDef(sim.careerId, sim.careerLevel);
     soundEngine.playTap();
     const label = `Робота: ${tier.title}`;
@@ -3288,7 +3297,11 @@ export default function App() {
     if (stage !== 'child' && stage !== 'teen') return;
     const sched = stage === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
     if (sim.school?.attendedDay === cur.day || hasQueuedKind(sim, 'school_day')) {
-      refuse(sim, 'сьогодні вже був(ла) у школі', 'Наступний урок — завтра');
+      refuse(sim, 'сьогодні вже був(ла) у школі', `Наступні уроки ${nextDayPhrase(cur.day, SCHOOL_DAYS)}`);
+      return;
+    }
+    if (!SCHOOL_DAYS.includes(getWeekday(cur.day))) {
+      refuse(sim, `${weekdayName(cur.day).toLowerCase()} — у школі вихідний`, `Уроки Пн–Пт · наступні ${nextDayPhrase(cur.day, SCHOOL_DAYS)}`);
       return;
     }
     // Classes run on schedule: you can be late, but not after the last lesson has started
@@ -3473,7 +3486,11 @@ export default function App() {
       return;
     }
     if (sim.lastPartTimeDay === cur.day || hasQueuedKind(sim, 'part_time_shift')) {
-      refuse(sim, 'сьогодні вже відпрацював(ла) зміну', 'Наступна — завтра');
+      refuse(sim, 'сьогодні вже відпрацював(ла) зміну', `Наступна — ${nextDayPhrase(cur.day, PART_TIME_DAYS)}`);
+      return;
+    }
+    if (!PART_TIME_DAYS.includes(getWeekday(cur.day))) {
+      refuse(sim, 'у неділю підробіток не працює', `Зміни Пн–Сб · наступна ${nextDayPhrase(cur.day, PART_TIME_DAYS)}`);
       return;
     }
     // Shifts are 15:00–19:00: allow arriving up to an hour early or two hours late
