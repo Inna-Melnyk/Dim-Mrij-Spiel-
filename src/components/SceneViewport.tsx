@@ -157,7 +157,10 @@ const ROOF_GRID_Y = 2.42;
  * Build-mode grid over the whole lot: a light tint, clearly visible cell lines (thin quads, so they
  * stay visible on tablets where WebGL lines are 1px) and a brighter lot border.
  */
-function buildLotGrid(): THREE.Group {
+function buildLotGrid(
+  area: { minX: number; minZ: number; maxX: number; maxZ: number } = LOT
+): THREE.Group {
+  const LOT = area;
   const g = new THREE.Group();
   const w = LOT.maxX - LOT.minX;
   const d = LOT.maxZ - LOT.minZ;
@@ -491,6 +494,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     camTargetPos: THREE.Vector3 | null;
     camTargetLook: THREE.Vector3 | null;
     hoveredCell: { x: number; z: number } | null;
+    roofGrid?: THREE.Group;
+    roofGridSig?: string;
     hoveredWallEdge: { x: number; z: number; orientation: 'h' | 'v' } | null;
   }>({
     maxAniso: 4,
@@ -2443,9 +2448,46 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
 
       // 2. Grid visibility
-      gridHelper.visible = p.mode === 'build';
-      // Roof tool: the same see-through grid lifted to the top of the walls
-      gridHelper.position.y = p.mode === 'build' && p.buildTool.kind === 'roof' ? ROOF_GRID_Y : 0;
+      // Roof tool: a see-through grid lifted to the top of the walls, only over the house
+      const roofToolOn = p.mode === 'build' && p.buildTool.kind === 'roof';
+      gridHelper.visible = p.mode === 'build' && !roofToolOn;
+      if (roofToolOn) {
+        let minX = Infinity;
+        let minZ = Infinity;
+        let maxX = -Infinity;
+        let maxZ = -Infinity;
+        for (const w of p.house.walls) {
+          minX = Math.min(minX, w.x);
+          minZ = Math.min(minZ, w.z);
+          maxX = Math.max(maxX, w.orientation === 'h' ? w.x + 1 : w.x);
+          maxZ = Math.max(maxZ, w.orientation === 'v' ? w.z + 1 : w.z);
+        }
+        const area = Number.isFinite(minX)
+          ? {
+              minX: Math.max(LOT.minX, minX - 1),
+              minZ: Math.max(LOT.minZ, minZ - 1),
+              maxX: Math.min(LOT.maxX, maxX + 1),
+              maxZ: Math.min(LOT.maxZ, maxZ + 1),
+            }
+          : LOT;
+        const sig = `${area.minX},${area.minZ},${area.maxX},${area.maxZ}`;
+        if (sig !== so.roofGridSig) {
+          if (so.roofGrid) {
+            scene.remove(so.roofGrid);
+            so.roofGrid.traverse((o) => {
+              if (o instanceof THREE.Mesh) {
+                o.geometry.dispose();
+                (o.material as THREE.Material).dispose();
+              }
+            });
+          }
+          so.roofGrid = buildLotGrid(area);
+          so.roofGrid.position.y = ROOF_GRID_Y;
+          scene.add(so.roofGrid);
+          so.roofGridSig = sig;
+        }
+      }
+      if (so.roofGrid) so.roofGrid.visible = roofToolOn;
 
       // 3. Sync PBR Floors with custom color support, bump & sheen
       // Stringify the floor only when the tiles object changed (state updates are immutable)
@@ -4577,7 +4619,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       };
 
       // Rooms with someone awake in them: automatic lamps there switch on after dark
-      roomLightMask.update(p.house.walls);
+      roomLightMask.update(p.house.walls, p.house.floorTiles);
       const awakeRooms = new Set<number>();
       for (const sim of p.sims) {
         const age = sim.appearance.ageGroup;
@@ -4921,7 +4963,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           clampCameraTarget();
         }
       }
-      roomLightMask.update(propsRef.current.house.walls);
+      roomLightMask.update(propsRef.current.house.walls, propsRef.current.house.floorTiles);
       roomLightMask.patchScene(scene);
       camera.updateMatrixWorld();
       roomLightMask.setCamera(camera);

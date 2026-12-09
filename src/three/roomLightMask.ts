@@ -7,15 +7,15 @@ import type { HouseLayout } from '../types/game';
  *
  * Point lights in three.js shine through walls (they cast no shadows: shadowed point lights are far
  * too expensive on tablets). Instead, every lot cell gets a room id in a small texture: each room
- * fully enclosed by walls, doors or windows gets its own id, and everything connected to the lot
- * edge (the yard and rooms open to it) shares id 0. Lit materials are patched so that a point light
+ * enclosed by walls, doors or windows gets its own id (also a floored room with a gap in its walls),
+ * and everything else connected to the lot edge (the yard, paths) shares id 0. Lit materials are patched so that a point light
  * adds nothing to a surface whose room differs from the room the light is in.
  */
 export interface RoomLightMask {
   /** Patch lit materials in the scene that are not patched yet (cheap when nothing is new). */
   patchScene(scene: THREE.Object3D): void;
   /** Rebuild the room map when the walls change. */
-  update(walls: HouseLayout['walls']): void;
+  update(walls: HouseLayout['walls'], floorTiles?: HouseLayout['floorTiles']): void;
   /** Room id at a world position (0: yard or a room open to it). */
   roomAt(x: number, z: number): number;
   /** Call every frame before rendering: light positions reach the shader in view space. */
@@ -27,7 +27,10 @@ const W = LOT.maxX - LOT.minX;
 const D = LOT.maxZ - LOT.minZ;
 
 /** Room id per lot cell: 0 for the yard and anything open to it, 1.. for enclosed rooms. */
-export function computeRoomIds(walls: HouseLayout['walls']): Uint8Array {
+export function computeRoomIds(
+  walls: HouseLayout['walls'],
+  floorTiles: HouseLayout['floorTiles'] = {}
+): Uint8Array {
   const hBounds = new Set<string>();
   const vBounds = new Set<string>();
   for (const w of walls) {
@@ -63,6 +66,50 @@ export function computeRoomIds(walls: HouseLayout['walls']): Uint8Array {
       }
       const id = touchesEdge ? 0 : Math.min(255, nextId++);
       for (const k of comp) out[k] = id;
+    }
+  }
+
+  // A room with a gap in its walls is still a room: floored areas open to the yard whose border is
+  // mostly walls get their own id. Paths and patios (floor with few walls around) stay yard.
+  const seen = new Uint8Array(W * D);
+  const floored = (x: number, z: number) =>
+    x >= LOT.minX && z >= LOT.minZ && x < LOT.maxX && z < LOT.maxZ && !!floorTiles[`${x},${z}`];
+  for (let sz = LOT.minZ; sz < LOT.maxZ; sz++) {
+    for (let sx = LOT.minX; sx < LOT.maxX; sx++) {
+      const k0 = idx(sx, sz);
+      if (seen[k0] || out[k0] !== 0 || !floored(sx, sz)) continue;
+      const comp: number[] = [];
+      let border = 0;
+      let walled = 0;
+      const queue: Array<[number, number]> = [[sx, sz]];
+      seen[k0] = 1;
+      while (queue.length > 0) {
+        const [cx, cz] = queue.pop()!;
+        comp.push(idx(cx, cz));
+        const tryGo = (nx: number, nz: number, blocked: boolean) => {
+          if (blocked) {
+            border++;
+            walled++;
+            return;
+          }
+          if (!floored(nx, nz) || out[idx(nx, nz)] !== 0) {
+            border++;
+            return;
+          }
+          const k = idx(nx, nz);
+          if (seen[k]) return;
+          seen[k] = 1;
+          queue.push([nx, nz]);
+        };
+        tryGo(cx, cz + 1, hBounds.has(`${cx},${cz + 1}`));
+        tryGo(cx, cz - 1, hBounds.has(`${cx},${cz}`));
+        tryGo(cx + 1, cz, vBounds.has(`${cx + 1},${cz}`));
+        tryGo(cx - 1, cz, vBounds.has(`${cx},${cz}`));
+      }
+      if (comp.length >= 2 && walled >= border * 0.6) {
+        const id = Math.min(255, nextId++);
+        for (const k of comp) out[k] = id;
+      }
     }
   }
   return out;
@@ -148,6 +195,7 @@ export function createRoomLightMask(): RoomLightMask {
   };
 
   let lastWalls: HouseLayout['walls'] | null = null;
+  let lastFloor: HouseLayout['floorTiles'] | null = null;
   let roomIds: Uint8Array = new Uint8Array(W * D);
 
   return {
@@ -159,10 +207,11 @@ export function createRoomLightMask(): RoomLightMask {
         else patchMaterial(m);
       });
     },
-    update(walls) {
-      if (walls === lastWalls) return;
+    update(walls, floorTiles = {}) {
+      if (walls === lastWalls && floorTiles === lastFloor) return;
       lastWalls = walls;
-      const ids = computeRoomIds(walls);
+      lastFloor = floorTiles;
+      const ids = computeRoomIds(walls, floorTiles);
       roomIds = ids;
       for (let i = 0; i < ids.length; i++) data[i * 4] = ids[i];
       texture.needsUpdate = true;

@@ -197,9 +197,6 @@ const RidgeIcon: React.FC<{ along: boolean }> = ({ along }) => (
   </svg>
 );
 
-/** Both cards share this height; only the tab strip sticks out above the catalog. */
-const PANEL_H = 160;
-
 const iconBtn = (on: boolean, tone: 'amber' | 'rose' = 'amber') =>
   `hud-press w-10 h-10 rounded-[14px] flex items-center justify-center cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
     on ? (tone === 'rose' ? 'bg-rose-500 text-white' : 'bg-amber-400 text-slate-950') : 'text-slate-200 hover:bg-white/10'
@@ -630,7 +627,9 @@ export const BuildPanel: React.FC<Props> = (props) => {
             title={rs.label}
             active={adding && roofShape === rs.id}
             onClick={() => {
-              props.onChangeRoofStyle(rs.id);
+              // With no roof the shape only picks what the next drawn section becomes;
+              // otherwise it restyles the existing sections too
+              if (house.roofStyle !== 'none') props.onChangeRoofStyle(rs.id);
               props.onShowRoofView();
               onSetBuildTool(roofTool({ roofShape: rs.id }));
             }}
@@ -700,11 +699,10 @@ export const BuildPanel: React.FC<Props> = (props) => {
   const movingOpening = buildTool.movingOpening;
 
   return (
-    <div className="fixed left-3 right-3 bottom-3 z-20 flex items-end gap-2 pointer-events-none pb-[env(safe-area-inset-bottom)] [&>*]:pointer-events-auto">
+    <div className="fixed left-2 right-2 bottom-2 sm:left-3 sm:right-3 sm:bottom-3 z-20 flex flex-col-reverse sm:flex-row items-stretch sm:items-end gap-1.5 sm:gap-2 pointer-events-none pb-[env(safe-area-inset-bottom)] [&>*]:pointer-events-auto">
       {/* Category card: same height as the catalog card */}
       <nav
-        className="hud-panel rounded-[22px] px-1.5 py-1.5 shrink-0 flex flex-col justify-between"
-        style={{ height: PANEL_H }}
+        className="hud-panel rounded-[22px] px-1.5 py-1.5 shrink-0 flex flex-col justify-between gap-1 h-auto sm:h-[160px]"
         aria-label="Категорії"
       >
         <div className="flex items-center gap-0.5 pb-1 border-b border-white/10">
@@ -737,7 +735,7 @@ export const BuildPanel: React.FC<Props> = (props) => {
           </button>
         </div>
         {[ROOM_CATS as { id: Cat; label: string; icon: LucideIcon }[], BUILD_CATS].map((group, gi) => (
-          <div key={gi} className="grid grid-cols-7 gap-0.5">
+          <div key={gi} className="grid grid-cols-7 gap-0.5 justify-items-center sm:justify-items-stretch">
             {group.map(({ id, icon: Icon, label }) => {
               const on = cat === id;
               return (
@@ -866,8 +864,7 @@ export const BuildPanel: React.FC<Props> = (props) => {
             )}
           </div>
           <section
-            className="hud-panel rounded-[22px] rounded-tl-none overflow-hidden"
-            style={{ height: PANEL_H }}
+            className="hud-panel rounded-[22px] rounded-tl-none overflow-hidden h-[150px] sm:h-[160px]"
             aria-label={CAT_LABEL[cat]}
           >
             <div
