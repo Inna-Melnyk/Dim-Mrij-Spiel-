@@ -1071,6 +1071,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       startZ: number;
       endX: number;
       endZ: number;
+      /** Touch: nothing is drawn until the finger clearly drags (a second finger cancels) */
+      pending: { startMs: number; startX: number; startY: number } | null;
     } | null = null;
 
     const strokePreview = new THREE.Group();
@@ -1085,7 +1087,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const refreshRoofPreview = () => {
       strokePreview.clear();
       const rs = roofStroke;
-      if (!rs) return;
+      if (!rs || rs.pending) return;
       const minX = Math.min(rs.startX, rs.endX);
       const maxX = Math.max(rs.startX, rs.endX) + 1;
       const minZ = Math.min(rs.startZ, rs.endZ);
@@ -1560,6 +1562,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
                 startZ: gz,
                 endX: gx,
                 endZ: gz,
+                pending:
+                  ev.pointerType === 'mouse'
+                    ? null
+                    : { startMs: performance.now(), startX: ev.clientX, startY: ev.clientY },
               };
               refreshRoofPreview();
             }
@@ -1756,12 +1762,18 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           endRoofStroke();
           return;
         }
+        const rp = roofStroke.pending;
+        if (rp) {
+          const moved = Math.hypot(ev.clientX - rp.startX, ev.clientY - rp.startY);
+          if (moved < WALL_PAINT_TOUCH_SLOP_PX || performance.now() - rp.startMs < WALL_PAINT_TOUCH_DELAY_MS) return;
+          roofStroke.pending = null;
+        }
         updatePointer(ev);
         raycaster.setFromCamera(pointer, camera);
         if (raycaster.ray.intersectPlane(roofPlane, _vec3A)) {
           const gx = Math.max(LOT.minX, Math.min(LOT.maxX - 1, Math.floor(_vec3A.x)));
           const gz = Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, Math.floor(_vec3A.z)));
-          if (gx !== roofStroke.endX || gz !== roofStroke.endZ) {
+          if (rp || gx !== roofStroke.endX || gz !== roofStroke.endZ) {
             roofStroke.endX = gx;
             roofStroke.endZ = gz;
             refreshRoofPreview();
@@ -2030,14 +2042,20 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       if (roofStroke && ev.pointerId === roofStroke.pointerId) {
         const rs = roofStroke;
-        updatePointer(ev);
-        raycaster.setFromCamera(pointer, camera);
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
-          rs.endX = Math.max(LOT.minX, Math.min(LOT.maxX - 1, Math.floor(_vec3A.x)));
-          rs.endZ = Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, Math.floor(_vec3A.z)));
+        const wasMulti = touchWasMulti;
+        // The section is what the preview showed: the cells picked on the wall-top grid
+        if (!rs.pending) {
+          updatePointer(ev);
+          raycaster.setFromCamera(pointer, camera);
+          if (raycaster.ray.intersectPlane(roofPlane, _vec3A)) {
+            rs.endX = Math.max(LOT.minX, Math.min(LOT.maxX - 1, Math.floor(_vec3A.x)));
+            rs.endZ = Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, Math.floor(_vec3A.z)));
+          }
         }
         releaseTouchPointer(ev);
         endRoofStroke();
+        // A touch that never became a clear drag (a tap, or the start of a camera gesture) builds nothing
+        if (rs.pending || wasMulti) return;
         const rect = {
           minX: Math.min(rs.startX, rs.endX),
           minZ: Math.min(rs.startZ, rs.endZ),
