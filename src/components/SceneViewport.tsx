@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { isRoofRectSupported } from '../engine/roofSupport';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -1096,13 +1097,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const d = maxZ - minZ;
       const cx = (minX + maxX) / 2;
       const cz = (minZ + maxZ) / 2;
-      // Ground footprint outline
-      const floorPlate = new THREE.Mesh(strokePreviewGeo, strokeMatRoofFloor);
+      // Red when nothing holds this roof up (no walls under it)
+      const ok = isRoofRectSupported(propsRef.current.house, { minX, minZ, maxX, maxZ });
+      // Footprint on the wall-top grid
+      const floorPlate = new THREE.Mesh(strokePreviewGeo, ok ? strokeMatRoofFloor : strokeMatErase);
       floorPlate.position.set(cx, ROOF_GRID_Y + 0.07, cz);
       floorPlate.scale.set(w, 0.04, d);
       strokePreview.add(floorPlate);
       // Elevated 3D roof volume preview
-      const roofVol = new THREE.Mesh(strokePreviewGeo, strokeMatRoof);
+      const roofVol = new THREE.Mesh(strokePreviewGeo, ok ? strokeMatRoof : strokeMatErase);
       roofVol.position.set(cx, 2.74, cz);
       roofVol.scale.set(w + 0.4, 0.62, d + 0.4);
       strokePreview.add(roofVol);
@@ -2403,7 +2406,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const weather = p.weather ?? 'sunny';
       const lampPower = Math.max(
         0,
-        Math.min(1, nightFactor * 1.2 + (weather === 'rain' ? 0.25 : weather === 'cloudy' ? 0.08 : 0))
+        // Grey weather only brings lamps on a bit earlier at dusk; in daylight they are off
+        Math.min(
+          1,
+          nightFactor * 1.2 +
+            (weather === 'rain' ? 0.25 : weather === 'cloudy' ? 0.08 : 0) * Math.min(1, nightFactor * 3)
+        )
       );
 
       _curTop.copy(_skyNightTop).lerp(_skyDayTop, dayFactor).lerp(_skySunsetTop, sunsetFactor * 0.65);

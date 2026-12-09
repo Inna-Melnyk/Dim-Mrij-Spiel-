@@ -1,0 +1,46 @@
+import { computeRoomIds } from './rooms';
+import type { HouseLayout } from '../types/game';
+import { LOT } from './lot';
+
+/** Furniture that can hold up a roof corner (garden pavilions and the like) */
+const ROOF_POST_RE = /column|pillar|post|pergola/;
+
+/**
+ * A roof section must stand on something: every cell is inside the house or right next to a wall
+ * (a small overhang or porch), or else all four corners rest on walls or posts (a pavilion).
+ * A roof floating over the garden is refused.
+ */
+export function isRoofRectSupported(
+  house: Pick<HouseLayout, 'walls' | 'floorTiles' | 'furniture'>,
+  rect: { minX: number; minZ: number; maxX: number; maxZ: number }
+): boolean {
+  const ids = computeRoomIds(house.walls, house.floorTiles);
+  const W = LOT.maxX - LOT.minX;
+  const roomAt = (x: number, z: number) =>
+    x >= LOT.minX && z >= LOT.minZ && x < LOT.maxX && z < LOT.maxZ ? ids[(z - LOT.minZ) * W + (x - LOT.minX)] : 0;
+  const edges = new Set(house.walls.map((w) => `${w.orientation},${w.x},${w.z}`));
+  const touchesWall = (x: number, z: number) =>
+    edges.has(`h,${x},${z}`) || edges.has(`h,${x},${z + 1}`) || edges.has(`v,${x},${z}`) || edges.has(`v,${x + 1},${z}`);
+  const posts = new Set(
+    house.furniture.filter((f) => ROOF_POST_RE.test(f.catalogId)).map((f) => `${f.gridX},${f.gridZ}`)
+  );
+
+  let allSupported = true;
+  for (let x = rect.minX; x < rect.maxX && allSupported; x++) {
+    for (let z = rect.minZ; z < rect.maxZ; z++) {
+      if (roomAt(x, z) === 0 && !touchesWall(x, z)) {
+        allSupported = false;
+        break;
+      }
+    }
+  }
+  if (allSupported) return true;
+
+  const corners: Array<[number, number]> = [
+    [rect.minX, rect.minZ],
+    [rect.maxX - 1, rect.minZ],
+    [rect.minX, rect.maxZ - 1],
+    [rect.maxX - 1, rect.maxZ - 1],
+  ];
+  return corners.every(([x, z]) => touchesWall(x, z) || posts.has(`${x},${z}`));
+}
