@@ -48,6 +48,7 @@ class AoVisibilityPass extends Pass {
 import { soundEngine } from '../audio/soundEngine';
 import { getUiPrefs } from '../ui/uiPrefs';
 import { createRoomLightMask } from '../three/roomLightMask';
+import { ALWAYS_ON_AT_NIGHT_IDS, SWITCHABLE_LIGHT_IDS } from '../data/lighting';
 import { FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
 import {
   canPlaceDoorOnWall,
@@ -4559,9 +4560,41 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         });
       };
 
+      // Rooms with someone awake in them: automatic lamps there switch on after dark
+      roomLightMask.update(p.house.walls);
+      const awakeRooms = new Set<number>();
+      for (const sim of p.sims) {
+        const age = sim.appearance.ageGroup;
+        if (age === 'newborn' || age === 'infant') continue;
+        if (sim.currentAction?.animation === 'sleep') continue;
+        const sEntry = so.simMap.get(sim.id);
+        if (sEntry && !sEntry.rig.root.visible) continue; // away at work or school
+        const sx = sEntry?.inited ? sEntry.vx : sim.x;
+        const sz = sEntry?.inited ? sEntry.vz : sim.z;
+        awakeRooms.add(roomLightMask.roomAt(sx, sz));
+      }
+      const lightFade = 1 - Math.exp(-Math.max(0, dt) * 5);
+
       for (const [fid, fEntry] of so.furnitureMap.entries()) {
         const ud = fEntry.group.userData;
         const furnObj = furnLookup(p.house.furniture).byId.get(fid ?? '');
+        // How bright this fixture is: the night's lamp power, times its switch (auto, on or off)
+        let lp = lampPower;
+        if (furnObj && SWITCHABLE_LIGHT_IDS.has(furnObj.catalogId)) {
+          const mode = furnObj.lightMode ?? 'auto';
+          const target =
+            mode === 'off'
+              ? 0
+              : mode === 'on' ||
+                ALWAYS_ON_AT_NIGHT_IDS.has(furnObj.catalogId) ||
+                awakeRooms.has(roomLightMask.roomAt(fEntry.group.position.x, fEntry.group.position.z))
+              ? 1
+              : 0;
+          const cur = (ud.lightOn as number | undefined) ?? target;
+          const next = Math.abs(target - cur) < 0.002 ? target : cur + (target - cur) * lightFade;
+          ud.lightOn = next;
+          lp = next * (mode === 'on' ? Math.max(lampPower, 0.35) : lampPower);
+        }
         if (furnObj && (furnObj.catalogId === 'baby_bassinet' || furnObj.catalogId === 'baby_crib')) {
           const isRocking = rockingCribIds.has(fid);
           const targetRockZ = isRocking ? Math.sin(elapsed * 3.8) * 0.048 : 0;
@@ -4582,7 +4615,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (ud.lampGlowMat) {
           const gMat = ud.lampGlowMat as THREE.MeshStandardMaterial;
           const nightTarget = (ud.lampGlowNight as number) ?? 1.45;
-          gMat.emissiveIntensity = 0.06 + lampPower * nightTarget;
+          gMat.emissiveIntensity = 0.06 + lp * nightTarget;
         }
         if (ud.tvScreenMat) {
           const tvMat = ud.tvScreenMat as THREE.MeshStandardMaterial;
@@ -4613,11 +4646,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const cid = furnObj.catalogId;
 
         if (cid === 'floor_lamp') {
-          pushFixtureLight(fx, 1.62, fz, 0xffd599, 4.2 * lampPower, 6.4, 1.75, 10);
+          pushFixtureLight(fx, 1.62, fz, 0xffd599, 4.2 * lp, 6.4, 1.75, 10);
         } else if (cid === 'nightstand_lamp') {
-          pushFixtureLight(fx, 0.94, fz, 0xffd18c, 2.8 * lampPower, 4.8, 1.85, 9);
+          pushFixtureLight(fx, 0.94, fz, 0xffd18c, 2.8 * lp, 4.8, 1.85, 9);
         } else if (cid === 'table_lamp') {
-          pushFixtureLight(fx, 0.62, fz, 0xffdc9e, 2.6 * lampPower, 4.6, 1.85, 9);
+          pushFixtureLight(fx, 0.62, fz, 0xffdc9e, 2.6 * lp, 4.6, 1.85, 9);
         } else if (cid === 'fireplace_hygge' || cid === 'living_fireplace') {
           const flicker = Math.sin(elapsed * 7.3 + fx) * 0.28 + Math.sin(elapsed * 13.7 + fz) * 0.14;
           pushFixtureLight(
@@ -4644,40 +4677,40 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             11
           );
         } else if (cid === 'desk_computer') {
-          const isDeskActive = activeDeskIds.has(fid);
-          if (isDeskActive || lampPower > 0.12) {
+          // Only a working screen gives light: a soft cool glow just in front of it, not a lamp
+          if (activeDeskIds.has(fid)) {
             pushFixtureLight(
-              fx,
-              1.18,
-              fz,
-              isDeskActive ? 0xdbeafe : 0xfde68a,
-              isDeskActive ? 1.9 * (0.3 + lampPower * 0.8) : 1.05 * lampPower,
-              3.8,
-              1.9,
-              7
+              fx - cosR * 0.1 + sinR * 0.05,
+              1.1,
+              fz + sinR * 0.1 + cosR * 0.05,
+              0xcfe0ff,
+              0.55 * (0.35 + lampPower * 0.65),
+              2.2,
+              2,
+              6
             );
           }
         } else if (cid === 'festive_tree') {
           pushFixtureLight(fx, 1.15, fz, 0xfde68a, 1.9 * lampPower, 4.2, 1.85, 7);
         } else if (cid === 'ceiling_pendant') {
-          pushFixtureLight(fx, 1.72, fz, 0xffd9a0, 5.0 * lampPower, 6.5, 1.6, 10);
+          pushFixtureLight(fx, 1.72, fz, 0xffd9a0, 5.0 * lp, 6.5, 1.6, 10);
         } else if (cid === 'ceiling_chandelier') {
-          pushFixtureLight(fx, 1.9, fz, 0xffd08a, 6.5 * lampPower, 7.5, 1.5, 11);
+          pushFixtureLight(fx, 1.9, fz, 0xffd08a, 6.5 * lp, 7.5, 1.5, 11);
         } else if (cid === 'ceiling_flush') {
-          pushFixtureLight(fx, 2.2, fz, 0xfff0d8, 5.5 * lampPower, 7, 1.5, 10);
+          pushFixtureLight(fx, 2.2, fz, 0xfff0d8, 5.5 * lp, 7, 1.5, 10);
         } else if (cid === 'ceiling_globes') {
-          pushFixtureLight(fx, 1.85, fz, 0xffdca8, 5.0 * lampPower, 6.5, 1.6, 10);
+          pushFixtureLight(fx, 1.85, fz, 0xffdca8, 5.0 * lp, 6.5, 1.6, 10);
         } else if (cid === 'floor_lamp_arc') {
-          pushFixtureLight(fx + sinR * 0.45, 1.42, fz + cosR * 0.45, 0xffd599, 3.8 * lampPower, 5.5, 1.8, 9);
+          pushFixtureLight(fx + sinR * 0.45, 1.42, fz + cosR * 0.45, 0xffd599, 3.8 * lp, 5.5, 1.8, 9);
         } else if (cid === 'floor_lamp_tripod') {
-          pushFixtureLight(fx, 1.3, fz, 0xffd599, 3.8 * lampPower, 6, 1.8, 9);
+          pushFixtureLight(fx, 1.3, fz, 0xffd599, 3.8 * lp, 6, 1.8, 9);
         } else if (cid === 'lamp_globe') {
-          pushFixtureLight(fx, 0.4, fz, 0xffe2b0, 2.8 * lampPower, 4.8, 1.85, 8);
+          pushFixtureLight(fx, 0.4, fz, 0xffe2b0, 2.8 * lp, 4.8, 1.85, 8);
         } else if (cid === 'lamp_mushroom') {
-          pushFixtureLight(fx, 0.3, fz, 0xffc9a8, 1.6 * lampPower, 3.2, 1.9, 7);
+          pushFixtureLight(fx, 0.3, fz, 0xffc9a8, 1.6 * lp, 3.2, 1.9, 7);
         } else if (cid === 'garden_lamp') {
           // Tight warm outdoor lantern pool — illuminates only the immediate yard area around the lantern!
-          pushFixtureLight(fx, 1.44, fz, 0xffc870, 3.3 * lampPower, 4.4, 2.0, 8);
+          pushFixtureLight(fx, 1.44, fz, 0xffc870, 3.3 * lp, 4.4, 2.0, 8);
         }
 
         if (furnObj.servedMeal?.candlesLit) {

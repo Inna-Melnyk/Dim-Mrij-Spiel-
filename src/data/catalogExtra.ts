@@ -43,7 +43,7 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   // ---- Living room ----
   item('side_table', 'Приставний столик', 'living', 60, ['#b8844c', '#f1f5f9', '#334155', '#5c3a21'], 'Круглий столик біля дивана для чашки чаю.', [admire('Покласти книжку')]),
   item('table_lamp', 'Настільна лампа', 'living', 45, ['#fde68a', '#f8fafc', '#fda4af', '#93c5fd'], 'Маленька лампа з абажуром на тумбочку чи столик.', [
-    act('lamp_cozy', 'Увімкнути світло', 2, { comfort: 12 }, 'idle'),
+    act('lamp_cozy', 'Затишно посидіти', 2, { comfort: 12 }, 'idle'),
   ]),
   item('vase_flowers', 'Ваза з квітами', 'living', 35, ['#e2e8f0', '#5b8db8', '#b5654d', '#2f6f5e'], 'Свіжий букет у керамічній вазі.', [
     act('smell_flowers', 'Понюхати', 2, { comfort: 10, fun: 8 }, 'idle'),
@@ -80,13 +80,13 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
     act('lamp_arc', 'Почитати під лампою', 5, { comfort: 14, fun: 8 }, 'idle'),
   ]),
   item('floor_lamp_tripod', 'Торшер-тринога', 'living', 160, ['#f3ead8', '#7c9a7e', '#5b8db8', '#b5654d'], 'Дерев’яна тринога з тканинним абажуром.', [
-    act('lamp_tripod', 'Увімкнути світло', 2, { comfort: 12 }, 'idle'),
+    act('lamp_tripod', 'Затишно посидіти', 2, { comfort: 12 }, 'idle'),
   ]),
   item('lamp_globe', 'Лампа-куля', 'living', 120, ['#f8fafc', '#fde68a', '#fda4af'], 'Велика паперова куля на підлозі: тепле розсіяне світло.', [
-    act('lamp_globe_on', 'Увімкнути світло', 2, { comfort: 12, fun: 4 }, 'idle'),
+    act('lamp_globe_on', 'Помилуватися', 2, { comfort: 12, fun: 4 }, 'idle'),
   ]),
   item('lamp_mushroom', 'Лампа-грибок', 'bedroom', 55, ['#fda4af', '#fde68a', '#86efac', '#93c5fd'], 'Маленький нічник-грибок, з яким не страшно спати.', [
-    act('lamp_mushroom_on', 'Увімкнути нічник', 2, { comfort: 14 }, 'idle'),
+    act('lamp_mushroom_on', 'Помилуватися', 2, { comfort: 14 }, 'idle'),
   ]),
 
   // ---- Kitchen & dining ----

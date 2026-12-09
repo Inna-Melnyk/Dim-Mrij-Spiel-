@@ -16,6 +16,8 @@ export interface RoomLightMask {
   patchScene(scene: THREE.Object3D): void;
   /** Rebuild the room map when the walls change. */
   update(walls: HouseLayout['walls']): void;
+  /** Room id at a world position (0: yard or a room open to it). */
+  roomAt(x: number, z: number): number;
   /** Call every frame before rendering: light positions reach the shader in view space. */
   setCamera(camera: THREE.Camera): void;
   dispose(): void;
@@ -146,6 +148,7 @@ export function createRoomLightMask(): RoomLightMask {
   };
 
   let lastWalls: HouseLayout['walls'] | null = null;
+  let roomIds: Uint8Array = new Uint8Array(W * D);
 
   return {
     patchScene(scene) {
@@ -160,8 +163,14 @@ export function createRoomLightMask(): RoomLightMask {
       if (walls === lastWalls) return;
       lastWalls = walls;
       const ids = computeRoomIds(walls);
+      roomIds = ids;
       for (let i = 0; i < ids.length; i++) data[i * 4] = ids[i];
       texture.needsUpdate = true;
+    },
+    roomAt(x, z) {
+      const cx = Math.max(0, Math.min(W - 1, Math.floor(x) - LOT.minX));
+      const cz = Math.max(0, Math.min(D - 1, Math.floor(z) - LOT.minZ));
+      return roomIds[cz * W + cx];
     },
     setCamera(camera) {
       uniforms.uRoomViewToWorld.value.copy(camera.matrixWorld);

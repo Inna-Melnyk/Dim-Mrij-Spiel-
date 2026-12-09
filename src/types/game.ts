@@ -546,6 +546,8 @@ export interface PlacedFurniture {
   /** Memorial urn / tombstone inscription for a passed household member. */
   memorialSimName?: string;
   memorialEpitaph?: string;
+  /** Lamps: automatic (on when an awake Sim is in the room after dark), or switched on/off by hand. */
+  lightMode?: 'auto' | 'on' | 'off';
 }
 
 export type FloorPattern =
