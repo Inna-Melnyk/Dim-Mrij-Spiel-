@@ -155,6 +155,11 @@ interface SceneViewportProps {
 
 /** Height of the wall tops: the roof tool's grid and picking plane. */
 const ROOF_GRID_Y = 2.42;
+/**
+ * Ceiling lights shine from above the ceiling line with a gentle falloff, so a room gets an even,
+ * diffuse light instead of a bright circle on the floor under the fitting.
+ */
+const CEILING_LIGHT_Y = 2.75;
 
 /**
  * Build-mode grid over the whole lot: a light tint, clearly visible cell lines (thin quads, so they
@@ -4800,13 +4805,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         } else if (cid === 'festive_tree') {
           pushFixtureLight(fx, 1.15, fz, 0xfde68a, 1.9 * lampPower, 4.2, 1.85, 7);
         } else if (cid === 'ceiling_pendant') {
-          pushFixtureLight(fx, 1.72, fz, 0xffd9a0, 5.0 * lp, 6.5, 1.6, 10);
+          pushFixtureLight(fx, CEILING_LIGHT_Y, fz, 0xffd9a0, 4.2 * lp, 8, 1, 10);
         } else if (cid === 'ceiling_chandelier') {
-          pushFixtureLight(fx, 1.9, fz, 0xffd08a, 6.5 * lp, 7.5, 1.5, 11);
+          pushFixtureLight(fx, CEILING_LIGHT_Y, fz, 0xffd08a, 5.4 * lp, 9, 1, 11);
         } else if (cid === 'ceiling_flush') {
-          pushFixtureLight(fx, 2.2, fz, 0xfff0d8, 5.5 * lp, 7, 1.5, 10);
+          pushFixtureLight(fx, CEILING_LIGHT_Y, fz, 0xfff0d8, 4.6 * lp, 8.5, 1, 10);
         } else if (cid === 'ceiling_globes') {
-          pushFixtureLight(fx, 1.85, fz, 0xffdca8, 5.0 * lp, 6.5, 1.6, 10);
+          pushFixtureLight(fx, CEILING_LIGHT_Y, fz, 0xffdca8, 4.2 * lp, 8, 1, 10);
         } else if (cid === 'floor_lamp_arc') {
           pushFixtureLight(fx + sinR * 0.45, 1.42, fz + cosR * 0.45, 0xffd599, 3.8 * lp, 5.5, 1.8, 9);
         } else if (cid === 'floor_lamp_tripod') {
