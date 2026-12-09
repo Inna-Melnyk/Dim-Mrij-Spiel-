@@ -150,7 +150,9 @@ interface SceneViewportProps {
   onRoofSectionEraseAt?: (sectionId: string | null, cellX: number, cellZ: number) => void;
 }
 
-/** Build-mode grid lines covering every cell of the lot. */
+/** Height of the wall tops: the roof tool's grid and picking plane. */
+const ROOF_GRID_Y = 2.42;
+
 /**
  * Build-mode grid over the whole lot: a light tint, clearly visible cell lines (thin quads, so they
  * stay visible on tablets where WebGL lines are 1px) and a brighter lot border.
@@ -947,6 +949,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
     // Ground raycast plane
     const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    /** With the roof tool the grid and picking sit on top of the walls, where roof sections go. */
+    const roofPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -ROOF_GRID_Y);
+    const buildPlane = () => {
+      const bp = propsRef.current;
+      return bp.mode === 'build' && bp.buildTool.kind === 'roof' ? roofPlane : groundPlane;
+    };
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let downX = 0;
@@ -1081,7 +1089,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const cz = (minZ + maxZ) / 2;
       // Ground footprint outline
       const floorPlate = new THREE.Mesh(strokePreviewGeo, strokeMatRoofFloor);
-      floorPlate.position.set(cx, 0.06, cz);
+      floorPlate.position.set(cx, ROOF_GRID_Y + 0.07, cz);
       floorPlate.scale.set(w, 0.04, d);
       strokePreview.add(floorPlate);
       // Elevated 3D roof volume preview
@@ -1487,7 +1495,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
         }
 
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (raycaster.ray.intersectPlane(buildPlane(), _vec3A)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
@@ -1723,7 +1731,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
         updatePointer(ev);
         raycaster.setFromCamera(pointer, camera);
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (raycaster.ray.intersectPlane(roofPlane, _vec3A)) {
           const gx = Math.max(LOT.minX, Math.min(LOT.maxX - 1, Math.floor(_vec3A.x)));
           const gz = Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, Math.floor(_vec3A.z)));
           if (gx !== roofStroke.endX || gz !== roofStroke.endZ) {
@@ -1913,7 +1921,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const gz = Math.floor(_vec3A.z);
           sceneObjectsRef.current.hoveredCell = isCellInLot(gx, gz) ? { x: gx, z: gz } : null;
         }
-      } else if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+      } else if (raycaster.ray.intersectPlane(buildPlane(), _vec3A)) {
         const gx = Math.floor(_vec3A.x);
         const gz = Math.floor(_vec3A.z);
         if (isCellInLot(gx, gz)) {
@@ -2126,7 +2134,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const hitRoofId = findRoofSectionHit();
         let gx = 0;
         let gz = 0;
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (raycaster.ray.intersectPlane(roofPlane, _vec3A)) {
           gx = Math.floor(_vec3A.x);
           gz = Math.floor(_vec3A.z);
         }
@@ -2436,6 +2444,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       // 2. Grid visibility
       gridHelper.visible = p.mode === 'build';
+      // Roof tool: the same see-through grid lifted to the top of the walls
+      gridHelper.position.y = p.mode === 'build' && p.buildTool.kind === 'roof' ? ROOF_GRID_Y : 0;
 
       // 3. Sync PBR Floors with custom color support, bump & sheen
       // Stringify the floor only when the tiles object changed (state updates are immutable)
@@ -3547,7 +3557,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
 
       // 6c. 1x1 Floor Tile Swipe Brush Cursor Preview
-      if (p.mode === 'build' && p.buildTool.kind === 'floor' && so.hoveredCell) {
+      if (p.mode === 'build' && p.buildTool.kind === 'roof' && so.hoveredCell) {
+        floorBrushCursor.position.set(so.hoveredCell.x + 0.5, ROOF_GRID_Y + 0.052, so.hoveredCell.z + 0.5);
+        (floorBrushCursor.material as THREE.MeshBasicMaterial).color.set(
+          p.buildTool.roofToolMode === 'erase' ? '#f43f5e' : '#38bdf8'
+        );
+        floorBrushCursor.visible = true;
+      } else if (p.mode === 'build' && p.buildTool.kind === 'floor' && so.hoveredCell) {
         floorBrushCursor.position.set(so.hoveredCell.x + 0.5, 0.052, so.hoveredCell.z + 0.5);
         const fMat = floorBrushCursor.material as THREE.MeshBasicMaterial;
         if (p.buildTool.floorStyleId === '__erase__') {

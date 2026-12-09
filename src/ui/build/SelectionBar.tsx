@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Move, Palette, RotateCw, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Move, Palette, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
 import { MATERIAL_FINISHES } from '../../data/catalog';
 import { FurnitureCatalogItem, MaterialFinishId, PlacedFurniture } from '../../types/game';
 import { BuildToolState } from '../../components/SceneViewport';
@@ -8,10 +8,9 @@ interface Props {
   item: FurnitureCatalogItem;
   placed: PlacedFurniture;
   buildTool: BuildToolState;
-  onSetBuildTool: (tool: BuildToolState) => void;
   onStartMove: () => void;
   onCancelMove: () => void;
-  onRotate: () => void;
+  onRotate: (delta: -1 | 1) => void;
   onNudge: (dx: number, dz: number) => void;
   onRecolor: (color: string) => void;
   onMaterial: (finish: MaterialFinishId) => void;
@@ -27,7 +26,6 @@ export const SelectionBar: React.FC<Props> = ({
   item,
   placed,
   buildTool,
-  onSetBuildTool,
   onStartMove,
   onCancelMove,
   onRotate,
@@ -38,6 +36,16 @@ export const SelectionBar: React.FC<Props> = ({
   onDone,
 }) => {
   const moving = buildTool.kind === 'move';
+  const turnButtons = (
+    <>
+      <button type="button" className={btn} onClick={() => onRotate(-1)} aria-label="Повернути ліворуч" title="Повернути ліворуч">
+        <RotateCcw className="w-4 h-4" />
+      </button>
+      <button type="button" className={btn} onClick={() => onRotate(1)} aria-label="Повернути праворуч" title="Повернути праворуч">
+        <RotateCw className="w-4 h-4" />
+      </button>
+    </>
+  );
   return (
     <div className="hud-panel hud-fade rounded-2xl p-1 flex items-center gap-0.5 max-w-full overflow-x-auto thin-scroll">
       <span className="flex items-center gap-1.5 pl-2 pr-1.5 min-w-0 shrink-0 max-w-[150px]" title={item.name}>
@@ -47,16 +55,7 @@ export const SelectionBar: React.FC<Props> = ({
       <span className="w-px h-6 bg-white/10 mx-0.5 shrink-0" />
       {moving ? (
         <>
-          <button
-            type="button"
-            className={btn}
-            onClick={() => onSetBuildTool({ ...buildTool, rotation: ((buildTool.rotation + 1) % 4) as 0 | 1 | 2 | 3 })}
-            aria-label="Повернути"
-            title="Повернути"
-          >
-            <RotateCw className="w-4 h-4" />
-          </button>
-          <span className="px-2 text-[11px] text-emerald-300 whitespace-nowrap">Торкніться вільної клітинки</span>
+          {turnButtons}
           <button type="button" className={`${btn} bg-emerald-600 hover:bg-emerald-500`} onClick={onCancelMove} aria-label="Залишити тут" title="Залишити тут">
             <Check className="w-4 h-4" />
           </button>
@@ -66,9 +65,7 @@ export const SelectionBar: React.FC<Props> = ({
           <button type="button" className={btn} onClick={onStartMove} aria-label="Перемістити" title="Перемістити">
             <Move className="w-4 h-4 text-emerald-300" />
           </button>
-          <button type="button" className={btn} onClick={onRotate} aria-label="Повернути" title="Повернути">
-            <RotateCw className="w-4 h-4" />
-          </button>
+          {turnButtons}
           <span className="flex items-center shrink-0">
             {(
               [
