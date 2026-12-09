@@ -64,7 +64,8 @@ export const LiveHud: React.FC<Props> = ({
   const prefs = useUiPrefs();
   const vw = useViewportWidth();
   const vh = useViewportHeight();
-  const [panelOpen, setPanelOpen] = useState(true);
+  // Only the category icons show until one is tapped; tapping it again folds the panel away
+  const [panelOpen, setPanelOpen] = useState(false);
 
   const household = state.sims.filter((s) => !s.isVisitor);
   const active = household.find((s) => s.id === state.selectedSimId) ?? household[0];
@@ -81,17 +82,12 @@ export const LiveHud: React.FC<Props> = ({
 
   const select = (s: HudSection) => {
     onTap?.();
-    if (isMobileStacked || isShortLandscape) {
-      if (s === section) {
-        setPanelOpen((open) => !open);
-        return;
-      }
-      setUiPrefs({ openSection: s });
-      setPanelOpen(true);
+    if (s === section && panelOpen) {
+      setPanelOpen(false);
       return;
     }
-    if (s === section) return;
-    setUiPrefs({ openSection: s });
+    if (s !== section) setUiPrefs({ openSection: s });
+    setPanelOpen(true);
   };
 
   if (isMobileStacked) {
@@ -201,7 +197,7 @@ export const LiveHud: React.FC<Props> = ({
     />
   );
 
-  const showPanel = !isShortLandscape || panelOpen;
+  const showPanel = panelOpen;
 
   return (
     <div
@@ -230,13 +226,6 @@ export const LiveHud: React.FC<Props> = ({
       )}
 
       <div className="hud-panel shrink-0 rounded-[22px] overflow-hidden flex flex-col" style={{ width: panelW }}>
-        <SimControlBar
-          openSection={section}
-          panelOpen={showPanel}
-          lowNeeds={lowNeeds}
-          borderClass={showPanel ? 'border-b border-white/10' : ''}
-          onSelectSection={select}
-        />
         {showPanel && (
           <SimInfoPanel
             section={section}
@@ -246,14 +235,10 @@ export const LiveHud: React.FC<Props> = ({
             width={`${panelW}px`}
             height={isShortLandscape ? Math.min(prefs.panelHeight, 150) : prefs.panelHeight}
             hudScale={scale}
-            onCollapse={
-              isShortLandscape
-                ? () => {
-                    onTap?.();
-                    setPanelOpen(false);
-                  }
-                : undefined
-            }
+            onCollapse={() => {
+              onTap?.();
+              setPanelOpen(false);
+            }}
             onResize={(h) => setUiPrefs({ panelHeight: h })}
             onOpenSkillsDrawer={() => onOpenDrawer('skills')}
             onOpenSocialDrawer={() => onOpenDrawer('social')}
@@ -267,6 +252,13 @@ export const LiveHud: React.FC<Props> = ({
             onSelectSim={onSelectSim}
           />
         )}
+        <SimControlBar
+          openSection={section}
+          panelOpen={showPanel}
+          lowNeeds={lowNeeds}
+          borderClass={showPanel ? 'border-t border-white/10' : ''}
+          onSelectSection={select}
+        />
       </div>
     </div>
   );

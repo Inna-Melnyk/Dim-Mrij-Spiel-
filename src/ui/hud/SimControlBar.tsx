@@ -43,11 +43,11 @@ export const SimControlBar: React.FC<Props> = ({
             aria-label={t(id)}
             title={t(id)}
             className={`hud-press relative h-11 rounded-[16px] flex items-center justify-center cursor-pointer transition-colors ${
-              on ? 'bg-white/16' : selected ? 'bg-white/6 hover:bg-white/10' : 'hover:bg-white/8'
+              on ? 'bg-white/16' : 'hover:bg-white/8'
             }`}
             style={on ? { boxShadow: `inset 0 0 0 2px ${color}` } : undefined}
           >
-            <Icon className="w-[21px] h-[21px]" style={{ color: on ? color : selected ? color : '#cbd5e1' }} strokeWidth={2.2} />
+            <Icon className="w-[21px] h-[21px]" style={{ color: on ? color : '#cbd5e1' }} strokeWidth={2.2} />
             {id === 'needs' && lowNeeds > 0 && (
               <span
                 className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center"

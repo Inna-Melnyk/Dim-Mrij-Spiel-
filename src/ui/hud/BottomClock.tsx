@@ -4,18 +4,12 @@ import { WeatherType } from '../../types/game';
 import { useT } from '../i18n';
 import { isWeekend, weekdayName } from '../../engine/weekdays';
 
-/** "Субота · день 56": the weekday, weekend days tinted warm. */
-const DayLabel: React.FC<{ day: number; lang: 'uk' | 'en'; dayWord: string }> = ({ day, lang, dayWord }) => {
-  const weekend = isWeekend(day);
-  return (
-    <>
-      <span className={weekend ? 'font-bold text-amber-300' : 'font-semibold text-slate-200'}>
-        {weekdayName(day, lang)}
-      </span>
-      <span className="text-slate-500"> · {dayWord.toLowerCase()} {day}</span>
-    </>
-  );
-};
+/** The weekday name; Saturday and Sunday are tinted warm. */
+const DayLabel: React.FC<{ day: number; lang: 'uk' | 'en' }> = ({ day, lang }) => (
+  <span className={isWeekend(day) ? 'font-bold text-amber-300' : 'font-semibold text-slate-300'}>
+    {weekdayName(day, lang)}
+  </span>
+);
 
 interface Props {
   day: number;
@@ -89,7 +83,7 @@ export const BottomClock: React.FC<Props> = ({
           <div className="leading-none min-w-0">
             <div className="text-[15px] min-[390px]:text-[16px] font-extrabold text-white font-mono-num">{clock}</div>
             <div className="mt-0.5 text-[10px] text-slate-400 truncate">
-              <DayLabel day={day} lang={lang} dayWord={t('day')} />
+              <DayLabel day={day} lang={lang} />
             </div>
           </div>
         </div>
@@ -161,7 +155,7 @@ export const BottomClock: React.FC<Props> = ({
           {clock}
         </div>
         <div className="mt-0.5 text-[10px] text-slate-400">
-          <DayLabel day={day} lang={lang} dayWord={t('day')} />
+          <DayLabel day={day} lang={lang} />
         </div>
       </div>
       <div className="flex items-center gap-0.5 p-0.5 rounded-full bg-white/6">
