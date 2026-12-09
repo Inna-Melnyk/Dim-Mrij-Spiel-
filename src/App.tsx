@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isRoofRectSupported } from './engine/roofSupport';
 import { Flag, Home, Settings } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
@@ -2394,6 +2395,11 @@ export default function App() {
       const w = rect.maxX - rect.minX;
       const d = rect.maxZ - rect.minZ;
       if (w < 1 || d < 1) return;
+      if (!isRoofRectSupported(stateRef.current.house, rect)) {
+        soundEngine.playTap();
+        pushToast('Дах має стояти на стінах', 'Над садом без стін чи колон дах не тримається', 'warning');
+        return;
+      }
       pushBuildSnapshot();
       soundEngine.playPlace();
       setWallMode('roof');
