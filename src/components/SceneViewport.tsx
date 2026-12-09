@@ -143,6 +143,8 @@ interface SceneViewportProps {
   onFurnitureClick: (instanceId: string, screenX: number, screenY: number) => void;
   onSimClick: (simId: string, screenX: number, screenY: number) => void;
   onWallEdgeClick: (x: number, z: number, orientation: 'h' | 'v') => void;
+  /** Hammer on a door or window: take the opening out, the wall stays */
+  onRemoveOpening?: (wallId: string) => void;
   onPickWallOpening: (wallId: string) => void;
   /** Drag-to-draw custom rectangular roof section on the lot grid. */
   onRoofSectionAdd?: (rect: { minX: number; minZ: number; maxX: number; maxZ: number }) => void;
@@ -1254,9 +1256,29 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       return { x: ex, z: ez, orientation: 'h' };
     };
 
+    /** Something visible and solid of the house (a roof or a full wall) in front of a hit point */
+    const isShownSolid = (o: THREE.Object3D): boolean => {
+      for (let cur: THREE.Object3D | null = o; cur; cur = cur.parent) if (!cur.visible) return false;
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      const mat = Array.isArray(m) ? m[0] : m;
+      if (!mat || !mat.colorWrite) return false;
+      return !(mat.transparent && mat.opacity < 0.6);
+    };
+    const nearestHouseBlocker = (): number => {
+      for (const hit of raycaster.intersectObjects(wallGroup.children, true)) {
+        // Roof meshes are skipped by wall painting, but they do hide what is inside
+        if (hit.object.userData.ignoreWallHit && !hit.object.userData.roofSectionId) continue;
+        if (isShownSolid(hit.object)) return hit.distance;
+      }
+      return Infinity;
+    };
+
     const findFurnitureHit = (): string | null => {
       const hits = raycaster.intersectObjects(furnitureGroup.children, true);
+      // Nothing inside can be picked through the roof or a wall
+      const blockAt = hits.length > 0 ? nearestHouseBlocker() : Infinity;
       for (const hit of hits) {
+        if (hit.distance > blockAt + 0.02) break;
         let cur: THREE.Object3D | null = hit.object;
         while (cur && !cur.userData.furnitureId) cur = cur.parent;
         // A ceiling light hidden with the walls lowered can't be tapped
@@ -2112,7 +2134,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (hitOpeningWallId) {
           const seg = p.house.walls.find((w) => w.id === hitOpeningWallId);
           if (seg) {
-            p.onWallStroke?.([{ x: seg.x, z: seg.z, orientation: seg.orientation }], 'erase');
+            if (p.onRemoveOpening && seg.opening && seg.opening !== 'none') p.onRemoveOpening(seg.id);
+            else p.onWallStroke?.([{ x: seg.x, z: seg.z, orientation: seg.orientation }], 'erase');
             return;
           }
         }
