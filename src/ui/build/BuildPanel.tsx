@@ -3,6 +3,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Archive,
   Armchair,
+  Check,
   Baby,
   BedDouble,
   BedSingle,
@@ -71,7 +72,7 @@ interface Props {
   onStartMoveSelected: () => void;
   onCancelMove: () => void;
   onDeselectFurniture: () => void;
-  onRotateSelected: () => void;
+  onRotateSelected: (delta: -1 | 1) => void;
   onNudgeSelected: (dx: number, dz: number) => void;
   onRecolorSelected: (color: string) => void;
   onChangeMaterialFinish: (finish: MaterialFinishId) => void;
@@ -273,6 +274,8 @@ export const BuildPanel: React.FC<Props> = ({
   const isDeleteMode = buildTool.kind === 'delete';
   const isMoveMode = buildTool.kind === 'move';
   const isPlacementMode = buildTool.kind === 'furniture';
+  /** A placed object is picked (selected, not being dragged): it keeps its turn buttons until «Готово» */
+  const isPicked = !!selectedFurniture && buildTool.kind === 'select';
 
   // Only what the player owns: installed packs and unlocked reward items
   const ownedCatalog = useMemo(
@@ -371,20 +374,20 @@ export const BuildPanel: React.FC<Props> = ({
 
   return (
     <div className="fixed inset-x-2 bottom-2 z-20 pointer-events-none flex flex-col items-stretch gap-2 pb-[env(safe-area-inset-bottom)]">
-      {/* Compact floating rotate/confirm pill while placing or moving an object */}
-      {(isMoveMode || isPlacementMode) && (
+      {/* Compact floating rotate/confirm pill: while placing a new object, while dragging one, and
+          for as long as a placed object stays picked, so it can still be turned after a move */}
+      {(isMoveMode || isPlacementMode || isPicked) && (
         <div className="self-center pointer-events-auto hud-panel rounded-full px-3 py-1.5 flex items-center gap-2">
           <span className="text-[12px] font-semibold text-emerald-300 whitespace-nowrap">
-            {isMoveMode ? 'Перетягніть або торкніться клітинки' : 'Торкніться клітинки для розміщення'}
+            {isMoveMode
+              ? 'Перетягніть або торкніться клітинки'
+              : isPlacementMode
+              ? 'Торкніться клітинки для розміщення'
+              : `${selectedCatalogItem?.name ?? 'Предмет'}: перетягніть, щоб перемістити`}
           </span>
           <button
             type="button"
-            onClick={() =>
-              onSetBuildTool({
-                ...buildTool,
-                rotation: ((buildTool.rotation + 3) % 4) as 0 | 1 | 2 | 3,
-              })
-            }
+            onClick={() => onRotateSelected(-1)}
             className="hud-press w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
             title="Повернути ліворуч"
             aria-label="Повернути ліворуч"
@@ -393,30 +396,41 @@ export const BuildPanel: React.FC<Props> = ({
           </button>
           <button
             type="button"
-            onClick={() =>
-              onSetBuildTool({
-                ...buildTool,
-                rotation: ((buildTool.rotation + 1) % 4) as 0 | 1 | 2 | 3,
-              })
-            }
+            onClick={() => onRotateSelected(1)}
             className="hud-press w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
             title="Повернути праворуч"
             aria-label="Повернути праворуч"
           >
             <RotateCw className="w-4 h-4" />
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (isMoveMode) onCancelMove();
-              else onSetBuildTool({ kind: 'select', rotation: 0 });
-            }}
-            className="hud-press w-8 h-8 rounded-full bg-rose-500/25 hover:bg-rose-500/40 flex items-center justify-center text-rose-200 cursor-pointer"
-            title="Скасувати"
-            aria-label="Скасувати"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {isPicked ? (
+            <button
+              type="button"
+              onClick={() => {
+                setPaletteOpen(false);
+                onDeselectFurniture();
+              }}
+              className="hud-press h-8 px-3 rounded-full bg-emerald-600 hover:bg-emerald-500 flex items-center gap-1 text-white text-[12px] font-bold cursor-pointer"
+              title="Готово: залишити тут"
+              aria-label="Готово"
+            >
+              <Check className="w-4 h-4" />
+              Готово
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                if (isMoveMode) onCancelMove();
+                else onSetBuildTool({ kind: 'select', rotation: 0 });
+              }}
+              className="hud-press w-8 h-8 rounded-full bg-rose-500/25 hover:bg-rose-500/40 flex items-center justify-center text-rose-200 cursor-pointer"
+              title="Скасувати"
+              aria-label="Скасувати"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
       )}
 
@@ -467,7 +481,7 @@ export const BuildPanel: React.FC<Props> = ({
           </select>
           <button
             type="button"
-            onClick={onRotateSelected}
+            onClick={() => onRotateSelected(1)}
             className="hud-press h-8 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
           >
             <RotateCw className="w-3.5 h-3.5" />
