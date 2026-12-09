@@ -1035,7 +1035,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
        * rotate lands a moment before the second one and must not paint the wall under it.
        * Set while waiting; null once the stroke is committed.
        */
-      pending: { face: { wallId: string; side: 'A' | 'B' }; startMs: number; startX: number; startY: number } | null;
+      pending: { faces: Array<{ wallId: string; side: 'A' | 'B' }>; startMs: number; startX: number; startY: number } | null;
     } | null = null;
 
     let pendingLongPress: {
@@ -1326,10 +1326,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       wallId: string;
       side: 'A' | 'B';
       hitPoint: THREE.Vector3;
+      /** A roof gable: painting it paints the outer faces of the walls under it */
+      gableFaces?: Array<{ wallId: string; side: 'A' | 'B' }>;
     } | null => {
       const hits = raycaster.intersectObjects(wallGroup.children, true);
       const houseWalls = propsRef.current.house.walls;
       for (const hit of hits) {
+        const gableFaces = hit.object.userData.gableFaces as Array<{ wallId: string; side: 'A' | 'B' }> | undefined;
+        if (gableFaces && gableFaces.length > 0) {
+          return { wallId: gableFaces[0].wallId, side: gableFaces[0].side, hitPoint: hit.point.clone(), gableFaces };
+        }
         if (hit.object.userData.ignoreWallHit) continue;
         let cur: THREE.Object3D | null = hit.object;
         while (cur && !cur.userData.wallSegId) cur = cur.parent;
@@ -1481,6 +1487,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               const { cells: zoneCells } = getWallZoneCells(p.house, adj.x, adj.z);
               controls.enabled = false;
               const face = { wallId: hit.wallId, side: hit.side };
+              const faces = hit.gableFaces ?? [face];
               const deferred = ev.pointerType !== 'mouse';
               wallPaintStroke = {
                 pointerId: ev.pointerId,
@@ -1488,12 +1495,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
                 planeY: Math.max(0.22, Math.min(2.2, hit.hitPoint.y)),
                 lastWorldX: hit.hitPoint.x,
                 lastWorldZ: hit.hitPoint.z,
-                paintedKeys: new Set([`${hit.wallId}:${hit.side}`]),
+                paintedKeys: new Set(faces.map((f) => `${f.wallId}:${f.side}`)),
                 pending: deferred
-                  ? { face, startMs: performance.now(), startX: ev.clientX, startY: ev.clientY }
+                  ? { faces, startMs: performance.now(), startX: ev.clientX, startY: ev.clientY }
                   : null,
               };
-              if (!deferred) p.onWallPaintFaces?.([face], true);
+              if (!deferred) p.onWallPaintFaces?.(faces, true);
               return;
             }
           }
@@ -1684,7 +1691,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             return;
           }
           wallPaintStroke.pending = null;
-          p.onWallPaintFaces?.([pend.face], true);
+          p.onWallPaintFaces?.(pend.faces, true);
         }
         updatePointer(ev);
         raycaster.setFromCamera(pointer, camera);
@@ -2086,7 +2093,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           !wasMulti &&
           Math.hypot(ev.clientX - pend.startX, ev.clientY - pend.startY) < WALL_PAINT_TOUCH_SLOP_PX
         ) {
-          propsRef.current.onWallPaintFaces?.([pend.face], true);
+          propsRef.current.onWallPaintFaces?.(pend.faces, true);
         }
         return;
       }
@@ -2200,7 +2207,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       if (p.mode === 'build' && p.buildTool.kind === 'wall_paint') {
         const hit = findWallFaceHit();
         if (hit) {
-          p.onWallPaintFaces?.([{ wallId: hit.wallId, side: hit.side }], true);
+          p.onWallPaintFaces?.(hit.gableFaces ?? [{ wallId: hit.wallId, side: hit.side }], true);
         }
         return;
       }
@@ -3207,6 +3214,37 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
           const defaultRoofHex = p.house.roofColor ?? '#475569';
           const gableWallMat = getWallFaceMat(p.house.wallStyleId, p.house.wallColor);
+          /** Walls right under one gable end of a roof section, and which of their sides faces out */
+          const gableWallsUnder = (
+            sec: { minX: number; minZ: number; maxX: number; maxZ: number },
+            orient: 'x' | 'z',
+            atMin: boolean
+          ) => {
+            const segs =
+              orient === 'x'
+                ? p.house.walls.filter(
+                    (w) => w.orientation === 'v' && w.x === (atMin ? sec.minX : sec.maxX) && w.z >= sec.minZ && w.z < sec.maxZ
+                  )
+                : p.house.walls.filter(
+                    (w) => w.orientation === 'h' && w.z === (atMin ? sec.minZ : sec.maxZ) && w.x >= sec.minX && w.x < sec.maxX
+                  );
+            return { segs, side: (atMin ? 'A' : 'B') as 'A' | 'B' };
+          };
+          const mostCommonCoat = (segs: typeof p.house.walls, side: 'A' | 'B') => {
+            const counts = new Map<string, { n: number; styleId?: string; color?: string }>();
+            for (const w of segs) {
+              const c = side === 'A' ? w.coatA : w.coatB;
+              const styleId = c?.styleId ?? p.house.wallStyleId;
+              const color = c ? c.color : p.house.wallColor;
+              const key = `${styleId}|${color ?? ''}`;
+              const e = counts.get(key) ?? { n: 0, styleId, color };
+              e.n++;
+              counts.set(key, e);
+            }
+            let best: { n: number; styleId?: string; color?: string } | null = null;
+            for (const e of counts.values()) if (!best || e.n > best.n) best = e;
+            return best;
+          };
           const fasciaMat = new THREE.MeshStandardMaterial({
             color: '#e8e4dc',
             roughness: 0.78,
@@ -3390,9 +3428,20 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.15, bevelEnabled: false });
               gableGeo.rotateY(Math.PI / 2);
               [-gableWallInset - 0.07, gableWallInset - 0.08].forEach((gxOff) => {
-                const gable = new THREE.Mesh(gableGeo, gableWallMat);
+                // The gable continues the outside of the wall under it: same coating, painted with it
+                const atMin = orient === 'x' ? gxOff < 0 : gxOff > 0;
+                const under = gableWallsUnder(sec, orient, atMin);
+                const coat = mostCommonCoat(under.segs, under.side);
+                const gable = new THREE.Mesh(
+                  gableGeo,
+                  coat ? getWallFaceMat(coat.styleId ?? p.house.wallStyleId, coat.color) : gableWallMat
+                );
                 gable.position.set(gxOff, -0.02, 0);
                 addSub(gable);
+                if (under.segs.length > 0) {
+                  gable.userData.ignoreWallHit = false;
+                  gable.userData.gableFaces = under.segs.map((w) => ({ wallId: w.id, side: under.side }));
+                }
               });
 
               secGroup.add(gableSub);
