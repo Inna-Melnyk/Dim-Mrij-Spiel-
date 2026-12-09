@@ -29,7 +29,7 @@ import {
   Library,
   Mailbox,
   Monitor,
-  MousePointer2,
+  Check,
   Move,
   PaintBucket,
   PaintRoller,
@@ -58,6 +58,7 @@ import {
 import {
   CATALOG_MAP,
   FLOOR_STYLES,
+  MATERIAL_FINISHES,
   FURNITURE_CATALOG,
   SURFACE_COLOR_PALETTE,
   WALL_STYLES,
@@ -65,7 +66,6 @@ import {
 import { FurnitureCatalogItem, GameState, MaterialFinishId, PlacedFurniture, RoofShapeId } from '../../types/game';
 import { BuildToolState } from '../../components/SceneViewport';
 import { CatalogTile, FurnitureThumb, surfaceBackground } from './CatalogTile';
-import { SelectionBar } from './SelectionBar';
 
 interface Props {
   state: GameState;
@@ -326,6 +326,8 @@ const byPrice = <T extends { price: number }>(list: T[]): T[] => [...list].sort(
 export const BuildPanel: React.FC<Props> = (props) => {
   const { state, buildTool, onSetBuildTool, selectedFurniture } = props;
   const [cat, setCat] = useState<Cat>('living');
+  /** Palette mode: tap an object to change its colour and material */
+  const [paletteOn, setPaletteOn] = useState(false);
   const [subByCat, setSubByCat] = useState<Partial<Record<Cat, string>>>({});
   const sub = subByCat[cat] ?? 'all';
   const setSub = (id: string) => setSubByCat((m) => ({ ...m, [cat]: id }));
@@ -696,6 +698,8 @@ export const BuildPanel: React.FC<Props> = (props) => {
   const selItem = selectedFurniture ? CATALOG_MAP[selectedFurniture.catalogId] : null;
   const isPlacing = buildTool.kind === 'furniture';
   const isDeleteMode = buildTool.kind === 'delete';
+  const isMoving = buildTool.kind === 'move';
+  const designOn = paletteOn && (buildTool.kind === 'select' || isMoving);
   const movingOpening = buildTool.movingOpening;
 
   return (
@@ -711,19 +715,33 @@ export const BuildPanel: React.FC<Props> = (props) => {
           </span>
           <button
             type="button"
-            className={iconBtn(buildTool.kind === 'select' || buildTool.kind === 'move')}
-            onClick={() => onSetBuildTool({ kind: 'select', rotation: 0 })}
-            aria-label="Вибрати й перемістити"
-            title="Вибрати й перемістити"
+            className={iconBtn(designOn)}
+            onClick={() => {
+              if (designOn) {
+                setPaletteOn(false);
+                return;
+              }
+              setPaletteOn(true);
+              if (buildTool.kind !== 'select' && !isMoving) onSetBuildTool({ kind: 'select', rotation: 0 });
+            }}
+            aria-label="Дизайн предмета"
+            title="Дизайн: торкніться предмета, щоб змінити колір"
           >
-            <MousePointer2 className="w-[18px] h-[18px]" />
+            <Palette className="w-[18px] h-[18px]" />
           </button>
           <button
             type="button"
-            className={iconBtn(isDeleteMode, 'rose')}
-            onClick={() => onSetBuildTool({ kind: isDeleteMode ? 'select' : 'delete', rotation: 0 })}
-            aria-label="Продати предмети"
-            title="Продати предмети: торкніться предмета"
+            className={iconBtn(isDeleteMode || (!!selectedFurniture && !isPlacing), 'rose')}
+            onClick={() => {
+              if (selectedFurniture) {
+                props.onSellSelected();
+                return;
+              }
+              setPaletteOn(false);
+              onSetBuildTool({ kind: isDeleteMode ? 'select' : 'delete', rotation: 0 });
+            }}
+            aria-label={selectedFurniture ? 'Продати вибраний предмет' : 'Продати предмети'}
+            title={selectedFurniture ? 'Продати вибраний предмет' : 'Продати: торкніться предмета'}
           >
             <Trash2 className="w-[18px] h-[18px]" />
           </button>
@@ -760,24 +778,38 @@ export const BuildPanel: React.FC<Props> = (props) => {
 
       {/* Catalog: the picked-object toolbar, then the tab strip sticking out above the card */}
       <div className="flex-1 min-w-0 flex flex-col items-stretch gap-1.5">
-        {selectedFurniture && selItem && (
+        {/* Colour and material of the picked object (palette mode) */}
+        {designOn && selectedFurniture && selItem && (
           <div className="flex justify-center min-w-0">
-            <SelectionBar
-              item={selItem}
-              placed={selectedFurniture}
-              buildTool={buildTool}
-              onStartMove={props.onStartMoveSelected}
-              onCancelMove={props.onCancelMove}
-              onRotate={props.onRotateSelected}
-              onNudge={props.onNudgeSelected}
-              onRecolor={props.onRecolorSelected}
-              onMaterial={props.onChangeMaterialFinish}
-              onSell={props.onSellSelected}
-              onDone={props.onDeselectFurniture}
-            />
+            <div className="hud-panel hud-fade rounded-2xl p-1.5 flex items-center gap-1.5 max-w-full overflow-x-auto thin-scroll">
+              {selItem.swatches.map((sw) => (
+                <Dot
+                  key={sw}
+                  hex={sw}
+                  label={`Колір ${sw}`}
+                  active={selectedFurniture.color.toLowerCase() === sw.toLowerCase()}
+                  onClick={() => props.onRecolorSelected(sw)}
+                />
+              ))}
+              <ColorPicker value={selectedFurniture.color} label="Свій колір" onChange={props.onRecolorSelected} />
+              <select
+                value={selectedFurniture.materialFinish ?? 'default'}
+                onChange={(e) => props.onChangeMaterialFinish(e.target.value as MaterialFinishId)}
+                className="h-8 px-2 rounded-xl bg-white/8 border border-white/10 text-[11px] text-slate-100 shrink-0 cursor-pointer focus:outline-none"
+                aria-label="Матеріал"
+                title="Матеріал"
+              >
+                {MATERIAL_FINISHES.map((mf) => (
+                  <option key={mf.id} value={mf.id} className="bg-[#101b1a]">
+                    {mf.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         )}
-        {isPlacing && !selectedFurniture && (
+        {/* Turn buttons: while placing a new object, dragging one, or while one stays picked */}
+        {(isPlacing || isMoving || (selectedFurniture && buildTool.kind === 'select')) && (
           <div className="flex justify-center">
             <div className="hud-panel hud-fade rounded-2xl p-1 flex items-center gap-0.5">
               <button type="button" className={iconBtn(false)} onClick={() => props.onRotateSelected(-1)} aria-label="Повернути ліворуч" title="Повернути ліворуч">
@@ -786,15 +818,27 @@ export const BuildPanel: React.FC<Props> = (props) => {
               <button type="button" className={iconBtn(false)} onClick={() => props.onRotateSelected(1)} aria-label="Повернути праворуч" title="Повернути праворуч">
                 <RotateCw className="w-4 h-4" />
               </button>
-              <button
-                type="button"
-                className="hud-press w-10 h-10 rounded-[14px] flex items-center justify-center text-rose-200 hover:bg-rose-500/25 cursor-pointer"
-                onClick={() => onSetBuildTool({ kind: 'select', rotation: 0 })}
-                aria-label="Скасувати"
-                title="Скасувати"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              {selectedFurniture && !isMoving ? (
+                <button
+                  type="button"
+                  className="hud-press w-10 h-10 rounded-[14px] flex items-center justify-center bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                  onClick={props.onDeselectFurniture}
+                  aria-label="Готово"
+                  title="Готово"
+                >
+                  <Check className="w-4 h-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="hud-press w-10 h-10 rounded-[14px] flex items-center justify-center text-rose-200 hover:bg-rose-500/25 cursor-pointer"
+                  onClick={() => (isMoving ? props.onCancelMove() : onSetBuildTool({ kind: 'select', rotation: 0 }))}
+                  aria-label="Скасувати"
+                  title="Скасувати"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
         )}
