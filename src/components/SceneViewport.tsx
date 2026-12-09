@@ -307,7 +307,7 @@ const _beamL = new THREE.Vector3();
 function updateWindowBeams(beams: WindowBeam[], sunPos: THREE.Vector3, sunTarget: THREE.Vector3, strength: number) {
   _beamL.copy(sunTarget).sub(sunPos).normalize();
   for (const b of beams) {
-    b.skyMat.opacity = 0.22 * strength;
+    b.skyMat.opacity = 0.1 * strength;
     b.skyMat.visible = strength > 0.03;
     const facing = _beamL.x * b.inX + _beamL.z * b.inZ;
     if (strength < 0.03 || facing < 0.06 || _beamL.y > -0.08) {
@@ -336,9 +336,10 @@ function updateWindowBeams(beams: WindowBeam[], sunPos: THREE.Vector3, sunTarget
     const grazing = Math.min(1, (facing - 0.06) / 0.3);
     const reachFade = Math.max(0, Math.min(1, 1 - (reach - BEAM_FULL_REACH) / (BEAM_MAX_REACH - BEAM_FULL_REACH)));
     const k = strength * grazing * reachFade;
-    b.shaftMat.opacity = 0.13 * k;
-    b.poolMat.opacity = 0.34 * k;
-    b.shaft.visible = k > 0.02;
+    // The mid-air shaft read as a milky veil over the room, so only the sunlit patch remains
+    b.shaftMat.opacity = 0;
+    b.poolMat.opacity = 0.22 * k;
+    b.shaft.visible = false;
     b.pool.visible = k > 0.02;
   }
 }
@@ -2577,10 +2578,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               map: texSet.map,
               bumpMap: texSet.bumpMap,
               bumpScale: isCarpet ? 0.028 : isGlossyTile ? 0.015 : 0.02,
-              roughness: isGlossyTile ? 0.22 : isWood ? 0.42 : isCarpet ? 0.93 : 0.72,
-              metalness: isGlossyTile ? 0.06 : 0.02,
-              clearcoat: isGlossyTile ? 0.68 : isWood ? 0.34 : 0,
-              clearcoatRoughness: 0.24,
+              // Satin, not lacquer: a glossy coat mirrored the sun, the moon and the studio
+              // environment as milky blotches that wandered across the floor with the camera
+              roughness: isGlossyTile ? 0.5 : isWood ? 0.68 : isCarpet ? 0.93 : 0.78,
+              metalness: 0,
+              clearcoat: isGlossyTile ? 0.12 : 0,
+              clearcoatRoughness: 0.6,
+              envMapIntensity: isGlossyTile ? 0.5 : 0.35,
             });
             matByKey.set(tileVal, mat);
           }
