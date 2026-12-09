@@ -63,17 +63,24 @@ const POINT_BLOCK_START = '#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )'
 const SPOT_BLOCK_START = '#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )';
 /**
  * Lamps give soft, diffuse light: no glossy hotspot that slides over the floor as the camera
- * turns. Only the point lights see a rougher (or less shiny) surface; sun and moon keep the real one.
+ * turns (also from a varnish clearcoat). Only the point lights see a rougher (or less shiny) surface; sun and moon keep the real one.
  */
 const SOFTEN_BEGIN = `#if defined( STANDARD )
   float roomSavedRoughness = material.roughness;
   material.roughness = max( material.roughness, 0.95 );
+  #ifdef USE_CLEARCOAT
+  float roomSavedCoatRoughness = material.clearcoatRoughness;
+  material.clearcoatRoughness = max( material.clearcoatRoughness, 0.95 );
+  #endif
 #elif defined( PHONG )
   float roomSavedSpecular = material.specularStrength;
   material.specularStrength *= 0.08;
 #endif`;
 const SOFTEN_END = `#if defined( STANDARD )
   material.roughness = roomSavedRoughness;
+  #ifdef USE_CLEARCOAT
+  material.clearcoatRoughness = roomSavedCoatRoughness;
+  #endif
 #elif defined( PHONG )
   material.specularStrength = roomSavedSpecular;
 #endif`;
