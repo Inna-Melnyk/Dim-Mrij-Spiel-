@@ -49,6 +49,7 @@ import { TopViewControls } from './ui/hud/TopViewControls';
 import { WorldRail } from './ui/hud/WorldRail';
 import { buildCloudFingerprint, loadCloudSave, saveCloudGame } from './engine/cloudSave';
 import { isUntouchedFreshState } from './engine/persistence';
+import { townDays } from './engine/town';
 import { auth, googleProvider, isQuotaExceededError } from './firebase';
 import {
   CATALOG_MAP,
@@ -632,7 +633,7 @@ export default function App() {
           const localFresh = isUntouchedFreshState(local);
           const remoteNewer =
             remote.clientSavedAt > (local.lastSavedAt ?? 0) + 1500 ||
-            remote.state.day > local.day;
+            townDays(remote.state) > townDays(local);
 
           if (localFresh || remoteNewer) {
             storageReadyRef.current = true;

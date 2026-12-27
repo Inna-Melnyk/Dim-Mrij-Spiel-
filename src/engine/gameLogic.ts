@@ -181,7 +181,9 @@ import {
   readSaveFromCacheStorage,
   readSaveFromIndexedDB,
   writeLocalSaveSync,
+  keepBeforeTownCopy,
 } from './persistence';
+import { parkFamily, repairTown, unparkFamily } from './town';
 
 export function parseFloorTileValue(val: string | undefined): {
   styleId: string;
@@ -707,7 +709,9 @@ export function hydrateGameState(parsed: GameState): GameState {
     furniture: rawFurn,
   });
 
-  return {
+  const town = repairTown(parsed.town, migratedSims);
+
+  const hydrated: GameState = {
     ...fresh,
     ...parsed,
     version: 3,
@@ -726,7 +730,15 @@ export function hydrateGameState(parsed: GameState): GameState {
     agingEnabled: parsed.agingEnabled ?? false,
     lifespan: parsed.lifespan ?? DEFAULT_LIFESPAN,
     deceasedSims: Array.isArray(parsed.deceasedSims) ? parsed.deceasedSims : [],
+    town: undefined,
   };
+  // Parked families go through the same migrations as the one being played
+  const households = town.households.map((h) => {
+    if (!h.parked) return h;
+    const own = parkFamily(hydrateGameState(unparkFamily(hydrated, h.parked, fresh.house)));
+    return { ...h, parked: h.parked.house ? own : { ...own, house: null } };
+  });
+  return { ...hydrated, town: { ...town, households } };
 }
 
 let loadedFromLocalSave = false;
@@ -742,6 +754,7 @@ export function loadGameState(): GameState {
     return createInitialGameState();
   }
   loadedFromLocalSave = true;
+  void keepBeforeTownCopy(raw.data);
   return hydrateGameState(raw.data);
 }
 
@@ -768,6 +781,7 @@ export async function loadRecoveredGameState(
     }
   }
 
+  void keepBeforeTownCopy(best);
   return hydrateGameState(best);
 }
 

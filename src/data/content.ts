@@ -1,3 +1,4 @@
+import { createTown } from '../engine/town';
 import {
   AchievementDef,
   FriendProfile,
@@ -749,6 +750,7 @@ export function createInitialGameState(): GameState {
     agingEnabled: true,
     lifespan: 'normal',
     deceasedSims: [],
+    town: createTown(STARTER_SIMS),
     lastSavedAt: Date.now(),
   };
 }
