@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SCHOOL_MISSED_AFTER_H, SCHOOL_REMIND_BEFORE_H } from './engine/school';
-import { COMPAT, FRIEND_STAGE, getCompatibility, getPersonality, GUEST, isGuest, knowsCompatibility, neighbourTraits, socialLock, TOPICS } from './engine/social';
+import { COMPAT, FRIEND_STAGE, getCompatibility, getPersonality, GUEST, isGuest, knowsCompatibility, socialLock, TOPICS } from './engine/social';
 import { bookDayOff, cancelDayOff, careerLevelDef, hasActiveJob, isDayOff, isWorkDay, parentalLeave, PARTNER_BIRTH_DAYS, vacationLeft, MISSED_AFTER_H, pad2, PERF, REMIND_BEFORE_H, VACATION } from './engine/career';
 import { formatDays, getWeekday, nextDayPhrase, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName } from './engine/weekdays';
 import { isRoofRectSupported, postHoldsRoof } from './engine/roofSupport';
@@ -13,7 +13,22 @@ import PieMenu, { PieNode, PieTone } from './ui/hud/PieMenu';
 import { describeEffects, formatGameMinutes, interactionGroup, SOCIAL_CATEGORIES } from './ui/hud/interactionMenu';
 import { CasDrawer } from './components/CasDrawer';
 import { BabyBirthModal } from './components/BabyBirthModal';
-import { CommunityDrawer } from './components/CommunityDrawer';
+import { ContactCard } from './components/ContactCard';
+import { PhoneDrawer, PhonePage } from './components/PhoneDrawer';
+import {
+  EVENT_KINDS,
+  friendIdOf,
+  getContact,
+  GiftDef,
+  giftReaction,
+  giftWait,
+  guestStay,
+  LetterKind,
+  planEvent,
+  sendLetter,
+  unreadMessages,
+  visitorIdOf,
+} from './engine/contacts';
 import { OfflineBanner, PWAInstallButton } from './components/PWAControls';
 import { ProgressionDrawer } from './components/ProgressionDrawer';
 import { BuildToolState, SceneViewport } from './components/SceneViewport';
@@ -92,6 +107,7 @@ import {
   findSmartRotatedPlacement,
   getActiveHouse,
   syncFriend,
+  welcomeGuest,
   getActiveScenario,
   getCareerDef,
   getCareerLevelDef,
@@ -125,6 +141,8 @@ import {
   GameMode,
   GameScenario,
   GameState,
+  PlannedEventKind,
+  SimRelationship,
   TopicId,
   HouseLayout,
   LifespanMode,
@@ -272,6 +290,9 @@ export default function App() {
     rotation: 0,
   });
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null);
+  /** The contact card on screen (a Sim id, or visitor_<friend> for a neighbour) */
+  const [contactId, setContactId] = useState<string | null>(null);
+  const [phonePage, setPhonePage] = useState<PhonePage>('home');
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const [toasts, setToasts] = useState<NotificationToast[]>([]);
@@ -3812,6 +3833,8 @@ export default function App() {
   const handleOpenDrawer = (drawer: ActiveDrawer) => {
     soundEngine.playTap();
     setContextMenu(null);
+    setContactId(null);
+    if (drawer === 'phone') setPhonePage('home');
     setActiveDrawer(drawer);
   };
 
@@ -3950,48 +3973,10 @@ export default function App() {
       pushToast(`${first} поки не прийде`, 'Спершу познайомтеся ближче', 'info');
       return;
     }
-    const gate = { x: LOT_GATE_CELL.x + 0.5, z: LOT_GATE_CELL.z + 0.5 };
     setState((prev) => {
       const now = prev.day * 24 + prev.timeOfDay;
-      const visitorId = `visitor_${friend.id}`;
-      const visitorSim: SimCharacter = {
-        id: visitorId,
-        name: friend.name,
-        aspiration: 'Гість',
-        traits: neighbourTraits(friend.id),
-        appearance: { ...friend.appearance },
-        needs: { energy: 80, hunger: 80, bladder: 90, fun: 70, social: 60, hygiene: 95, comfort: 80 },
-        skills: createEmptySkills(),
-        ...gate,
-        rotationY: Math.PI,
-        targetX: gate.x,
-        targetZ: gate.z,
-        currentAction: null,
-        careerLevel: 3,
-        careerTitle: 'Сусід',
-        isVisitor: true,
-        visitorFriendId: friend.id,
-        visitUntil: now + GUEST.hours + (friend.friendship >= FRIEND_STAGE.best ? GUEST.bestFriendExtra : 0),
-      };
-      const house = getActiveHouse(prev);
-      const arriving = enqueueSimActions(
-        visitorSim,
-        [
-          {
-            id: `guest_in_${friend.id}`,
-            label: 'Заходить у гості',
-            targetX: 4.6,
-            targetZ: 9.4,
-            durationSec: 0.25,
-            elapsedSec: 0,
-            needEffects: {},
-            animation: 'idle',
-            isWalkOnly: true,
-          },
-        ],
-        house,
-        prev.sims
-      );
+      const visitorId = visitorIdOf(friend.id);
+      const arriving = welcomeGuest(friend, now + guestStay(friend), getActiveHouse(prev), prev.sims);
       // Everybody at home knows this neighbour at least as well as the household does
       const relationships = [...prev.relationships];
       for (const s of prev.sims) {
@@ -4029,18 +4014,31 @@ export default function App() {
     });
   };
 
-  /** Changes what the active Sim (and so the household) feels for a neighbour. */
-  const changeFriend = (prev: GameState, friendId: string, delta: number): Pick<GameState, 'friends' | 'relationships'> => {
-    const visitorId = `visitor_${friendId}`;
-    const friend = prev.friends.find((f) => f.id === friendId);
-    const key = makePairKey(prev.selectedSimId, visitorId);
+  /** Changes what the active Sim feels for a contact; a neighbour's household number follows. */
+  const changeRel = (
+    prev: GameState,
+    contactId: string,
+    change: { friendship: number; romance?: number; patch?: Partial<SimRelationship> }
+  ): Pick<GameState, 'friends' | 'relationships'> => {
+    const friendId = friendIdOf(contactId);
+    const key = makePairKey(prev.selectedSimId, contactId);
     const known = prev.relationships.find((r) => r.pairKey === key);
-    const rel = known ?? { ...getRelationship(prev.relationships, prev.selectedSimId, visitorId), friendship: friend?.friendship ?? 0 };
+    const rel = known ?? {
+      ...getRelationship(prev.relationships, prev.selectedSimId, contactId),
+      ...(friendId ? { friendship: prev.friends.find((f) => f.id === friendId)?.friendship ?? 0 } : {}),
+    };
     const relationships = [
       ...prev.relationships.filter((r) => r.pairKey !== key),
-      { ...rel, friendship: Math.max(-100, Math.min(100, rel.friendship + delta)), lastDay: prev.day, updatedAt: Date.now() },
+      {
+        ...rel,
+        friendship: Math.max(-100, Math.min(100, rel.friendship + change.friendship)),
+        romance: Math.max(0, Math.min(100, rel.romance + (change.romance ?? 0))),
+        lastDay: prev.day,
+        updatedAt: Date.now(),
+        ...change.patch,
+      },
     ];
-    return { relationships, friends: syncFriend(prev.friends, friendId, relationships) };
+    return { relationships, friends: friendId ? syncFriend(prev.friends, friendId, relationships) : prev.friends };
   };
 
   const handleVisitFriend = (friendId: string) => {
@@ -4056,7 +4054,7 @@ export default function App() {
       ...(friend.lastVisitDay === prev.day
         ? {}
         : (() => {
-            const next = changeFriend(prev, friendId, 3);
+            const next = changeRel(prev, visitorIdOf(friendId), { friendship: 3 });
             return { ...next, friends: next.friends.map((f) => (f.id === friendId ? { ...f, lastVisitDay: prev.day } : f)) };
           })()),
       sims: prev.sims.filter((s) => !s.isNanny && !s.isDaycareTeacher).map((s, idx) => ({
@@ -4089,58 +4087,86 @@ export default function App() {
     pushToast('Ви повернулись додому', state.house.name, 'info');
   };
 
-  const handleSendGift = (friendId: string) => {
-    if (state.money < 60) return;
-    const friend = state.friends.find((f) => f.id === friendId);
-    if (!friend) return;
-    if (friend.lastGiftDay !== undefined && state.day - friend.lastGiftDay < 2) {
-      pushToast('Подарунок був зовсім недавно', 'Наступний можна через день-два', 'info');
-      return;
-    }
+  /** A present for a contact: what they love counts double. */
+  const handleGiveGift = (contactId: string, gift: GiftDef) => {
+    const cur = stateRef.current;
+    const giver = cur.sims.find((s) => s.id === cur.selectedSimId);
+    const contact = giver && getContact(cur, giver, contactId, (a, b) => getRelationship(cur.relationships, a, b));
+    if (!giver || !contact || cur.money < gift.price || giftWait(contact.rel, cur.day) > 0) return;
+    const romanceOpen = canSimsRomance(giver, contact.sim, contact.rel) && contact.rel.friendship >= FRIEND_STAGE.acquaintance;
+    const r = giftReaction(gift, contact.sim, romanceOpen);
     soundEngine.playSell();
-    setState((prev) => ({
-      ...prev,
-      money: prev.money - 60,
-      ...(() => {
-        const next = changeFriend(prev, friendId, 5);
-        return {
-          ...next,
-          friends: next.friends.map((f) =>
-            f.id === friendId ? { ...f, giftsSent: f.giftsSent + 1, lastGiftDay: prev.day } : f
-          ),
-        };
-      })(),
-    }));
-    if (friend) {
-      pushToast(`Подарунок для ${friend.name}`, 'Дружба +5', 'success');
-    }
+    setState((prev) => {
+      const next = changeRel(prev, contactId, { friendship: r.friendship, romance: r.romance, patch: { lastGiftDay: prev.day } });
+      return {
+        ...prev,
+        ...next,
+        money: prev.money - gift.price,
+        friends: next.friends.map((f) => (visitorIdOf(f.id) === contactId ? { ...f, giftsSent: f.giftsSent + 1 } : f)),
+      };
+    });
+    pushToast(
+      `${contact.sim.name.split(' ')[0]}: ${r.text}`,
+      `${gift.label} · дружба +${String(r.friendship).replace('.', ',')}${r.romance ? ` · ♥ +${r.romance}` : ''}`,
+      'success'
+    );
   };
 
-  const handleHostParty = () => {
-    if (state.money < 120) return;
-    soundEngine.playCelebrate();
-    setState((prev) => ({
-      ...prev,
-      money: prev.money - 120,
-      stats: {
-        ...prev.stats,
-        partiesHosted: prev.stats.partiesHosted + 1,
-        socialChats: prev.stats.socialChats + 2,
+  const handleCall = (contactId: string) => {
+    const cur = stateRef.current;
+    const caller = cur.sims.find((s) => s.id === cur.selectedSimId);
+    const contact = caller && getContact(cur, caller, contactId, (a, b) => getRelationship(cur.relationships, a, b));
+    if (!caller || !contact || blockedWhileAway(caller.id)) return;
+    soundEngine.playTap();
+    enqueueForSim(caller.id, [
+      {
+        id: `phone_${Date.now()}`,
+        label: `Дзвонить: ${contact.sim.name.split(' ')[0]}`,
+        targetSimId: contactId,
+        targetX: caller.x,
+        targetZ: caller.z,
+        durationSec: 15,
+        elapsedSec: 0,
+        needEffects: { social: 22, fun: 8 },
+        animation: 'talk',
+        hobbyKind: 'phone_call',
       },
-      ...prev.friends.reduce(
-        (acc, f) => ({ ...acc, ...changeFriend({ ...prev, ...acc }, f.id, 3) }),
-        { friends: prev.friends, relationships: prev.relationships } as Pick<GameState, 'friends' | 'relationships'>
-      ),
-      sims: prev.sims.map((s) => ({
-        ...s,
-        needs: {
-          ...s.needs,
-          social: Math.min(100, s.needs.social + 45),
-          fun: Math.min(100, s.needs.fun + 40),
-        },
-      })),
-    }));
-    pushToast('Вечірка вдалася на славу!', 'Дружба з усіма сусідами +3', 'reward');
+    ]);
+    setContactId(null);
+    setActiveDrawer(null);
+  };
+
+  const handleSendLetter = (contactId: string, kind: LetterKind) => {
+    soundEngine.playTap();
+    setState((prev) => sendLetter(prev, contactId, kind));
+  };
+
+  const handleReadMessages = useCallback((simId: string, contactId: string) => {
+    setState((prev) =>
+      prev.phone?.messages.some((m) => !m.read && m.simId === simId && m.contactId === contactId)
+        ? {
+            ...prev,
+            phone: {
+              ...prev.phone,
+              messages: prev.phone.messages.map((m) => (m.simId === simId && m.contactId === contactId ? { ...m, read: true } : m)),
+            },
+          }
+        : prev
+    );
+  }, []);
+
+  const handlePlanEvent = (kind: PlannedEventKind, guestIds: string[], at: number) => {
+    if (stateRef.current.money < EVENT_KINDS[kind].price || stateRef.current.plannedEvent) return;
+    soundEngine.playCelebrate();
+    setState((prev) => planEvent(prev, kind, guestIds, at));
+    pushToast(`${EVENT_KINDS[kind].label}: заплановано`, 'Гості прийдуть самі, коли настане час', 'success');
+  };
+
+  const handleCancelEvent = () => {
+    soundEngine.playTap();
+    setState((prev) =>
+      prev.plannedEvent ? { ...prev, money: prev.money + EVENT_KINDS[prev.plannedEvent.kind].price, plannedEvent: null } : prev
+    );
   };
 
   const handleImportHouseCode = (code: string): boolean => {
@@ -4214,7 +4240,7 @@ export default function App() {
           onCycleWallMode={handleCycleWallMode}
           onCycleCamera={handleCycleCamera}
         />
-        <WorldRail onOpenDrawer={handleOpenDrawer} eventsReady={eventsReady} />
+        <WorldRail onOpenDrawer={handleOpenDrawer} phoneNews={eventsReady || unreadMessages(state) > 0} />
         <NotificationBell
           unread={notifUnread}
           open={notifOpen}
@@ -5322,6 +5348,10 @@ export default function App() {
           onEndLeave={handleEndLeave}
           onToggleDaycare={handleToggleDaycare}
           onToggleNanny={handleToggleNanny}
+          onOpenContact={(id) => {
+            soundEngine.playTap();
+            setContactId(id);
+          }}
           onGoToSchool={handleGoToSchool}
           onDoHomework={(id) => handleDoHomework(id)}
           onGoToPartTimeJob={handleGoToPartTimeJob}
@@ -5439,19 +5469,66 @@ export default function App() {
         />
       )}
 
-      {(activeDrawer === 'events' || activeDrawer === 'social' || activeDrawer === 'packs') && (
-        <CommunityDrawer
-          initialTab={activeDrawer}
+      {activeDrawer === 'phone' && (
+        <PhoneDrawer
           state={state}
+          activeSim={activeSim}
+          page={phonePage}
+          onPage={setPhonePage}
+          onOpenContact={(id) => {
+            soundEngine.playTap();
+            setContactId(id);
+          }}
+          onReadMessages={handleReadMessages}
+          onSendLetter={handleSendLetter}
+          onPlanEvent={handlePlanEvent}
+          onCancelEvent={handleCancelEvent}
           onClaimEvent={handleClaimEvent}
           onInstallPack={handleInstallPack}
-          onInviteFriend={handleInviteFriend}
-          onVisitFriend={handleVisitFriend}
-          onReturnHome={handleReturnHome}
-          onSendGift={handleSendGift}
-          onHostParty={handleHostParty}
           onImportHouseCode={handleImportHouseCode}
           onClose={() => setActiveDrawer(null)}
+        />
+      )}
+
+      {contactId && mode === 'live' && activeSim && (
+        <ContactCard
+          state={state}
+          activeSim={activeSim}
+          contactId={contactId}
+          onClose={() => setContactId(null)}
+          onCall={handleCall}
+          onOpenLetters={(id) => {
+            handleReadMessages(activeSim.id, id);
+            setContactId(null);
+            setPhonePage(`chat:${id}`);
+            setActiveDrawer('phone');
+          }}
+          onInvite={(friend) => {
+            setContactId(null);
+            handleInviteFriend(friend);
+          }}
+          onAskToLeave={(id) => {
+            setContactId(null);
+            handleAskToLeave(id);
+          }}
+          onVisit={(friendId) => {
+            setContactId(null);
+            handleVisitFriend(friendId);
+          }}
+          onReturnHome={() => {
+            setContactId(null);
+            handleReturnHome();
+          }}
+          onGift={handleGiveGift}
+          onInteract={(id, def) => {
+            setContactId(null);
+            setActiveDrawer(null);
+            handleRunSocialInteraction(id, def);
+          }}
+          onControl={(id) => {
+            setContactId(null);
+            handleSelectSim(id);
+          }}
         />
       )}
 

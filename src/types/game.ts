@@ -77,10 +77,8 @@ export type ActiveDrawer =
   | 'cas'
   | 'skills'
   | 'family'
-  | 'events'
-  | 'social'
+  | 'phone'
   | 'scenarios'
-  | 'packs'
   | 'settings';
 
 export type BuildCategory =
@@ -314,6 +312,7 @@ export interface SimRelationship {
   today?: { day: number; friendship: number; romance: number; used: Record<string, number> };
   dates?: number;
   lastDateDay?: number;
+  lastGiftDay?: number;
   /** Day they became a couple, got engaged or married */
   roleSinceDay?: number;
   /** The step that was turned down, and when */
@@ -393,6 +392,7 @@ export interface SimAction {
     | 'school_day'
     | 'daycare'
     | 'escort'
+    | 'phone_call'
     | 'escorted'
     | 'part_time_shift'
     | 'do_homework'
@@ -799,7 +799,6 @@ export interface FriendProfile {
   appearance: SimAppearance;
   house: HouseLayout;
   giftsSent: number;
-  lastGiftDay?: number;
   lastVisitDay?: number;
 }
 
@@ -859,7 +858,37 @@ export interface ChildcareState {
   aloneDay?: number;
 }
 
+export interface PhoneMessage {
+  id: string;
+  /** The Sim of the household this conversation belongs to */
+  simId: string;
+  contactId: string;
+  mine: boolean;
+  kind?: 'howareyou' | 'thinking' | 'plans';
+  text: string;
+  /** Hours since day 0 */
+  at: number;
+  read: boolean;
+}
+
+export interface PhoneState {
+  messages: PhoneMessage[];
+  pending: Array<{ simId: string; contactId: string; kind: 'howareyou' | 'thinking' | 'plans'; at: number }>;
+}
+
+export type PlannedEventKind = 'party' | 'birthday' | 'date';
+export interface PlannedEvent {
+  id: string;
+  kind: PlannedEventKind;
+  hostId: string;
+  guestIds: string[];
+  /** Hours since day 0 */
+  at: number;
+}
+
 export interface GameState {
+  phone?: PhoneState;
+  plannedEvent?: PlannedEvent | null;
   childcare?: ChildcareState;
   version: number;
   money: number;

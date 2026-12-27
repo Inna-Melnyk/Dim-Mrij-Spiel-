@@ -1,5 +1,6 @@
 import { formatDays, nextDayPhrase } from './weekdays';
 import { computeRoomIds } from './rooms';
+import { answerLetter, applyRemote, EVENT_KINDS, getContact, neighbourSim, newsOf } from './contacts';
 import {
   applySocial,
   COMPAT,
@@ -501,6 +502,28 @@ export function getMealQualityLabel(q: 'home' | 'tasty' | 'chef'): string {
     default:
       return 'Домашня';
   }
+}
+
+/** A guest arriving at the gate and walking up to the house. */
+export function welcomeGuest(friend: FriendProfile, until: number, house: HouseLayout, sims: SimCharacter[], place = 0): SimCharacter {
+  return enqueueSimActions(
+    { ...neighbourSim(friend), visitUntil: until },
+    [
+      {
+        id: `guest_in_${friend.id}`,
+        label: 'Заходить у гості',
+        targetX: 4.6 + (place % 3) * 0.9,
+        targetZ: 9.4 - Math.floor(place / 3) * 0.9,
+        durationSec: 0.25,
+        elapsedSec: 0,
+        needEffects: {},
+        animation: 'idle',
+        isWalkOnly: true,
+      },
+    ],
+    house,
+    sims
+  );
 }
 
 /** The nanny and the daycare teacher: friendly visitors who only look after the little ones. */
@@ -2530,6 +2553,29 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             feedbacks.push(floatingText('eat', x, 2.0, z, `Смачно! +Ситість`, '#34d399'));
           }
 
+          // 2D. A finished phone call (the other side may be anywhere)
+          else if (currentAction.hobbyKind === 'phone_call' && currentAction.targetSimId) {
+            const contact = getContact({ ...prev, relationships, friends }, sim, currentAction.targetSimId, (a, b) => getRelationship(relationships, a, b));
+            if (contact) {
+              const res = applyRemote('phone_call', contact.rel, sim, contact.sim, {
+                day,
+                dayTime: currentDayTime,
+                lifespan: prev.lifespan ?? DEFAULT_LIFESPAN,
+              });
+              const rel: SimRelationship = { ...res.rel, lastInteractionLabel: 'Телефонна розмова', updatedAt: Date.now() };
+              const at = relationships.findIndex((r) => r.pairKey === rel.pairKey);
+              if (at >= 0) relationships[at] = rel;
+              else relationships.push(rel);
+              if (contact.friend) friends = syncFriend(friends, contact.friend.id, relationships);
+              stats.socialChats += 1;
+              events.push({
+                title: `${contact.sim.name.split(' ')[0]}: «${newsOf(contact.sim, day)}»`,
+                subtitle: res.note ?? (res.friendship > 0 ? `Гарна розмова · дружба +${String(res.friendship).replace('.', ',')}` : 'Сьогодні вже наговорилися'),
+                kind: 'info',
+              });
+            }
+          }
+
           // 3. Sim-to-Sim Social Interaction Completion (Friendship, Romance, Trust, Dating, Marriage, Breakup)
           else if (currentAction.socialPayload) {
             const payload = currentAction.socialPayload;
@@ -3944,6 +3990,62 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     friends = friends.map((f) => syncFriend([f], f.id, relationships)[0]);
   }
 
+  // Letters are answered after a while
+  let phone = prev.phone;
+  const answered = (phone?.pending ?? []).filter((p) => currentDayTime >= p.at);
+  if (phone && answered.length > 0) {
+    let messages = phone.messages;
+    for (const p of answered) {
+      const writer = finalSims.find((s) => s.id === p.simId);
+      const contact = writer && getContact({ ...prev, sims: finalSims, relationships, friends }, writer, p.contactId, (a, b) => getRelationship(relationships, a, b));
+      if (!writer || !contact) continue;
+      const res = applyRemote('letter', contact.rel, writer, contact.sim, { day, dayTime: currentDayTime, lifespan: prev.lifespan ?? DEFAULT_LIFESPAN });
+      const rel: SimRelationship = { ...res.rel, updatedAt: Date.now() };
+      relationships = [...relationships.filter((r) => r.pairKey !== rel.pairKey), rel];
+      if (contact.friend) friends = syncFriend(friends, contact.friend.id, relationships);
+      messages = answerLetter({ messages }, p, contact.sim, rel, day, currentDayTime);
+      events.push({ title: `Лист від: ${contact.sim.name.split(' ')[0]}`, subtitle: messages[messages.length - 1].text, kind: 'info' });
+    }
+    phone = { messages, pending: phone.pending.filter((p) => !answered.includes(p)) };
+  }
+
+  // A planned get-together begins: the invited guests come through the gate
+  let plannedEvent = prev.plannedEvent ?? null;
+  if (plannedEvent && currentDayTime >= plannedEvent.at && !isVisiting) {
+    const plan = plannedEvent;
+    const kind = EVENT_KINDS[plan.kind];
+    const partyHouse: HouseLayout = { ...prev.house, furniture: houseFurniture };
+    const coming = plan.guestIds
+      .map((id) => friends.find((f) => f.id === id))
+      .filter((f): f is FriendProfile => Boolean(f));
+    coming.forEach((friend, i) => {
+      const until = plan.at + kind.hours;
+      const here = finalSims.find((s) => s.visitorFriendId === friend.id);
+      if (here) {
+        finalSims = finalSims.map((s) => (s.id === here.id ? { ...s, visitUntil: Math.max(s.visitUntil ?? 0, until) } : s));
+        return;
+      }
+      const guest = welcomeGuest(friend, until, partyHouse, finalSims, i);
+      for (const s of finalSims) {
+        if (s.isVisitor || relationships.some((r) => r.pairKey === makePairKey(s.id, guest.id))) continue;
+        relationships.push({ ...getRelationship(relationships, s.id, guest.id), friendship: friend.friendship, lastDay: day });
+      }
+      finalSims = [...finalSims, guest];
+    });
+    const mood = plan.kind === 'date' ? 'romantic' : 'excited';
+    finalSims = finalSims.map((s) => {
+      const joins = plan.kind === 'date' ? s.id === plan.hostId || plan.guestIds.includes(s.visitorFriendId ?? '') : true;
+      return joins ? { ...s, moodlets: appendMoodlet(s.moodlets, mood, kind.label, currentDayTime, kind.hours) } : s;
+    });
+    if (plan.kind !== 'date') stats.partiesHosted += 1;
+    events.push({
+      title: `${kind.icon} ${kind.label} починається!`,
+      subtitle: `Приходять: ${coming.map((f) => f.name.split(' ')[0]).join(', ')}`,
+      kind: 'reward',
+    });
+    plannedEvent = null;
+  }
+
   // Guests have a life of their own: after a while they say goodbye and walk home
   if (!isVisiting && finalSims.some(isGuest)) {
     const door = { x: LOT_GATE_CELL.x + 0.5, z: LOT_GATE_CELL.z + 0.5 };
@@ -4141,6 +4243,8 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     ...prev,
     childcare,
     invitedFriendId,
+    phone,
+    plannedEvent,
     money,
     day,
     timeOfDay,
