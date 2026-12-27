@@ -271,7 +271,7 @@ const REL_EN: Record<string, string> = {
   Друзі: 'Friends',
   'Найкращі друзі': 'Best friends',
   'Справжнє кохання': 'True love',
-  'Закохана пара': 'Couple in love',
+  Закоханість: 'In love',
   Симпатія: 'Crush',
 };
 

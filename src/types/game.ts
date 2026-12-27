@@ -271,7 +271,10 @@ export interface ServedMealState {
 
 export type SocialTone = 'friendly' | 'funny' | 'romantic' | 'conflict';
 
-export type FamilyRoleId = 'none' | 'partner' | 'spouse' | 'parent' | 'child' | 'sibling';
+export type FamilyRoleId = 'none' | 'partner' | 'fiance' | 'spouse' | 'parent' | 'child' | 'sibling';
+
+/** What Sims like (or cannot stand) to talk about. */
+export type TopicId = 'art' | 'sport' | 'food' | 'tech' | 'nature' | 'music' | 'books' | 'fashion';
 
 export interface SocialInteractionDef {
   id: string;
@@ -292,6 +295,8 @@ export interface SocialInteractionDef {
   triggersEmotion?: SimEmotionId;
   triggersPregnancy?: boolean;
   isBellyTalk?: boolean;
+  topic?: TopicId;
+  cost?: number;
 }
 
 export interface SimRelationship {
@@ -302,6 +307,17 @@ export interface SimRelationship {
   romance: number; // 0..100
   trust?: number; // 0..100
   familyRole?: FamilyRoleId;
+  /** Conversations so far; after a few the two know how well they match */
+  talks?: number;
+  /** Last game day they spoke, and what that day already brought */
+  lastDay?: number;
+  today?: { day: number; friendship: number; romance: number; used: Record<string, number> };
+  dates?: number;
+  lastDateDay?: number;
+  /** Day they became a couple, got engaged or married */
+  roleSinceDay?: number;
+  /** The step that was turned down, and when */
+  refused?: { id: string; day: number };
   lastInteractionLabel?: string;
   lastDeltaText?: string;
   updatedAt: number;
@@ -395,6 +411,9 @@ export interface SimAction {
   carryColor?: string;
   isWalkOnly?: boolean;
   socialPayload?: {
+    defId?: string;
+    topic?: TopicId;
+    cost?: number;
     targetSimId: string;
     friendshipDelta: number;
     romanceDelta: number;
@@ -486,6 +505,8 @@ export interface SimCharacter {
   memories?: SimMemory[];
   isVisitor?: boolean;
   visitorFriendId?: string;
+  /** A guest goes home at this day-time (hours since day 0). */
+  visitUntil?: number;
   /** The hired nanny (always a visitor as well) and the day-time she arrived. */
   isNanny?: boolean;
   nannySince?: number;
@@ -778,6 +799,7 @@ export interface FriendProfile {
   appearance: SimAppearance;
   house: HouseLayout;
   giftsSent: number;
+  lastGiftDay?: number;
   lastVisitDay?: number;
 }
 

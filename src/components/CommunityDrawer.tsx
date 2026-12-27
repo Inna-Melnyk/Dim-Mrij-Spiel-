@@ -229,7 +229,7 @@ export const CommunityDrawer: React.FC<CommunityDrawerProps> = ({
                 <div>
                   <h3 className="text-sm font-bold text-white">Домашня вечірка з друзями</h3>
                   <p className="text-xs text-slate-400">
-                    Підвищує Спілкування і Розваги всіх мешканців та +15 дружби з усіма сусідами (§120)
+                    Підвищує Спілкування і Розваги всіх мешканців та +3 дружби з усіма сусідами (§120)
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -328,7 +328,7 @@ export const CommunityDrawer: React.FC<CommunityDrawerProps> = ({
                                 <div className="flex items-center justify-between text-[11px]">
                                   <span className="text-slate-300">Дружба</span>
                                   <span className="font-mono-num text-emerald-300">
-                                    {rel.friendship > 0 ? `+${rel.friendship}` : rel.friendship}
+                                    {Math.round(rel.friendship)}
                                   </span>
                                 </div>
                                 <div className="mt-0.5 h-1.5 rounded-full bg-white/10 overflow-hidden">
@@ -345,7 +345,7 @@ export const CommunityDrawer: React.FC<CommunityDrawerProps> = ({
                               <div>
                                 <div className="flex items-center justify-between text-[11px]">
                                   <span className="text-slate-300">Романтика</span>
-                                  <span className="font-mono-num text-rose-300">{rel.romance}%</span>
+                                  <span className="font-mono-num text-rose-300">{Math.round(rel.romance)}%</span>
                                 </div>
                                 <div className="mt-0.5 h-1.5 rounded-full bg-white/10 overflow-hidden">
                                   <div
