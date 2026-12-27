@@ -15,6 +15,7 @@ import {
   Settings,
   Shrub,
   Sofa,
+  Split,
   Trash2,
   TreeDeciduous,
   TreePine,
@@ -25,11 +26,12 @@ import {
   X,
 } from 'lucide-react';
 import { isTownSpotFree, NEW_FAMILY_MONEY, TOWN_DECOR_KINDS, TOWN_DECOR_LIMIT, TOWN_LOTS, TownLotDef } from '../data/town';
-import { familyFunds, homeOffer, householdHouse, householdSims, houseLook, lotOwner, townDecor } from '../engine/town';
+import { familyFunds, homeOffer, householdHouse, householdSims, houseLook, isGrownUp, lotOwner, townDecor } from '../engine/town';
 import { TownMap } from '../three/townMap';
 import { TownLotView } from '../three/townScene';
 import { GameState, Household, SimCharacter, TownDecor, TownDecorKind } from '../types/game';
 import { FamilyDraft, FamilyEditor } from './FamilyEditor';
+import { SplitDialog } from './HousingDialog';
 import { SimPortrait, usePortrait } from '../ui/hud/SimPortrait';
 
 type TownMode = 'play' | 'build' | 'move' | 'edit';
@@ -47,6 +49,9 @@ interface Props {
   onUpdateFamily: (householdId: string, draft: FamilyDraft) => void;
   onRemoveFamily: (householdId: string) => void;
   onClearLot: (lotId: string) => void;
+  onSplit: (householdId: string, leaving: string[], share: number) => void;
+  /** A family that has just moved out and looks for a home */
+  seeker?: string | null;
   onOpenSettings: () => void;
 }
 
@@ -198,6 +203,8 @@ export const TownScreen: React.FC<Props> = ({
   onUpdateFamily,
   onRemoveFamily,
   onClearLot,
+  onSplit,
+  seeker,
   onOpenSettings,
 }) => {
   const town = state.town!;
@@ -205,12 +212,13 @@ export const TownScreen: React.FC<Props> = ({
   const mapRef = useRef<TownMap | null>(null);
   const pinRefs = useRef(new Map<string, HTMLElement>());
   const [narrow, setNarrow] = useState(() => window.innerWidth < 700);
-  const [mode, setMode] = useState<TownMode>('play');
+  const [mode, setMode] = useState<TownMode>(seeker ? 'move' : 'play');
   const [panelOpen, setPanelOpen] = useState(true);
-  const [openFamily, setOpenFamily] = useState(town.activeId);
+  const [openFamily, setOpenFamily] = useState(seeker ?? town.activeId);
   const [openLot, setOpenLot] = useState<string | null>(null);
   /** Open family editor: an existing family, or a new one with the home chosen for it */
   const [editing, setEditing] = useState<{ id?: string; lotId?: string } | null>(null);
+  const [splitting, setSplitting] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -371,6 +379,7 @@ export const TownScreen: React.FC<Props> = ({
   const lotOpen = lots.find((l) => l.lot.id === openLot);
   const chosen = town.households.find((h) => h.id === openFamily) ?? town.households[0];
   const homeless = town.households.filter((h) => !h.lotId);
+  const splitFrom = town.households.find((h) => h.id === splitting);
   const editedFamily = editing?.id ? town.households.find((h) => h.id === editing.id) : undefined;
 
   const tapLot = (lot: TownLotDef, owner?: Household) => {
@@ -559,6 +568,9 @@ export const TownScreen: React.FC<Props> = ({
                       ) : (
                         <>
                           <BigButton icon={Pencil} label="Редагувати" onClick={() => setEditing({ id: h.id })} />
+                          {sims.filter(isGrownUp).length > 1 && (
+                            <ToolButton icon={Split} label="Роз’їхатися" onClick={() => setSplitting(h.id)} />
+                          )}
                           {town.households.length > 1 && (
                             <ToolButton icon={Trash2} label="Видалити родину" onClick={() => setRemoving(h.id)} />
                           )}
@@ -789,6 +801,20 @@ export const TownScreen: React.FC<Props> = ({
           </>
         )}
       </nav>
+
+      {splitFrom && (
+        <SplitDialog
+          members={householdSims(state, splitFrom)}
+          chosen={[]}
+          cash={familyFunds(state, splitFrom).cash}
+          onBack={() => setSplitting(null)}
+          onConfirm={(leaving, share) => {
+            onSplit(splitFrom.id, leaving, share);
+            setSplitting(null);
+            switchMode('move');
+          }}
+        />
+      )}
 
       {editing && (
         <FamilyEditor

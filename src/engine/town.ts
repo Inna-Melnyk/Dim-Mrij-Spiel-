@@ -1,4 +1,4 @@
-import { CATALOG_MAP, WALL_STYLES } from '../data/catalog';
+import { ASPIRATIONS, CATALOG_MAP, WALL_STYLES } from '../data/catalog';
 import { buildLotYard, createInitialGameState } from '../data/content';
 import { buildEmptyLot, buildReadyHome } from '../data/homes';
 import { DEFAULT_TOWN_DECOR, FIRST_LOT_ID, TOWN_DECOR_LIMIT, TOWN_LOTS, TOWN_NAME, TownHouseLook, TownLotDef, NEW_FAMILY_MONEY } from '../data/town';
@@ -15,7 +15,9 @@ import {
   TownDecor,
   TownState,
 } from '../types/game';
+import { neighbourSim, visitorIdOf } from './contacts';
 import { awayPlace } from './gameTime';
+import { getSimAgeGroup } from './lifecycle';
 import { LOT_GATE_CELL } from './lot';
 
 /**
@@ -185,9 +187,10 @@ export interface HomeOffer {
 
 /** What is for sale on a lot, or null when somebody lives there */
 export function homeOffer(town: TownState, lot: TownLotDef): HomeOffer | null {
-  if (lot.kind === 'neighbour' || lotOwner(town, lot.id)) return null;
+  if (lotOwner(town, lot.id)) return null;
   const left = town.vacant?.[lot.id];
   if (left) return { price: homeValue(lot, left), house: left };
+  if (lot.kind === 'neighbour') return null;
   return { price: lot.price ?? 0, house: buildReadyHome(lot.id) };
 }
 
@@ -414,4 +417,136 @@ export function houseLook(house: HouseLayout): TownHouseLook | null {
     wall,
     roof: house.roofColor ?? '#475569',
   };
+}
+
+// --- Living together and moving apart
+
+export const isGrownUp = (s: SimCharacter) => ['young_adult', 'adult', 'elder'].includes(getSimAgeGroup(s));
+
+/** Savings a neighbour brings along when moving in */
+export const NEIGHBOUR_SAVINGS = 2500;
+
+/**
+ * A neighbour becomes a member of the family being played and leaves the neighbourhood: their home
+ * goes on sale, and every bond, message and child keeps pointing at the same person.
+ */
+export function adoptNeighbour(state: GameState, friendId: string, limit = MAX_FAMILY): GameState {
+  const friend = state.friends.find((f) => f.id === friendId);
+  const town = state.town;
+  const guestId = visitorIdOf(friendId);
+  if (!friend || !town || state.visitingFriendId || state.sims.filter((s) => !s.isVisitor).length >= limit) return state;
+  const guest = state.sims.find((s) => s.id === guestId);
+  const base = guest ?? { ...neighbourSim(friend), x: 4.5, z: 15.5, targetX: 4.5, targetZ: 15.5 };
+  // The id without its "visitor" part keeps tastes and views, which are derived from it
+  const rename = (id: string) => (id === guestId ? friendId : id);
+  const member: SimCharacter = {
+    ...base,
+    id: friendId,
+    aspiration: ASPIRATIONS[friend.name.length % ASPIRATIONS.length],
+    isVisitor: undefined,
+    visitorFriendId: undefined,
+    visitUntil: undefined,
+    currentAction: null,
+    actionQueue: [],
+    path: undefined,
+    appearance: { ageGroup: 'adult', ...friend.appearance },
+    careerId: 'designer',
+    careerLevel: 1,
+    careerTitle: 'Без роботи',
+    isUnemployed: true,
+    ageDays: 0,
+    bornOnDay: state.day,
+    memories: [{ id: `mem_in_${state.day}`, day: state.day, text: 'Нова сторінка: спільний дім', emotion: 'happy' }],
+  };
+  const lot = TOWN_LOTS.find((l) => l.friendId === friendId);
+  return {
+    ...state,
+    money: state.money + NEIGHBOUR_SAVINGS,
+    sims: [...state.sims.filter((s) => s.id !== guestId), member].map((s) => ({
+      ...s,
+      parentIds: s.parentIds?.map(rename),
+      pregnancy: s.pregnancy && { ...s.pregnancy, partnerId: rename(s.pregnancy.partnerId) },
+      // Whoever was busy with the guest finishes that conversation
+      currentAction: s.currentAction?.targetSimId === guestId ? null : s.currentAction,
+      actionQueue: s.actionQueue?.filter((a) => a.targetSimId !== guestId),
+    })),
+    relationships: state.relationships.map((r) => {
+      if (r.simAId !== guestId && r.simBId !== guestId) return r;
+      const [simAId, simBId] = [rename(r.simAId), rename(r.simBId)].sort();
+      return { ...r, simAId, simBId, pairKey: `${simAId}::${simBId}` };
+    }),
+    friends: state.friends.filter((f) => f.id !== friendId),
+    phone: state.phone && {
+      ...state.phone,
+      visit: state.phone.visit?.friendId === friendId ? null : state.phone.visit,
+      messages: state.phone.messages.filter((m) => m.contactId !== guestId),
+      pending: state.phone.pending.filter((m) => m.contactId !== guestId),
+    },
+    invitedFriendId: state.invitedFriendId === friendId ? null : state.invitedFriendId,
+    plannedEvent:
+      state.plannedEvent && { ...state.plannedEvent, guestIds: state.plannedEvent.guestIds.filter((id) => id !== friendId) },
+    town: lot ? { ...town, vacant: { ...town.vacant, [lot.id]: friend.house } } : town,
+  };
+}
+
+/** Why these people cannot move out of their family, or null when they can */
+export function splitProblem(sims: SimCharacter[], leaving: string[]): string | null {
+  const go = sims.filter((s) => leaving.includes(s.id));
+  const stay = sims.filter((s) => !leaving.includes(s.id));
+  if (go.length === 0) return 'Оберіть, хто переїжджає';
+  if (stay.length === 0) return 'Хтось має залишитися вдома';
+  if (!go.some(isGrownUp)) return 'Діти не можуть переїхати самі';
+  if (!stay.some(isGrownUp)) return 'Вдома має залишитися дорослий';
+  return null;
+}
+
+/** Part of a family starts a household of its own, with a share of the money, in the reserve */
+export function splitFamily(state: GameState, householdId: string, leaving: string[], share: number): GameState {
+  const h = state.town?.households.find((x) => x.id === householdId);
+  if (!h || state.visitingFriendId) return state;
+  const home = h.parked ?? parkFamily(state);
+  const members = home.sims.filter((s) => !s.isVisitor);
+  if (splitProblem(members, leaving)) return state;
+  const go = members.filter((s) => leaving.includes(s.id));
+  const money = Math.max(0, Math.min(home.money, Math.round(share)));
+  const own = new Set(leaving);
+  const links = new Set(state.friends.map((f) => visitorIdOf(f.id)));
+  const branch: ParkedFamily = {
+    ...home,
+    sims: arriveAtGate(go),
+    money,
+    selectedSimId: go[0].id,
+    // Bonds among themselves and with neighbours
+    relationships: home.relationships.filter(
+      (r) => (own.has(r.simAId) || links.has(r.simAId)) && (own.has(r.simBId) || links.has(r.simBId))
+    ),
+    phone: undefined,
+    plannedEvent: null,
+    housingChoice: undefined,
+    childcare: undefined,
+    invitedFriendId: null,
+    activeScenarioId: null,
+  };
+  const left = updateFamily(
+    state,
+    householdId,
+    h.name,
+    members.filter((s) => !leaving.includes(s.id)),
+    home.relationships
+  );
+  const poorer = h.parked
+    ? {
+        ...left,
+        town: {
+          ...left.town!,
+          households: left.town!.households.map((x) =>
+            x.id === householdId ? { ...x, parked: { ...x.parked!, money: x.parked!.money - money } } : x
+          ),
+        },
+      }
+    : { ...left, money: left.money - money };
+  // A second family of the same name would be hard to tell apart: another surname of the couple comes first
+  const taken = new Set(state.town!.households.map((x) => x.name));
+  const names = go.filter(isGrownUp).map((s) => familyNameOf([s]));
+  return addHousehold(poorer, branch, names.find((n) => !taken.has(n)) ?? `${names[0]}-молодші`);
 }

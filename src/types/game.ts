@@ -963,6 +963,8 @@ export interface GameState {
   town?: TownState;
   phone?: PhoneState;
   plannedEvent?: PlannedEvent | null;
+  /** A couple that has just married, or decided to live together, is choosing where */
+  housingChoice?: { simId: string; partnerId: string; wedding: boolean };
   childcare?: ChildcareState;
   version: number;
   money: number;

@@ -43,7 +43,7 @@ export const TOWN_LOT_HALF = 5.8;
 
 export const TOWN_LOTS: TownLotDef[] = [
   { id: 'lot_quay_1', name: 'Ділянка біля озера', kind: 'empty', price: 4500, x: -20.2, z: 24.2, turn: 0 },
-  { id: 'lot_quay_4', name: 'Дім Олени', kind: 'neighbour', friendId: 'friend_olena', x: -7, z: 24.2, turn: 0 },
+  { id: 'lot_quay_4', name: 'Дім Олени', kind: 'neighbour', land: 5000, friendId: 'friend_olena', x: -7, z: 24.2, turn: 0 },
   { id: FIRST_LOT_ID, name: 'Ділянка на набережній', kind: 'empty', price: 4500, x: 6.2, z: 24.2, turn: 0 },
   {
     id: 'lot_quay_3',
@@ -69,8 +69,8 @@ export const TOWN_LOTS: TownLotDef[] = [
     turn: 1,
     look: { size: 'm', shape: 'cross', wall: '#f1ebdf', roof: '#454b55' },
   },
-  { id: 'lot_park_2', name: 'Дім Максима', kind: 'neighbour', friendId: 'friend_maksym', x: 24.2, z: -6.4, turn: 1 },
-  { id: 'lot_field_1', name: 'Дім Софії', kind: 'neighbour', friendId: 'friend_sofiia', x: 42.4, z: 6.4, turn: 1 },
+  { id: 'lot_park_2', name: 'Дім Максима', kind: 'neighbour', land: 5000, friendId: 'friend_maksym', x: 24.2, z: -6.4, turn: 1 },
+  { id: 'lot_field_1', name: 'Дім Софії', kind: 'neighbour', land: 5000, friendId: 'friend_sofiia', x: 42.4, z: 6.4, turn: 1 },
   { id: 'lot_field_2', name: 'Ділянка на околиці', kind: 'empty', price: 2000, x: 42.4, z: 24.2, turn: 1 },
   { id: 'lot_field_3', name: 'Ділянка біля поля', kind: 'empty', price: 1500, x: 42.4, z: -6.4, turn: 1 },
   {
@@ -85,7 +85,7 @@ export const TOWN_LOTS: TownLotDef[] = [
     turn: 1,
     look: { size: 's', shape: 'gable', wall: '#efe3c8', roof: '#8a4a38' },
   },
-  { id: 'lot_river_2', name: 'Дім Дмитра', kind: 'neighbour', friendId: 'friend_dmytro', x: -58, z: 8.4, turn: 1 },
+  { id: 'lot_river_2', name: 'Дім Дмитра', kind: 'neighbour', land: 5000, friendId: 'friend_dmytro', x: -58, z: 8.4, turn: 1 },
 ];
 
 // --- Map layout shared by the drawing and by the rules for placing things
