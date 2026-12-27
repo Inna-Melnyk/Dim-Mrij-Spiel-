@@ -2,6 +2,7 @@ import { formatDays, nextDayPhrase } from './weekdays';
 import { computeRoomIds } from './rooms';
 import { answerLetter, applyRemote, EVENT_KINDS, getContact, guestStay, neighbourSim, newsOf, visitorIdOf } from './contacts';
 import { CROP_SEASON, holidayOn, rollWeather, seasonOf } from './seasons';
+import { petsStep } from './pets';
 import { townLifeStep } from './outings';
 import { addTally, dailyLifeStep, hasPerk, leavesWithin, perkDecay, pressingNeed } from './dailyLife';
 import { homeCareStep, usableHouse } from './homeCare';
@@ -1666,7 +1667,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
   const res = stepWorld(prev, realDtSec);
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  return townLifeStep(prev, dailyLifeStep(prev, homeCareStep(prev, res, dt), dt), dt);
+  return petsStep(prev, townLifeStep(prev, dailyLifeStep(prev, homeCareStep(prev, res, dt), dt), dt), dt);
 }
 
 function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {

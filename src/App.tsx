@@ -83,6 +83,17 @@ import {
 import { OUTING_MAP, OutingId } from './data/outings';
 import { outingAction, outingProblem, snowmanSpot, tripProblem } from './engine/outings';
 import { seasonOf } from './engine/seasons';
+import {
+  adoptPet,
+  BOWL_PORTIONS,
+  fillBowlAction,
+  PET_FOOD_PRICE,
+  petAction,
+  PetCare,
+  petMood,
+  rehomePet,
+  renamePet,
+} from './engine/pets';
 import { ChanceDialog } from './components/ChanceDialog';
 import { buyReward, decideChance, dropWish, pendingCard } from './engine/dailyLife';
 import { HousingDialog } from './components/HousingDialog';
@@ -202,7 +213,8 @@ import {
 } from './types/game';
 
 interface ContextMenuState {
-  kind: 'furniture' | 'sim' | 'self';
+  kind: 'furniture' | 'sim' | 'self' | 'pet';
+  petId?: string;
   title: string;
   subtitle: string;
   screenX: number;
@@ -4217,6 +4229,25 @@ export default function App() {
     setHomeSeeker(families[families.length - 1].id);
   };
 
+  const handlePetClick = (petId: string, screenX: number, screenY: number) => {
+    const cur = stateRef.current;
+    const pet = cur.pets?.find((p) => p.id === petId);
+    if (!pet || mode !== 'live' || blockedWhileAway(cur.selectedSimId)) return;
+    soundEngine.playTap();
+    setContextMenu({ kind: 'pet', title: pet.name, subtitle: '', screenX, screenY, petId });
+  };
+
+  const handlePetCare = (petId: string, care: PetCare) => {
+    soundEngine.playTap();
+    setContextMenu(null);
+    setState((prev) => {
+      const pet = prev.pets?.find((p) => p.id === petId);
+      if (!pet) return prev;
+      const act = petAction(pet, care, prev.day);
+      return { ...prev, sims: prev.sims.map((s) => (s.id === prev.selectedSimId ? enqueueSimActions(s, [act], prev.house, prev.sims) : s)) };
+    });
+  };
+
   const handleTrip = (placeId: OutingId, simIds: string[], friendId?: string) => {
     const cur = stateRef.current;
     const place = OUTING_MAP[placeId];
@@ -4532,6 +4563,8 @@ export default function App() {
         fire={state.visitingFriendId ? undefined : state.fire}
         powerOff={!state.visitingFriendId && state.bills?.powerOff}
         pins={scenePins}
+        pets={state.visitingFriendId ? undefined : state.pets}
+        onPetClick={handlePetClick}
         sims={state.sims}
         selectedSimId={state.selectedSimId}
         day={state.day}
@@ -4825,6 +4858,20 @@ export default function App() {
           }
         } else if (contextMenu.kind === 'furniture' && liveFurn && liveItem && activeSim) {
           if (liveItem.isMailbox && due) nodes.push(payNode);
+          if (liveFurn.catalogId === 'pet_bowl') {
+            info = liveFurn.petFood ? `Порцій: ${liveFurn.petFood}` : 'Порожня';
+            nodes.push({
+              id: 'fill_bowl',
+              label: 'Насипати корму',
+              hint: `−§${PET_FOOD_PRICE}`,
+              icon: '🥣',
+              locked: liveFurn.petFood === BOWL_PORTIONS ? 'Повна' : state.money < PET_FOOD_PRICE ? 'Бракує грошей' : undefined,
+              onSelect: () => {
+                enqueueForSim(activeSim.id, [fillBowlAction(activeHouse, liveFurn, activeSim)]);
+                setContextMenu(null);
+              },
+            });
+          }
           const fid = liveFurn.instanceId;
           const skills = activeSim.skills;
 
@@ -5418,6 +5465,25 @@ export default function App() {
           }
         }
 
+        const livePet = contextMenu.kind === 'pet' ? state.pets?.find((p) => p.id === contextMenu.petId) : undefined;
+        if (livePet && activeSim) {
+          const stage = getSimAgeGroup(activeSim);
+          info = petMood(livePet);
+          infoColor = livePet.needs.food < 25 ? '#fda4af' : '#fcd34d';
+          const care = (id: PetCare, label: string, icon: string, hint?: string, locked?: string) =>
+            nodes.push({ id: `pet_${id}`, label, icon, hint, locked, onSelect: () => handlePetCare(livePet.id, id) });
+          if (!['newborn', 'infant'].includes(stage)) {
+            care('stroke', 'Погладити', '🤍');
+            if (stage !== 'toddler') {
+              care('play', 'Погратися', livePet.kind === 'cat' ? '🧶' : '🎾');
+              care('feed', 'Нагодувати', '🍖', `−§${PET_FOOD_PRICE}`, state.money < PET_FOOD_PRICE ? 'Бракує грошей' : undefined);
+              if (livePet.tricks < 3) care('train', 'Вчити трюк', '🎓', `${Math.floor(livePet.tricks)}/3`);
+              if (livePet.tricks >= 1) care('show', 'Показати трюк', '🎪');
+              if (livePet.kind === 'dog' && stage !== 'child') care('walk', 'Погуляти', '🦮', '50 хв');
+            }
+          }
+        }
+
         if (contextMenu.kind === 'sim' && liveTargetSim && liveRel && liveRelStatus && activeSim) {
           const activeStage = getSimAgeGroup(activeSim);
           const targetStage = getSimAgeGroup(liveTargetSim);
@@ -5698,7 +5764,7 @@ export default function App() {
 
         return (
           <PieMenu
-            key={`${contextMenu.kind}-${contextMenu.furnitureId ?? contextMenu.targetSimId ?? ''}-${contextMenu.screenX}-${contextMenu.screenY}`}
+            key={`${contextMenu.kind}-${contextMenu.furnitureId ?? contextMenu.targetSimId ?? contextMenu.petId ?? ''}-${contextMenu.screenX}-${contextMenu.screenY}`}
             x={contextMenu.screenX}
             y={contextMenu.screenY}
             title={
@@ -5898,6 +5964,13 @@ export default function App() {
           onPlanEvent={handlePlanEvent}
           onCancelEvent={handleCancelEvent}
           onPayBill={handlePayBill}
+          onAdoptPet={(pet, name) => {
+            soundEngine.playCelebrate();
+            setState((prev) => adoptPet(prev, pet, name));
+            pushToast(`${name.trim() || pet.name} тепер удома`, 'Погладьте й нагодуйте нового друга', 'reward');
+          }}
+          onRenamePet={(id, name) => setState((prev) => renamePet(prev, id, name))}
+          onRehomePet={(id) => setState((prev) => rehomePet(prev, id))}
           onTrip={handleTrip}
           onAutopay={(on) => setState((prev) => setAutopay(prev, on))}
           onClaimEvent={handleClaimEvent}

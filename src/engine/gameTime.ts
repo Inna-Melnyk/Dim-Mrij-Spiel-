@@ -207,7 +207,7 @@ function realisticMinutes(action: SimAction): number | null {
   if (action.isWalkOnly || action.hobbyKind === 'change_look' || action.chainId) return null;
   if (action.hobbyKind === 'work_shift') return null; // runs until the level's closing hour (engine/gameLogic.ts)
   if (action.hobbyKind === 'daycare') return null; // until closing time
-  if (/^(repair|clean|fire|steal|snowman)_\d/.test(action.id)) return null; // set by engine/homeCare.ts and the menus
+  if (/^(repair|clean|fire|steal|snowman|pet_[a-z]+)_\d/.test(action.id)) return null; // set by engine/homeCare.ts and the menus
   if (action.hobbyKind === 'outing') return null; // data/outings.ts
   if (action.hobbyKind === 'phone_call') return 15;
   if (action.hobbyKind === 'escort' || action.hobbyKind === 'escorted') return null; // engine/daycareTrips.ts

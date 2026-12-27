@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, House, LucideIcon, Mail, MapPin, Package, PartyPopper, Receipt, Upload, Users, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, House, LucideIcon, Mail, MapPin, Package, PartyPopper, PawPrint, Receipt, Upload, Users, X } from 'lucide-react';
 import { CONTENT_PACKS } from '../data/catalog';
 import { GAME_EVENTS } from '../data/content';
 import { EVENT_KINDS, eventSlots, getContact, LetterKind, LETTERS, pendingVisit, visitorIdOf, waitsForReply } from '../engine/contacts';
@@ -9,12 +9,13 @@ import { billAmount, billDue } from '../engine/homeCare';
 import { FRIEND_STAGE } from '../engine/social';
 import { weekdayName } from '../engine/weekdays';
 import { pad2 } from '../engine/career';
-import { GameEvent, GameState, PlannedEventKind, SimCharacter } from '../types/game';
+import { GameEvent, GameState, Pet, PlannedEventKind, SimCharacter } from '../types/game';
 import { OutingId } from '../data/outings';
+import { PetsPage } from './PetsPage';
 import { TripPage } from './TripPage';
 import { SimPortrait } from '../ui/hud/SimPortrait';
 
-export type PhonePage = 'home' | 'contacts' | 'organize' | 'town' | 'letters' | 'packs' | 'blueprint' | 'bills' | 'trip' | `chat:${string}`;
+export type PhonePage = 'home' | 'contacts' | 'organize' | 'town' | 'letters' | 'packs' | 'blueprint' | 'bills' | 'trip' | 'pets' | `chat:${string}`;
 
 interface Props {
   state: GameState;
@@ -28,6 +29,9 @@ interface Props {
   onPlanEvent: (kind: PlannedEventKind, guestIds: string[], at: number) => void;
   onCancelEvent: () => void;
   onTrip: (place: OutingId, simIds: string[], friendId?: string) => void;
+  onAdoptPet: (pet: Pet, name: string) => void;
+  onRenamePet: (id: string, name: string) => void;
+  onRehomePet: (id: string) => void;
   onPayBill: () => void;
   onAutopay: (on: boolean) => void;
   onClaimEvent: (event: GameEvent) => void;
@@ -59,7 +63,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
 
   const TITLE: Record<string, string> = {
     home: 'Телефон', contacts: 'Контакти', organize: 'Організувати подію', town: 'Події містечка',
-    letters: 'Повідомлення', bills: 'Рахунки', trip: 'Вийти в місто', packs: 'Набори', blueprint: 'Обмін будинками',
+    letters: 'Повідомлення', bills: 'Рахунки', trip: 'Вийти в місто', pets: 'Улюбленці', packs: 'Набори', blueprint: 'Обмін будинками',
   };
   const title = chatWith ? contactOf(chatWith)?.sim.name ?? 'Повідомлення' : TITLE[page];
   const back = () => onPage(chatWith ? 'letters' : 'home');
@@ -87,6 +91,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
                 { id: 'trip', icon: MapPin, color: '#5eead4', label: 'Вийти в місто', hint: 'Кав’ярня, кіно, озеро, спортзал' },
                 { id: 'organize', icon: PartyPopper, color: '#f472b6', label: 'Організувати подію', hint: state.plannedEvent ? `${EVENT_KINDS[state.plannedEvent.kind].label}: ${when(state.plannedEvent.at)}` : 'Вечірка, свято, побачення' },
                 { id: 'letters', icon: Mail, color: '#7dd3fc', label: 'Повідомлення', hint: unread ? `Нових: ${unread}` : 'Листування з друзями', dot: unread > 0 },
+                { id: 'pets', icon: PawPrint, color: '#fda4af', label: 'Улюбленці', hint: state.pets?.length ? state.pets.map((p) => p.name).join(', ') : 'Кіт чи собака з притулку', dot: state.pets?.some((p) => p.needs.food < 20) },
                 { id: 'bills', icon: Receipt, color: '#fdba74', label: 'Рахунки', hint: due ? `До сплати §${due}` : state.bills?.autopay ? 'Сплачуються самі' : 'Усе сплачено', dot: due > 0 },
                 { id: 'town', icon: CalendarDays, color: '#fbbf24', label: 'Події містечка', hint: townReady ? 'Нагорода чекає!' : 'Ярмарок, вечірка під зорями', dot: townReady },
                 { id: 'packs', icon: Package, color: '#a3e635', label: 'Набори', hint: 'Нові меблі й оздоблення' },
@@ -110,6 +115,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
 
         {page === 'contacts' && <Contacts state={state} activeSim={activeSim} onOpen={props.onOpenContact} />}
         {page === 'trip' && <TripPage key={activeSim.id} state={state} activeSim={activeSim} onGo={props.onTrip} />}
+        {page === 'pets' && <PetsPage state={state} onAdopt={props.onAdoptPet} onRename={props.onRenamePet} onRehome={props.onRehomePet} />}
         {page === 'organize' && <Organize {...props} />}
         {page === 'bills' && (
           <div className="space-y-2.5">

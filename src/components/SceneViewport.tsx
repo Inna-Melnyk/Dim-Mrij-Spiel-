@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { followSeason, setSeason, Snowfall, underRoof } from '../three/season';
+import { PetActors } from '../three/pets';
 import { HomeEffects } from '../three/homeEffects';
 import { computeRoomIds } from '../engine/rooms';
 import { isRoofRectSupported, ROOF_POST_RE, roofCoversRoom } from '../engine/roofSupport';
@@ -87,6 +88,7 @@ import {
   CameraPreset,
   FloatingFeedback,
   GameState,
+  Pet,
   GameMode,
   HouseLayout,
   RoofSection,
@@ -139,6 +141,8 @@ interface SceneViewportProps {
   fire?: GameState['fire'];
   /** Unpaid bill: no lamp shines */
   powerOff?: boolean;
+  pets?: Pet[];
+  onPetClick?: (id: string, screenX: number, screenY: number) => void;
   /** Round signs over things that need the player */
   pins?: ScenePin[];
   onFloorClick: (gridX: number, gridZ: number, worldX: number, worldZ: number) => void;
@@ -954,6 +958,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     scene.add(homeEffects.group);
     const snowfall = new Snowfall();
     scene.add(snowfall.points);
+    const petActors = new PetActors();
+    scene.add(petActors.group);
 
     // Translucent 3D wall/door/window placement preview on hovered grid edge
     const wallGhost = new THREE.Mesh(
@@ -2320,6 +2326,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       // 5. Live Mode: Sim clicks
       if (p.mode === 'live') {
+        const petHit = raycaster.intersectObjects(petActors.group.children.filter((c) => c.visible), true)[0];
+        const simNear = petHit && raycaster.intersectObjects(simGroup.children.filter((c) => c.visible), true)[0];
+        if (petHit && !(simNear && simNear.distance < petHit.distance - 0.25)) {
+          let cur: THREE.Object3D | null = petHit.object;
+          while (cur && !cur.userData.petId) cur = cur.parent;
+          if (cur) {
+            p.onPetClick?.(cur.userData.petId as string, ev.clientX, ev.clientY);
+            return;
+          }
+        }
         const simHits = raycaster.intersectObjects(simGroup.children.filter((c) => c.visible), true);
         if (simHits.length > 0) {
           let cur: THREE.Object3D | null = simHits[0].object;
@@ -2452,6 +2468,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const nightFactor = 1 - dayFactor;
       gateVehicles.update(p.sims, p.speed, nightFactor);
       const weather = p.weather ?? 'sunny';
+      petActors.update(p.pets, p.speed === 0 ? 0 : dt, elapsed);
       setSeason(p.day ?? 1, weather === 'snow');
       homeEffects.setSnowman(p.house.snowman);
       homeEffects.update(p.house.mess, p.fire, elapsed);
