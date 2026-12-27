@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, House, LucideIcon, Mail, Package, PartyPopper, Upload, Users, X } from 'lucide-react';
 import { CONTENT_PACKS } from '../data/catalog';
 import { GAME_EVENTS } from '../data/content';
-import { EVENT_KINDS, eventSlots, getContact, LetterKind, LETTERS, visitorIdOf, waitsForReply } from '../engine/contacts';
+import { EVENT_KINDS, eventSlots, getContact, LetterKind, LETTERS, pendingVisit, visitorIdOf, waitsForReply } from '../engine/contacts';
 import { encodeHouseBlueprint, getRelationship, getRelationshipStatus } from '../engine/gameLogic';
 import { canSimsRomance, DEFAULT_LIFESPAN, getDirectionalFamilyLabel, getSimAgeGroup, isBirthdayNear } from '../engine/lifecycle';
 import { FRIEND_STAGE } from '../engine/social';
@@ -21,6 +21,7 @@ interface Props {
   onOpenContact: (id: string) => void;
   onReadMessages: (simId: string, contactId: string) => void;
   onSendLetter: (contactId: string, kind: LetterKind) => void;
+  onAnswerVisit: (contactId: string, welcome: boolean) => void;
   onPlanEvent: (kind: PlannedEventKind, guestIds: string[], at: number) => void;
   onCancelEvent: () => void;
   onClaimEvent: (event: GameEvent) => void;
@@ -138,6 +139,16 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
               ))}
               {waitsForReply(state, activeSim.id, chatWith) && <div className="self-start px-1 text-[11px] text-slate-400">Відповідь прийде трохи згодом…</div>}
             </div>
+            {pendingVisit(state, chatWith) && (
+              <div className="flex gap-1.5 pt-1">
+                <button type="button" onClick={() => props.onAnswerVisit(chatWith, true)} className="hud-press flex-1 min-h-[42px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold cursor-pointer">
+                  Чекаємо!
+                </button>
+                <button type="button" onClick={() => props.onAnswerVisit(chatWith, false)} className="hud-press flex-1 min-h-[42px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold cursor-pointer">
+                  Іншим разом
+                </button>
+              </div>
+            )}
             <div className="flex flex-wrap gap-1.5 pt-1">
               {LETTERS.map((l) => (
                 <button key={l.kind} type="button" disabled={waitsForReply(state, activeSim.id, chatWith)} onClick={() => props.onSendLetter(chatWith, l.kind)} className="hud-press min-h-[40px] px-3 rounded-full bg-sky-400/20 hover:bg-sky-400/30 text-sky-100 text-xs font-bold cursor-pointer disabled:opacity-40 disabled:cursor-default">

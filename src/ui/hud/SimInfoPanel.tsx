@@ -38,6 +38,7 @@ import { getSchoolCall, GRADES, hoursToNextClasses, overallSchoolProgress, schoo
 import { carerAtHome, DAYCARE, isLittleOne, NANNY_PER_HOUR } from '../../engine/childcare';
 import { awayPlace } from '../../engine/gameTime';
 import { getContact, visitorIdOf } from '../../engine/contacts';
+import { getPersonality, TOPICS } from '../../engine/social';
 import { careerTaskLabel, careerTaskProgress } from '../../data/careerTasks';
 import { careerLevelDef, dailyTask, getWorkCall, isDayOff, LEAVE_PAY, nextBookableDay, parentalLeave, vacationLeft, hoursToNextShift, isWorkDay, PERF, pad2, promotionCheck } from '../../engine/career';
 import { EMOTION_ICON, SimPortrait } from './SimPortrait';
@@ -1042,6 +1043,12 @@ export const SimInfoPanel: React.FC<Props> = ({
               {tr.trait(id)}
             </span>
           ))}
+          {!isLittleOne(sim) && (
+            <span className="w-full px-0.5 text-[11px] leading-snug text-slate-300">
+              {L('Любить', 'Likes')}: {getPersonality(sim).likes.map((x) => TOPICS[x][tr.lang].toLowerCase()).join(', ')}
+              <span className="text-slate-500"> · {L('не любить', 'dislikes')}: {TOPICS[getPersonality(sim).dislikes][tr.lang].toLowerCase()}</span>
+            </span>
+          )}
           {moodlets.map((m) => {
             const I = EMOTION_ICON[m.emotion];
             return (

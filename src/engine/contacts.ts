@@ -224,3 +224,27 @@ export function planEvent(state: GameState, kind: PlannedEventKind, guestIds: st
 }
 
 export const sharedWith = (a: SimCharacter, b: SimCharacter) => getCompatibility(a, b).shared;
+
+/** Yes or no to a friend who asked to drop in. */
+export function answerVisit(state: GameState, contactId: string, welcome: boolean): GameState {
+  if (!state.phone) return state;
+  const now = state.day * 24 + state.timeOfDay;
+  const text = welcome ? 'Чекаємо на тебе!' : 'Сьогодні не вийде, давай іншим разом.';
+  return {
+    ...state,
+    phone: {
+      ...state.phone,
+      visit: welcome ? state.phone.visit : null,
+      messages: [
+        ...state.phone.messages.map((m) => (m.contactId === contactId ? { ...m, asksToVisit: undefined } : m)),
+        { id: messageId(), simId: state.selectedSimId, contactId, mine: true, text, at: now, read: true },
+      ].slice(-KEEP_MESSAGES),
+    },
+  };
+}
+
+/** The friend whose announced visit can still be declined, for this conversation. */
+export const pendingVisit = (state: GameState, contactId: string) => {
+  const visit = state.phone?.visit;
+  return visit && visitorIdOf(visit.friendId) === contactId && state.phone!.messages.some((m) => m.contactId === contactId && m.asksToVisit) ? visit : null;
+};

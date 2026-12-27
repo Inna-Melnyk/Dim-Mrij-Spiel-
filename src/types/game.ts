@@ -315,6 +315,8 @@ export interface SimRelationship {
   lastGiftDay?: number;
   /** Day they became a couple, got engaged or married */
   roleSinceDay?: number;
+  /** Hours since day 0 of a quarrel that has not been made up yet */
+  quarrelAt?: number;
   /** The step that was turned down, and when */
   refused?: { id: string; day: number };
   lastInteractionLabel?: string;
@@ -869,9 +871,21 @@ export interface PhoneMessage {
   /** Hours since day 0 */
   at: number;
   read: boolean;
+  /** A friend asks whether they may drop in */
+  asksToVisit?: boolean;
+}
+
+/** A friend who has announced a visit; the player may still say no. */
+export interface AnnouncedVisit {
+  friendId: string;
+  simId: string;
+  at: number;
 }
 
 export interface PhoneState {
+  visit?: AnnouncedVisit | null;
+  /** Last day friends thought about getting in touch */
+  ideaDay?: number;
   messages: PhoneMessage[];
   pending: Array<{ simId: string; contactId: string; kind: 'howareyou' | 'thinking' | 'plans'; at: number }>;
 }

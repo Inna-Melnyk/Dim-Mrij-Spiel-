@@ -16,6 +16,7 @@ import { BabyBirthModal } from './components/BabyBirthModal';
 import { ContactCard } from './components/ContactCard';
 import { PhoneDrawer, PhonePage } from './components/PhoneDrawer';
 import {
+  answerVisit,
   EVENT_KINDS,
   friendIdOf,
   getContact,
@@ -5481,6 +5482,10 @@ export default function App() {
           }}
           onReadMessages={handleReadMessages}
           onSendLetter={handleSendLetter}
+          onAnswerVisit={(id, welcome) => {
+            soundEngine.playTap();
+            setState((prev) => answerVisit(prev, id, welcome));
+          }}
           onPlanEvent={handlePlanEvent}
           onCancelEvent={handleCancelEvent}
           onClaimEvent={handleClaimEvent}
