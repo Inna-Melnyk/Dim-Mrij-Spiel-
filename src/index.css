@@ -131,3 +131,20 @@
 .family-editor {
   background: linear-gradient(180deg, #a9d7ec 0%, #dcecd9 62%, #a8cf86 62.2%, #8fbd6c 100%);
 }
+
+/* A phone held sideways: pages need the whole height, families in town too */
+@media (max-height: 460px) and (min-width: 600px) {
+  .side-page {
+    top: 60px;
+    bottom: 8px;
+  }
+  .town-title {
+    text-align: left !important;
+    left: 16px !important;
+  }
+  .town-families {
+    top: 8px !important;
+    right: 72px !important;
+    max-height: calc(100vh - 80px) !important;
+  }
+}

@@ -226,7 +226,7 @@ export const LiveHud: React.FC<Props> = ({
     />
   );
 
-  const showPanel = panelOpen;
+  const showPanel = panelOpen && !(isShortLandscape && pageOpen);
 
   return (
     <div

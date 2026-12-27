@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -72,10 +72,18 @@ export const PWAInstallButton: React.FC = () => {
 
 export const OfflineBanner: React.FC = () => {
   const isOnline = useOnlineStatus();
-  if (isOnline) return null;
+  const [shown, setShown] = useState(true);
+  // A short notice each time the connection is lost; it never covers the buttons
+  useEffect(() => {
+    if (isOnline) return;
+    setShown(true);
+    const t = window.setTimeout(() => setShown(false), 6000);
+    return () => window.clearTimeout(t);
+  }, [isOnline]);
+  if (isOnline || !shown) return null;
 
   return (
-    <div className="fixed top-4 right-4 z-40 flex items-center gap-2 rounded-xl bg-amber-900/95 border border-amber-500/40 px-3.5 py-2 text-xs font-medium text-amber-100 shadow-lg">
+    <div className="fixed top-[68px] left-1/2 -translate-x-1/2 z-40 w-max max-w-[calc(100vw-24px)] pointer-events-none flex items-center gap-2 rounded-xl bg-amber-900/95 border border-amber-500/40 px-3.5 py-2 text-xs font-medium text-amber-100 shadow-lg">
       <WifiOff className="w-4 h-4 text-amber-300 shrink-0" />
       <span>Офлайн-режим · Прогрес зберігається локально</span>
     </div>
