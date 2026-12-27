@@ -1,6 +1,15 @@
 import { formatDays, getWeekday, SCHOOL_DAYS } from './weekdays';
+import { careerTaskLabel } from '../data/careerTasks';
 import {
   applyMissedShift,
+  dailyTask,
+  isDayOff,
+  levelTask,
+  refitDaysOff,
+  TaskActivity,
+  taskGain,
+  VACATION,
+  vacationLeft,
   careerLevelDef,
   DEPART_BEFORE_H,
   hasActiveJob,
@@ -1609,6 +1618,15 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     let careerShiftsAtLevel = sim.careerShiftsAtLevel ?? 0;
     let careerWarning = Boolean(sim.careerWarning);
     let careerProbation = Boolean(sim.careerProbation);
+    let { careerTaskProgress, careerDaily, careerVacationDays, careerDaysOff } = sim;
+    // What this Sim does during the step, for career tasks (the shared counters are compared at the end)
+    const activity: TaskActivity = { counts: {} };
+    const countsBefore = {
+      meal: stats.mealsCooked,
+      painting: stats.paintingsCreated,
+      garden: stats.plantsTended,
+      chat: stats.socialChats,
+    };
     let moodlets = (sim.moodlets ?? []).filter((m) => m.expiresAtDayTime > currentDayTime);
     let memories = sim.memories ?? [];
     const needs = { ...sim.needs, bladder: sim.needs.bladder ?? 85 };
@@ -1831,6 +1849,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
           : partTimeDef
           ? partTimeDef.skill
           : practicedSkill(currentAction);
+        if (practiced && !working && !schooling && !partTiming) {
+          activity.practice = { skill: practiced, minutes: minutesTicked };
+        }
         if (practiced) {
           const efficiency = working || schooling || partTiming ? WORK_PRACTICE_EFFICIENCY : 1;
           for (let m = 0; m < minutesTicked; m++) {
@@ -1956,6 +1977,10 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
               careerTitle = nextTier.title;
               careerPerformance = PERF.afterPromotion;
               careerShiftsAtLevel = 0;
+              careerTaskProgress = 0;
+              const refit = refitDaysOff({ ...sim, careerLevel });
+              careerDaysOff = refit.careerDaysOff;
+              careerVacationDays = Math.min(VACATION.max, vacationLeft(refit) + VACATION.perPromotion);
               careerWarning = false;
               careerProbation = false;
               const bonus = 150 * nextTier.level;
@@ -1966,7 +1991,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
               memories = appendMemory(memories, day, `Отримав(ла) підвищення: ${nextTier.title}`, 'confident');
               events.push({
                 title: `Підвищення: ${nextTier.title}!`,
-                subtitle: `Премія +§${bonus} · §${nextTier.salary}/зміна · ${formatDays(nextTier.workDays)} ${pad2(nextTier.shiftStart)}–${pad2(nextTier.shiftEnd)}`,
+                subtitle: `Премія +§${bonus} · §${nextTier.salary}/зміна · ${formatDays(nextTier.workDays)} ${pad2(nextTier.shiftStart)}–${pad2(nextTier.shiftEnd)} · +${VACATION.perPromotion} дні відпустки`,
                 kind: 'reward',
               });
               feedbacks.push(floatingText('promo', x, 2.45, z, `★ Підвищення! +§${bonus}`, '#fbbf24'));
@@ -1974,6 +1999,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
               const missing = [
                 !check.shiftsOk ? `ще ${check.shiftsNeeded - check.shiftsDone} змін` : '',
                 !check.skillOk ? `навичка ${check.next.reqSkillLevel}` : '',
+                !check.taskOk && check.task ? careerTaskLabel(check.task).toLowerCase() : '',
               ].filter(Boolean);
               events.push({
                 title: `Майже підвищення (${check.next.title})`,
@@ -2259,6 +2285,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             const desk = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
             if (desk && desk.computerState) {
               desk.computerState.progress = 100;
+              activity.counts.project = 1;
               const details = calculateComputerProjectDetails(
                 desk.computerState.projectType,
                 skills.programming.level
@@ -2999,6 +3026,46 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
       }
     }
 
+    // Career tasks: the promotion task of this level and the small daily one
+    if (hasActiveJob(sim, AGE_STAGE_META[simStage].canWorkFullTime)) {
+      activity.counts.meal = stats.mealsCooked - countsBefore.meal;
+      activity.counts.painting = stats.paintingsCreated - countsBefore.painting;
+      activity.counts.garden = stats.plantsTended - countsBefore.garden;
+      activity.counts.chat = stats.socialChats - countsBefore.chat;
+      const first = sim.name.split(' ')[0];
+
+      const lvlTask = careerLevel === sim.careerLevel ? levelTask(sim) : null;
+      const gain = lvlTask ? taskGain(lvlTask, activity) : 0;
+      if (lvlTask && gain > 0) {
+        const before = careerTaskProgress ?? 0;
+        careerTaskProgress = Math.min(lvlTask.target, before + gain);
+        if (before < lvlTask.target && careerTaskProgress >= lvlTask.target) {
+          events.push({
+            title: `${first}: завдання для підвищення виконано`,
+            subtitle: careerTaskLabel(lvlTask),
+            kind: 'reward',
+          });
+        }
+      }
+
+      if (careerDaily?.day !== day) careerDaily = { day, progress: 0, done: false };
+      const daily = dailyTask(sim, day);
+      const dailyGain = careerDaily.done ? 0 : taskGain(daily, activity);
+      if (dailyGain > 0) {
+        const progress = Math.min(daily.target, careerDaily.progress + dailyGain);
+        const done = progress >= daily.target;
+        careerDaily = { day, progress, done };
+        if (done) {
+          careerPerformance = Math.min(100, careerPerformance + PERF.daily);
+          events.push({
+            title: `${first}: завдання дня виконано`,
+            subtitle: `${careerTaskLabel(daily)} · продуктивність +${PERF.daily}%`,
+            kind: 'success',
+          });
+        }
+      }
+    }
+
     return {
       ...sim,
       x,
@@ -3020,6 +3087,10 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
       careerShiftsAtLevel,
       careerWarning,
       careerProbation,
+      careerTaskProgress,
+      careerDaily,
+      careerVacationDays,
+      careerDaysOff,
       school,
       partTimeJobId,
       partTimeLevel,
@@ -3404,11 +3475,28 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
   // of an hour before it, and not being gone two hours after the start is a missed shift.
   if (!isVisiting) {
     const navHouseNow: HouseLayout = { ...prev.house, furniture: houseFurniture };
-    finalSims = finalSims.map((s) => {
+    finalSims = finalSims.map((orig) => {
+      let s = orig;
       if (!hasActiveJob(s, AGE_STAGE_META[getSimAgeGroup(s)].canWorkFullTime)) return s;
       const lvl = careerLevelDef(s);
-      if (!isWorkDay(lvl, day) || s.lastWorkedDay === day) return s;
       const first = s.name.split(' ')[0];
+
+      // Booked days off are settled when that day's shift would have started
+      const due = (s.careerDaysOff ?? []).filter((d) => d.day < day || (d.day === day && timeOfDay >= lvl.shiftStart));
+      for (const d of due) {
+        if (d.paid) {
+          const pay = Math.round(lvl.salary * incomeMult);
+          money += pay;
+          stats.moneyEarned += pay;
+          events.push({ title: `${first}: день відпустки, +§${pay}`, subtitle: 'Оплачено, продуктивність не змінилася', kind: 'success' });
+        } else {
+          s = { ...s, careerPerformance: Math.max(0, (s.careerPerformance ?? 0) + PERF.unpaidDayOff) };
+          events.push({ title: `${first}: вихідний без оплати`, subtitle: `Продуктивність ${PERF.unpaidDayOff}%`, kind: 'info' });
+        }
+        s = { ...s, careerDayOffDay: d.day, careerDaysOff: (s.careerDaysOff ?? []).filter((o) => o.day !== d.day) };
+      }
+
+      if (!isWorkDay(lvl, day) || isDayOff(s, day) || s.lastWorkedDay === day) return s;
       const onShift = s.currentAction?.hobbyKind === 'work_shift';
       const queued = (s.actionQueue ?? []).some((a) => a.hobbyKind === 'work_shift');
       const start = lvl.shiftStart;
