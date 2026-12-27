@@ -3153,8 +3153,9 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       const lowestNeed = (Object.entries(needs) as Array<[keyof typeof needs, number]>).sort((a, b) => a[1] - b[1])[0];
       // Before going out they eat and freshen up even when it is not urgent yet; late at night they go to bed
       const leavesSoon = !sim.isVisitor && leavesWithin(sim, day, timeOfDay, 2.5);
-      const night = timeOfDay >= 22.5 || timeOfDay < 5;
-      const pressing = pressingNeed(needs, { night, leavesSoon });
+      const night = timeOfDay >= 22 || timeOfDay < 5;
+      const evening = timeOfDay >= 16 && timeOfDay < 22;
+      const pressing = pressingNeed(needs, { night, evening, leavesSoon });
       const approachSomebody = () => {
         const act = chooseSocial({ ...sim, x, z, needs, moodlets }, prev.sims, {
           day,

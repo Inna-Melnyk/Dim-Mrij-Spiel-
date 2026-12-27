@@ -41,6 +41,8 @@ const BREAKS =
 const PLUMBING = /toilet|shower|bathtub|sink|dishwasher|washing/;
 const ELECTRIC = /tv_|computer|speaker|coffee_bar|treadmill|dishwasher|stove|washing|laptop|console/;
 
+const VITAL = /toilet|shower|bathtub|fridge|vanity_sink/;
+
 export const isElectric = (f: PlacedFurniture): boolean => ELECTRIC.test(f.catalogId);
 export const powerIsOff = (state: GameState): boolean => Boolean(state.bills?.powerOff);
 /** Cannot be used right now, and why */
@@ -271,6 +273,9 @@ export function homeCareStep(prev: GameState, res: SimulationStepResult, dt: num
     sims = sims.map((s) => (s.isVisitor || awayPlace(s) || !canHelp(s) ? s : withMood(s, emotion, label, now, hours)));
   };
 
+  // One mishap at a time is plenty
+  let brokenToday = house.furniture.filter((f) => f.broken).length >= 2;
+
   // Finished actions: wear, repairs, crumbs, cleaning
   for (const s of sims) {
     const done = finishedAction(before.get(s.id), s, dt);
@@ -303,10 +308,11 @@ export function homeCareStep(prev: GameState, res: SimulationStepResult, dt: num
     if (done.hobbyKind === 'eat_meal' && !CATALOG_MAP[f?.catalogId ?? '']?.isYardStructure && Math.random() < 0.3) {
       house = addMess(house, 'crumbs', s.x, s.z);
     }
-    if (f && !f.broken && state.day > 2 && BREAKS.test(f.catalogId)) {
+    if (f && !f.broken && state.day > 2 && !brokenToday && BREAKS.test(f.catalogId)) {
       const cheapness = Math.max(0.5, Math.min(1.6, 320 / Math.max(80, priceOf(f))));
-      if (Math.random() < 0.03 * cheapness * (golden ? 0.15 : 1)) {
+      if (Math.random() < 0.011 * cheapness * (golden ? 0.15 : 1)) {
         house = { ...house, furniture: house.furniture.map((x) => (x.instanceId === f.instanceId ? { ...x, broken: true } : x)) };
+        brokenToday = true;
         if (PLUMBING.test(f.catalogId)) house = addMess(house, 'puddle', s.x, s.z);
         events.push({ title: `Зламалося: ${nameOf(f)}`, subtitle: 'Торкніться, щоб полагодити', kind: 'warning' });
       }
@@ -452,19 +458,20 @@ export function homeCareStep(prev: GameState, res: SimulationStepResult, dt: num
     sims = sims.map((s) => {
       if (fire || !canHelp(s) || s.currentAction || s.actionQueue?.length || (s.path?.length ?? 0) > 0) return s;
       const well = s.needs.bladder > 30 && s.needs.hunger > 30 && s.needs.energy > 25;
-      if (!well) return s;
-      const mess = house.mess?.find((m) => !taken.has(m.id));
+      // Without a toilet, a bath or a fridge nobody waits for long
+      const handy = hasPerk(s, 'golden_hands') || s.traits.includes('genius');
+      const broken =
+        isAdultish(s) &&
+        s.needs.energy > 15 &&
+        house.furniture.find((f) => f.broken && !taken.has(f.instanceId) && (well || VITAL.test(f.catalogId)));
+      if (broken && Math.random() < (VITAL.test(broken.catalogId) ? 0.12 : handy ? 0.02 : 0.004)) {
+        taken.add(broken.instanceId);
+        return send(s, repairAction(house, broken, s));
+      }
+      const mess = well && house.mess?.find((m) => !taken.has(m.id));
       if (mess && Math.random() < (s.traits.includes('neat') ? 0.06 : 0.012)) {
         taken.add(mess.id);
         return send(s, cleanAction(mess));
-      }
-      const broken =
-        isAdultish(s) &&
-        (hasPerk(s, 'golden_hands') || s.traits.includes('genius')) &&
-        house.furniture.find((f) => f.broken && !taken.has(f.instanceId));
-      if (broken && Math.random() < 0.015) {
-        taken.add(broken.instanceId);
-        return send(s, repairAction(house, broken, s));
       }
       return s;
     });
