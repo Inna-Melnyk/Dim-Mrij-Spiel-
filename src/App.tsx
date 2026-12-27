@@ -49,7 +49,17 @@ import { TopViewControls } from './ui/hud/TopViewControls';
 import { WorldRail } from './ui/hud/WorldRail';
 import { buildCloudFingerprint, loadCloudSave, saveCloudGame } from './engine/cloudSave';
 import { isUntouchedFreshState } from './engine/persistence';
-import { setTownDecor, switchHousehold, townDays } from './engine/town';
+import {
+  clearLot,
+  createFamily,
+  memberRelationship,
+  moveHousehold,
+  removeHousehold,
+  setTownDecor,
+  switchHousehold,
+  townDays,
+  updateFamily,
+} from './engine/town';
 import { TownScreen } from './components/TownScreen';
 import { auth, googleProvider, isQuotaExceededError } from './firebase';
 import {
@@ -4109,6 +4119,14 @@ export default function App() {
     setBuildTool({ kind: 'select', rotation: 0 });
   };
 
+  /** Families and homes changed on the map are saved at once: nothing else is going on there */
+  const changeTown = (change: (prev: GameState) => GameState) => {
+    const next = change(stateRef.current);
+    stateRef.current = next;
+    setState(next);
+    persistNow(next);
+  };
+
   const handleOpenTown = () => {
     soundEngine.playTap();
     const next = backFromVisit(stateRef.current);
@@ -4350,6 +4368,21 @@ export default function App() {
           onPlay={(id, build) => enterHome(id, build)}
           onVisit={(friendId) => enterHome(stateRef.current.town!.activeId, false, () => handleVisitFriend(friendId))}
           onChangeDecor={(decor) => setState((prev) => setTownDecor(prev, decor))}
+          onMove={(id, lotId) => {
+            const family = stateRef.current.town?.households.find((h) => h.id === id);
+            changeTown((prev) => moveHousehold(prev, id, lotId));
+            pushToast(lotId ? 'Переїзд завершено' : 'Дім продано', `Родина ${family?.name ?? ''}`, 'success');
+          }}
+          onCreate={(draft, lotId) => {
+            soundEngine.playCelebrate();
+            changeTown((prev) => {
+              const next = createFamily(prev, draft.name, draft.sims, draft.relationships);
+              return lotId ? moveHousehold(next, next.town!.households[next.town!.households.length - 1].id, lotId) : next;
+            });
+          }}
+          onUpdateFamily={(id, draft) => changeTown((prev) => updateFamily(prev, id, draft.name, draft.sims, draft.relationships))}
+          onRemoveFamily={(id) => changeTown((prev) => removeHousehold(prev, id))}
+          onClearLot={(lotId) => changeTown((prev) => clearLot(prev, lotId))}
           onOpenSettings={() => setActiveDrawer(activeDrawer === 'settings' ? null : 'settings')}
         />
         {settingsDrawer}
@@ -5568,6 +5601,7 @@ export default function App() {
       {activeDrawer === 'cas' && (
         <CasDrawer
           sims={state.sims}
+          day={state.day}
           selectedSimId={state.selectedSimId}
           onSelectSim={(id) => setState((p) => ({ ...p, selectedSimId: id }))}
           onUpdateSim={(updated) =>
@@ -5579,24 +5613,10 @@ export default function App() {
           onAddSim={(newSim, familyRole) => {
             soundEngine.playCelebrate();
             setState((p) => {
-              const nextRels = [...p.relationships];
-              if (familyRole && familyRole !== 'none' && p.selectedSimId) {
-                const pairKey = makePairKey(p.selectedSimId, newSim.id);
-                const [simAId, simBId] =
-                  p.selectedSimId < newSim.id
-                    ? [p.selectedSimId, newSim.id]
-                    : [newSim.id, p.selectedSimId];
-                nextRels.push({
-                  pairKey,
-                  simAId,
-                  simBId,
-                  friendship: 65,
-                  romance: familyRole === 'spouse' ? 85 : familyRole === 'partner' ? 65 : 0,
-                  trust: 80,
-                  familyRole,
-                  updatedAt: Date.now(),
-                });
-              }
+              const nextRels =
+                familyRole && familyRole !== 'none' && p.selectedSimId
+                  ? [...p.relationships, memberRelationship(p.selectedSimId, newSim.id, familyRole)]
+                  : p.relationships;
               return {
                 ...p,
                 sims: [...p.sims, newSim],

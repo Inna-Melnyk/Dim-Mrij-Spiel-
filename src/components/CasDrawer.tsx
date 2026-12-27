@@ -17,7 +17,7 @@ import {
   SKIN_TONES,
   TRAIT_META,
 } from '../data/catalog';
-import { createEmptySkills } from '../data/content';
+import { createNewSim } from '../engine/newSim';
 import { AccessoryId, FamilyRoleId, SimCharacter, TraitId } from '../types/game';
 
 interface CasDrawerProps {
@@ -27,7 +27,11 @@ interface CasDrawerProps {
   onUpdateSim: (updated: SimCharacter) => void;
   onAddSim: (newSim: SimCharacter, familyRole?: FamilyRoleId) => void;
   onRemoveSim: (id: string) => void;
-  onClose: () => void;
+  onClose?: () => void;
+  /** Today, for the memory of joining */
+  day?: number;
+  /** Where the panel sits; without it, beside the house */
+  frame?: string;
 }
 
 const ACCESSORIES: { id: AccessoryId; label: string }[] = [
@@ -44,6 +48,8 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
   onAddSim,
   onRemoveSim,
   onClose,
+  day,
+  frame = 'fixed top-[62px] right-3 bottom-[132px] z-30 w-[min(370px,calc(100vw-24px))]',
 }) => {
   const household = sims.filter((s) => !s.isVisitor);
   const activeSim = household.find((s) => s.id === selectedSimId) ?? household[0];
@@ -71,63 +77,13 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
 
   const handleCreateSim = () => {
     if (household.length >= 6) return;
-    const names = [
-      'Марія Шевченко',
-      'Андрій Лисенко',
-      'Дарина Поліщук',
-      'Іван Мороз',
-      'Софія Мельник',
-      'Тарас Савченко',
-    ];
-    const used = new Set(household.map((s) => s.name));
-    const pickedName = names.find((n) => !used.has(n)) ?? `Мешканець ${household.length + 1}`;
-    const isChild = newMemberRole === 'child';
-    const newSim: SimCharacter = {
-      id: `sim_${Date.now()}`,
-      name: pickedName,
-      aspiration: ASPIRATIONS[household.length % ASPIRATIONS.length],
-      traits: ['friendly', 'creative'],
-      appearance: {
-        gender: household.length % 2 === 0 ? 'female' : 'male',
-        ageGroup: isChild ? 'child' : 'young_adult',
-        bodyBuild: 'average',
-        faceShape: 'oval',
-        eyeColor: EYE_COLORS[household.length % EYE_COLORS.length],
-        eyebrowStyle: 'natural',
-        lipColor: LIP_COLORS[household.length % LIP_COLORS.length],
-        facialHair: 'none',
-        skinTone: SKIN_TONES[household.length % SKIN_TONES.length],
-        hairStyle: HAIR_STYLES[(household.length + 2) % HAIR_STYLES.length].id,
-        hairColor: HAIR_COLORS[(household.length + 3) % HAIR_COLORS.length],
-        topColor: OUTFIT_COLORS[(household.length + 4) % OUTFIT_COLORS.length],
-        bottomColor: '#1e293b',
-        shoeColor: '#f8fafc',
-        outfitStyle: isChild ? 'sporty' : 'casual',
-        accessory: 'none',
-      },
-      needs: { energy: 85, hunger: 82, bladder: 88, fun: 80, social: 80, hygiene: 90, comfort: 85 },
-      skills: createEmptySkills(),
-      x: 4.5 + (household.length % 2) * 1.4,
-      z: 5.5 + (household.length % 3) * 0.6,
-      rotationY: 0,
-      targetX: 4.5,
-      targetZ: 5.5,
-      currentAction: null,
-      careerId: 'designer',
-      careerLevel: 1,
-      careerTitle: isChild ? 'Молодший школяр' : 'Асистент-декоратор',
-      careerPerformance: 20,
-      moodlets: [],
-      memories: [{ id: `mem_join_${Date.now()}`, day: 1, text: 'Приєднався(лась) до сім’ї', emotion: 'happy' }],
-      ageDays: 0,
-      bornOnDay: 1,
-    };
+    const newSim = createNewSim(household, newMemberRole, activeSim, day);
     onAddSim(newSim, newMemberRole);
   };
 
   if (!activeSim) {
     return (
-      <aside className="fixed top-[62px] right-3 bottom-[132px] z-30 w-[min(370px,calc(100vw-24px))] flex flex-col rounded-2xl bg-[#101b1a]/95 border border-white/14 text-slate-100 shadow-2xl overflow-hidden pointer-events-auto">
+      <aside className={`${frame} flex flex-col rounded-2xl bg-[#101b1a]/95 border border-white/14 text-slate-100 shadow-2xl overflow-hidden pointer-events-auto`}>
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10">
           <h2 className="text-base font-bold tracking-tight">Нове покоління</h2>
           <button
@@ -157,15 +113,16 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
   }
 
   return (
-    <aside className="fixed top-[62px] right-3 bottom-[132px] z-30 w-[min(370px,calc(100vw-24px))] flex flex-col rounded-2xl bg-[#101b1a]/95 border border-white/14 text-slate-100 shadow-2xl overflow-hidden pointer-events-auto">
+    <aside className={`${frame} flex flex-col rounded-2xl bg-[#101b1a]/95 border border-white/14 text-slate-100 shadow-2xl overflow-hidden pointer-events-auto`}>
       {/* Header */}
       <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10">
         <div className="min-w-0">
           <h2 className="text-base font-bold tracking-tight truncate">Редактор персонажів</h2>
           <p className="text-[11px] text-slate-400 truncate">
-            Сім’я ({household.length}/6) · Зміни миттєво видно у 3D
+            Сім’я ({household.length}/6) · Зміни видно одразу
           </p>
         </div>
+        {onClose && (
         <button
           type="button"
           onClick={onClose}
@@ -174,6 +131,7 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
         >
           <X className="w-4 h-4" />
         </button>
+        )}
       </div>
 
       {/* Household Switcher + Family Add */}
@@ -330,7 +288,7 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
                       key={f.id}
                       type="button"
                       onClick={() => updateAppearance({ faceShape: f.id })}
-                      className={`min-h-[38px] px-2 rounded-xl text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      className={`truncate min-h-[38px] px-1 rounded-xl text-[11px] font-semibold border transition-colors cursor-pointer ${
                         (activeSim.appearance.faceShape ?? 'oval') === f.id
                           ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
                           : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
@@ -600,7 +558,7 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
                   type="text"
                   value={activeSim.name}
                   onChange={(e) => onUpdateSim({ ...activeSim, name: e.target.value })}
-                  maxLength={28}
+                  maxLength={32}
                   className="w-full min-h-[44px] px-3.5 rounded-xl bg-white/5 border border-white/12 text-sm text-white focus:outline-none focus:border-emerald-400"
                 />
               </div>
@@ -667,7 +625,7 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
                   className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
-                  Виселити персонажа з родини
+                  Прибрати з родини
                 </button>
               )}
             </>

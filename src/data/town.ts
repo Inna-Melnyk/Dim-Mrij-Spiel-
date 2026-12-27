@@ -22,6 +22,8 @@ export interface TownLotDef {
   turn: 0 | 1;
   /** What a family pays to move in; neighbours' homes are not for sale */
   price?: number;
+  /** What the bare ground is worth, where the price includes a furnished house */
+  land?: number;
   about?: string;
   friendId?: string;
   /** Homes that stand here before anyone moves in */
@@ -48,6 +50,7 @@ export const TOWN_LOTS: TownLotDef[] = [
     name: 'Вілла на набережній',
     kind: 'house',
     price: 31500,
+    land: 22000,
     about: 'Простора вілла з басейном',
     x: 19.4,
     z: 24.2,
@@ -59,6 +62,7 @@ export const TOWN_LOTS: TownLotDef[] = [
     name: 'Дім біля парку',
     kind: 'house',
     price: 14200,
+    land: 7500,
     about: 'Дім для родини, парк через дорогу',
     x: 24.2,
     z: 6.4,
@@ -74,6 +78,7 @@ export const TOWN_LOTS: TownLotDef[] = [
     name: 'Будиночок за річкою',
     kind: 'house',
     price: 9800,
+    land: 5500,
     about: 'Невеликий затишний дім',
     x: -45,
     z: 0.4,

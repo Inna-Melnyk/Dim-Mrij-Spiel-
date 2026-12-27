@@ -459,7 +459,7 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
                       {activeCareer.name} · Рівень {activeSim.careerLevel} / {activeCareer.levels.length}
                     </div>
                     <h3 className="mt-0.5 text-lg font-extrabold text-white">
-                      {activeSim.isUnemployed ? `Без роботи (було: ${activeTier.title})` : activeTier.title}
+                      {activeSim.isUnemployed ? 'Без роботи' : activeTier.title}
                     </h3>
                     <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-300">
                       <span className="font-mono-num font-bold text-amber-300">
