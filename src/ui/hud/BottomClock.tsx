@@ -1,5 +1,6 @@
-import React from 'react';
-import { Cloud, CloudMoon, CloudRain, Moon, Pause, Play, Sun } from 'lucide-react';
+import React, { useState } from 'react';
+import { CalendarCard } from './CalendarCard';
+import { Cloud, CloudMoon, CloudRain, Moon, Pause, Play, Snowflake, Sun } from 'lucide-react';
 import { WeatherType } from '../../types/game';
 import { useT } from '../i18n';
 import { isWeekend, weekdayName } from '../../engine/weekdays';
@@ -21,7 +22,6 @@ interface Props {
   variant?: 'default' | 'compact' | 'mobile';
   onTogglePause: () => void;
   onSetSpeed: (speed: 1 | 2 | 3) => void;
-  onCycleWeather: () => void;
 }
 
 /** Bottom clock strip: weather & day/night icon, day and time, game speed, household money. */
@@ -35,13 +35,16 @@ export const BottomClock: React.FC<Props> = ({
   variant = 'default',
   onTogglePause,
   onSetSpeed,
-  onCycleWeather,
 }) => {
   const { t, lang } = useT();
+  const [calendar, setCalendar] = useState(false);
+  const card = calendar && <CalendarCard day={day} weather={weather} lang={lang} onClose={() => setCalendar(false)} />;
   const isNight = timeOfDay >= 20 || timeOfDay < 5.5;
   const isTwilight = (timeOfDay >= 18 && timeOfDay < 20) || (timeOfDay >= 5.5 && timeOfDay < 7);
   const WeatherIcon =
-    weather === 'rain'
+    weather === 'snow'
+      ? Snowflake
+      : weather === 'rain'
       ? CloudRain
       : weather === 'cloudy'
       ? isNight
@@ -51,7 +54,9 @@ export const BottomClock: React.FC<Props> = ({
       ? Moon
       : Sun;
   const weatherColor =
-    weather === 'rain'
+    weather === 'snow'
+      ? '#e0f2fe'
+      : weather === 'rain'
       ? isNight
         ? '#818cf8'
         : '#7dd3fc'
@@ -70,13 +75,14 @@ export const BottomClock: React.FC<Props> = ({
   if (variant === 'mobile') {
     return (
       <div className="w-full px-2 py-1.5 flex items-center justify-between gap-1.5 whitespace-nowrap">
+        {card}
         <div className="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
-            onClick={onCycleWeather}
+            onClick={() => setCalendar(true)}
             className="hud-press w-9 h-9 min-[390px]:w-10 min-[390px]:h-10 rounded-xl bg-white/6 hover:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer"
-            aria-label={t('weather')}
-            title={t('weather')}
+            aria-label={lang === 'uk' ? 'Календар і погода' : 'Calendar and weather'}
+            title={lang === 'uk' ? 'Календар і погода' : 'Calendar and weather'}
           >
             <WeatherIcon className="w-[18px] h-[18px]" style={{ color: weatherColor }} />
           </button>
@@ -139,14 +145,15 @@ export const BottomClock: React.FC<Props> = ({
         compact ? 'gap-0.5 p-1 pl-1' : 'gap-1 p-1 pl-1.5'
       }`}
     >
+      {card}
       <button
         type="button"
-        onClick={onCycleWeather}
+        onClick={() => setCalendar(true)}
         className={`hud-press rounded-full flex items-center justify-center hover:bg-white/8 cursor-pointer ${
           compact ? 'w-8 h-8' : 'w-10 h-10'
         }`}
-        aria-label={t('weather')}
-        title={t('weather')}
+        aria-label={lang === 'uk' ? 'Календар і погода' : 'Calendar and weather'}
+        title={lang === 'uk' ? 'Календар і погода' : 'Calendar and weather'}
       >
         <WeatherIcon className={compact ? 'w-4 h-4' : 'w-5 h-5'} style={{ color: weatherColor }} />
       </button>

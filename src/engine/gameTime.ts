@@ -207,6 +207,8 @@ function realisticMinutes(action: SimAction): number | null {
   if (action.isWalkOnly || action.hobbyKind === 'change_look' || action.chainId) return null;
   if (action.hobbyKind === 'work_shift') return null; // runs until the level's closing hour (engine/gameLogic.ts)
   if (action.hobbyKind === 'daycare') return null; // until closing time
+  if (/^(repair|clean|fire|steal|snowman)_\d/.test(action.id)) return null; // set by engine/homeCare.ts and the menus
+  if (action.hobbyKind === 'outing') return null; // data/outings.ts
   if (action.hobbyKind === 'phone_call') return 15;
   if (action.hobbyKind === 'escort' || action.hobbyKind === 'escorted') return null; // engine/daycareTrips.ts
   if (action.hobbyKind === 'school_day') return null; // keeps child 360m / teen 270m schedule
@@ -227,6 +229,8 @@ export function applyTimeRules(action: SimAction, house: HouseLayout): SimAction
   if (action.elapsedSec > 0) return action;
   const furn = action.furnitureId ? house.furniture.find((f) => f.instanceId === action.furnitureId) : undefined;
   const effects = action.needEffects ?? {};
+
+  if (action.hobbyKind === 'outing') return action;
 
   // Sleep / nap
   if (action.animation === 'sleep') {
@@ -286,7 +290,7 @@ export const CROP_PROGRESS_PER_MINUTE = { dry: 100 / (22 * MINUTES_PER_HOUR), wa
 /** The action is running right now (not still walking to it). */
 export const isActionRunning = (a: SimAction | null | undefined): a is SimAction => !!a && a.elapsedSec > 0;
 
-export type AwayPlace = 'work' | 'school' | 'daycare';
+export type AwayPlace = 'work' | 'school' | 'daycare' | 'town';
 
 /** Where a Sim is while off the lot (out of sight and out of the player's hands), or null when at home. */
 export function awayPlace(sim: { currentAction?: SimAction | null }): AwayPlace | null {
@@ -294,6 +298,7 @@ export function awayPlace(sim: { currentAction?: SimAction | null }): AwayPlace 
   if (!isActionRunning(a)) return null;
   if (a.hobbyKind === 'school_day') return 'school';
   if (a.hobbyKind === 'daycare') return 'daycare';
+  if (a.hobbyKind === 'outing') return 'town';
   return a.hobbyKind === 'work_shift' || a.hobbyKind === 'part_time_shift' ? 'work' : null;
 }
 

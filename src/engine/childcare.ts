@@ -18,7 +18,7 @@ export function isLittleOne(sim: SimCharacter): boolean {
   return st === 'newborn' || st === 'infant' || st === 'toddler';
 }
 
-const OUTINGS = ['work_shift', 'school_day', 'part_time_shift', 'daycare'];
+const OUTINGS = ['outing', 'work_shift', 'school_day', 'part_time_shift', 'daycare'];
 /** Gone, or already walking to the gate */
 export function isLeavingOrAway(sim: SimCharacter): boolean {
   return awayPlace(sim) !== null || OUTINGS.includes(sim.currentAction?.hobbyKind ?? '');

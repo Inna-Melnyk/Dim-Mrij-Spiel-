@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { followSeason } from './season';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   ComputerProjectState,
@@ -2679,6 +2680,7 @@ export function buildStylizedTree(
   const crownMat2 = makeStandard(new THREE.Color(tintHex).offsetHSL(0.024, 0.08, 0.09).getHex(), 0.74, 0.01);
   const crownMat3 = makeStandard(new THREE.Color(tintHex).offsetHSL(-0.02, 0.05, -0.07).getHex(), 0.8, 0.01);
 
+  for (const m of [crownMat1, crownMat2, crownMat3]) followSeason(m, 'leaves');
   addContactShadow(g, 2.5 * scale, 2.5 * scale);
 
   if (withPlanterBox) {

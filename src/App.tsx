@@ -80,6 +80,9 @@ import {
   setAutopay,
   usableHouse,
 } from './engine/homeCare';
+import { OUTING_MAP, OutingId } from './data/outings';
+import { outingAction, outingProblem, snowmanSpot, tripProblem } from './engine/outings';
+import { seasonOf } from './engine/seasons';
 import { ChanceDialog } from './components/ChanceDialog';
 import { buyReward, decideChance, dropWish, pendingCard } from './engine/dailyLife';
 import { HousingDialog } from './components/HousingDialog';
@@ -196,7 +199,6 @@ import {
   SocialInteractionDef,
   ToddlerSkillKey,
   WallDisplayMode,
-  WeatherType,
 } from './types/game';
 
 interface ContextMenuState {
@@ -304,7 +306,6 @@ const MIRROR_ITEM_IDS = ['vanity_sink', 'dresser_vanity', 'bath_mirror', 'wardro
 
 const WALL_MODES: WallDisplayMode[] = ['cutaway', 'low', 'full', 'roof'];
 const CAMERA_PRESETS: CameraPreset[] = ['isometric', 'closeup', 'topdown', 'garden'];
-const WEATHERS: WeatherType[] = ['sunny', 'cloudy', 'rain'];
 
 function formatClock(hours: number): string {
   const h = Math.floor(hours) % 24;
@@ -956,7 +957,7 @@ export default function App() {
       if (!sim?.currentAction || !place) return false;
       const back = cur.timeOfDay + (sim.currentAction.durationSec - sim.currentAction.elapsedSec) / 60;
       pushToast(
-        `${sim.name.split(' ')[0]} ${place === 'school' ? 'у школі' : place === 'daycare' ? 'у садочку' : 'на роботі'}`,
+        `${sim.name.split(' ')[0]} ${place === 'school' ? 'у школі' : place === 'daycare' ? 'у садочку' : place === 'town' ? 'у місті' : 'на роботі'}`,
         `Повернеться о ${pad2(Math.round(back * 60) / 60)}`,
         'info'
       );
@@ -4216,6 +4217,40 @@ export default function App() {
     setHomeSeeker(families[families.length - 1].id);
   };
 
+  const handleTrip = (placeId: OutingId, simIds: string[], friendId?: string) => {
+    const cur = stateRef.current;
+    const place = OUTING_MAP[placeId];
+    const going = cur.sims.filter((s) => simIds.includes(s.id) && !outingProblem(cur, s, place)).map((s) => s.id);
+    if (cur.visitingFriendId || tripProblem(cur, place, going)) return;
+    soundEngine.playTap();
+    const stamp = Date.now();
+    setState((prev) => ({
+      ...prev,
+      sims: prev.sims.map((s) => {
+        if (!going.includes(s.id)) return s;
+        const withIds = going.filter((id) => id !== s.id);
+        const free = { ...s, currentAction: null, actionQueue: [], path: [], targetX: s.x, targetZ: s.z };
+        return enqueueSimActions(free, [outingAction(place, prev.day, withIds, friendId, stamp)], prev.house, prev.sims);
+      }),
+    }));
+    setActiveDrawer(null);
+    pushToast(`${place.icon} ${place.name}`, `Назад приблизно о ${pad2(Math.round((cur.timeOfDay + place.minutes / 60 + 0.3) * 4) / 4)}`, 'info');
+  };
+
+  const handleSnowman = () => {
+    setContextMenu(null);
+    setState((prev) => {
+      const sim = prev.sims.find((s) => s.id === prev.selectedSimId);
+      const spot = sim && snowmanSpot(prev.house, sim);
+      if (!spot) return prev;
+      const act: SimAction = {
+        id: `snowman_${Date.now()}`, label: 'Зліпити сніговика', targetX: spot.x, targetZ: spot.z, durationSec: 45, elapsedSec: 0,
+        needEffects: { fun: 45, social: 6, energy: -6 }, skillGain: { skill: 'creativity', xp: 10 }, animation: 'garden',
+      };
+      return { ...prev, sims: prev.sims.map((s) => (s.id === sim.id ? enqueueSimActions(s, [act], prev.house, prev.sims) : s)) };
+    });
+  };
+
   const handlePayBill = () => {
     const sum = billDue(stateRef.current);
     if (!sum || stateRef.current.money < sum) return;
@@ -5246,6 +5281,18 @@ export default function App() {
         }
 
         if (contextMenu.kind === 'self' && activeSim) {
+          if (!visiting && !['newborn', 'infant', 'toddler'].includes(getSimAgeGroup(activeSim))) {
+            nodes.push({
+              id: 'self_trip', label: 'Вийти в місто', icon: '🗺️',
+              onSelect: () => {
+                setContextMenu(null);
+                setPhonePage('trip');
+                setActiveDrawer('phone');
+              },
+            });
+            if (seasonOf(state.day) === 'winter' && !state.house.snowman)
+              nodes.push({ id: 'self_snowman', label: 'Зліпити сніговика', hint: '45 хв', icon: '⛄', onSelect: handleSnowman });
+          }
           const selfStage = getSimAgeGroup(activeSim);
           if (selfStage === 'newborn' || selfStage === 'infant') {
             info =
@@ -5709,13 +5756,6 @@ export default function App() {
             soundEngine.playTap();
             setState((p) => ({ ...p, speed: n }));
           }}
-          onCycleWeather={() => {
-            soundEngine.playTap();
-            setState((p) => {
-              const cur: WeatherType = p.weather ?? 'sunny';
-              return { ...p, weather: WEATHERS[(WEATHERS.indexOf(cur) + 1) % WEATHERS.length] };
-            })
-          }}
           onSelectSim={handleSelectSim}
           onOpenDrawer={handleOpenDrawer}
           onGoToWork={handleGoToWork}
@@ -5858,6 +5898,7 @@ export default function App() {
           onPlanEvent={handlePlanEvent}
           onCancelEvent={handleCancelEvent}
           onPayBill={handlePayBill}
+          onTrip={handleTrip}
           onAutopay={(on) => setState((prev) => setAutopay(prev, on))}
           onClaimEvent={handleClaimEvent}
           onInstallPack={handleInstallPack}
