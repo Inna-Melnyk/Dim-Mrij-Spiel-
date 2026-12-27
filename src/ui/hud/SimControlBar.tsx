@@ -1,6 +1,6 @@
 import React from 'react';
 import { WorkCall } from '../../engine/career';
-import { Activity, Backpack, Briefcase, HeartHandshake, LucideIcon, Smile, Sparkles, GraduationCap } from 'lucide-react';
+import { Activity, Baby, Backpack, Briefcase, HeartHandshake, LucideIcon, Smile, Sparkles, GraduationCap } from 'lucide-react';
 import { HudSection } from '../uiPrefs';
 import { useT } from '../i18n';
 
@@ -20,8 +20,8 @@ interface Props {
   borderClass?: string;
   /** Marks the career icon: green when it is time to leave for work, red when running late */
   workCall?: WorkCall;
-  /** Children and teens: the career section is their school */
-  pupil?: boolean;
+  /** The career section is school for children and teens, childcare for the little ones */
+  young?: 'school' | 'care' | null;
   onSelectSection: (s: HudSection) => void;
 }
 
@@ -32,16 +32,16 @@ export const SimControlBar: React.FC<Props> = ({
   lowNeeds,
   borderClass = 'border-b border-white/10',
   workCall = 'none',
-  pupil = false,
+  young = null,
   onSelectSection,
 }) => {
   const { t } = useT();
   return (
     <nav className={`p-1 grid grid-cols-6 gap-1 ${borderClass}`} aria-label={t('household')}>
       {SECTION_ICONS.map(({ id, icon: SectionIcon, color }) => {
-        const school = pupil && id === 'career';
-        const Icon = school ? GraduationCap : SectionIcon;
-        const label = school ? t('school') : t(id);
+        const own = id === 'career' ? young : null;
+        const Icon = own === 'school' ? GraduationCap : own === 'care' ? Baby : SectionIcon;
+        const label = own ? t(own) : t(id);
         const selected = openSection === id;
         const on = selected && panelOpen;
         return (

@@ -132,6 +132,9 @@ function rideOf(sim: SimCharacter): string | null {
   const kind = sim.currentAction?.hobbyKind;
   if (sim.isVisitor) return null;
   if (kind === 'school_day') return 'bus';
+  // Toddlers are handed over at the gate; without an escort they are simply at daycare
+  if (kind === 'daycare') return sim.currentAction?.id.startsWith('daycare_bus') ? 'bus' : null;
+  if (kind === 'escorted') return sim.daycareTrip?.phase === 'toGate' ? 'bus' : null;
   return kind === 'work_shift' && careerLevelDef(sim).car ? sim.id : null;
 }
 
@@ -139,13 +142,13 @@ function rideOf(sim: SimCharacter): string | null {
 function needsRide(sim: SimCharacter, speed: number): boolean {
   const a = sim.currentAction;
   if (!a || !rideOf(sim)) return false;
-  if (a.elapsedSec <= 0) return true; // on the way to the gate
+  if (a.hobbyKind === 'escorted' || a.elapsedSec <= 0) return true; // on the way to the gate
   // Be back in time to bring the Sim home when the shift ends
   const perSec = SPEED_GAME_MINUTES_PER_SEC[speed] ?? 1;
   return perSec > 0 && (a.durationSec - a.elapsedSec) / perSec < DRIVE_SEC / (HURRY[speed] ?? 1);
 }
 
-/** Company cars for senior posts and one school bus for all pupils: to the gate and back. */
+/** Company cars for senior posts and one school bus for all pupils and daycare toddlers: to the gate and back. */
 export class GateVehicles {
   private cars = new Map<string, Car>();
   private lastMs = performance.now();

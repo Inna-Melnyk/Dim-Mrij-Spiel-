@@ -205,6 +205,8 @@ function idKey(id: string): string {
 function realisticMinutes(action: SimAction): number | null {
   if (action.isWalkOnly || action.hobbyKind === 'change_look' || action.chainId) return null;
   if (action.hobbyKind === 'work_shift') return null; // runs until the level's closing hour (engine/gameLogic.ts)
+  if (action.hobbyKind === 'daycare') return null; // until closing time
+  if (action.hobbyKind === 'escort' || action.hobbyKind === 'escorted') return null; // engine/daycareTrips.ts
   if (action.hobbyKind === 'school_day') return null; // keeps child 360m / teen 270m schedule
   if (action.hobbyKind === 'part_time_shift') return 240; // 4h teen shift (15:00–19:00)
   if (action.hobbyKind === 'paint_easel' || action.hobbyKind === 'code_project')
@@ -282,11 +284,14 @@ export const CROP_PROGRESS_PER_MINUTE = { dry: 100 / (22 * MINUTES_PER_HOUR), wa
 /** The action is running right now (not still walking to it). */
 export const isActionRunning = (a: SimAction | null | undefined): a is SimAction => !!a && a.elapsedSec > 0;
 
+export type AwayPlace = 'work' | 'school' | 'daycare';
+
 /** Where a Sim is while off the lot (out of sight and out of the player's hands), or null when at home. */
-export function awayPlace(sim: { currentAction?: SimAction | null }): 'work' | 'school' | null {
+export function awayPlace(sim: { currentAction?: SimAction | null }): AwayPlace | null {
   const a = sim.currentAction;
   if (!isActionRunning(a)) return null;
   if (a.hobbyKind === 'school_day') return 'school';
+  if (a.hobbyKind === 'daycare') return 'daycare';
   return a.hobbyKind === 'work_shift' || a.hobbyKind === 'part_time_shift' ? 'work' : null;
 }
 

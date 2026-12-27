@@ -35,6 +35,8 @@ import { HudSection, PANEL_MAX_H, PANEL_MIN_H } from '../uiPrefs';
 import { useT } from '../i18n';
 import { formatDays, getWeekday, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName, weekdayShortByIndex } from '../../engine/weekdays';
 import { getSchoolCall, GRADES, hoursToNextClasses, overallSchoolProgress, schoolSchedule } from '../../engine/school';
+import { carerAtHome, DAYCARE, isLittleOne, NANNY_PER_HOUR } from '../../engine/childcare';
+import { awayPlace } from '../../engine/gameTime';
 import { careerTaskLabel, careerTaskProgress } from '../../data/careerTasks';
 import { careerLevelDef, dailyTask, getWorkCall, isDayOff, LEAVE_PAY, nextBookableDay, parentalLeave, vacationLeft, hoursToNextShift, isWorkDay, PERF, pad2, promotionCheck } from '../../engine/career';
 import { EMOTION_ICON, SimPortrait } from './SimPortrait';
@@ -55,6 +57,8 @@ interface Props {
   onOpenFamilyTree?: () => void;
   onGoToWork: (simId: string) => void;
   onEndLeave: (simId: string) => void;
+  onToggleDaycare: (simId: string) => void;
+  onToggleNanny: () => void;
   onDayOff: (simId: string, change: 'book' | 'cancel') => void;
   onGoToSchool?: (simId: string) => void;
   onDoHomework?: (simId: string) => void;
@@ -117,6 +121,8 @@ export const SimInfoPanel: React.FC<Props> = ({
   onGoToWork,
   onDayOff,
   onEndLeave,
+  onToggleDaycare,
+  onToggleNanny,
   onGoToSchool,
   onDoHomework,
   onGoToPartTimeJob,
@@ -518,6 +524,81 @@ export const SimInfoPanel: React.FC<Props> = ({
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      );
+    } else if (isLittleOne(sim)) {
+      const isToddler = stage === 'toddler';
+      const first = sim.name.split(' ')[0];
+      const carer = carerAtHome(state.sims);
+      const nannyHere = state.sims.some((s) => s.isNanny);
+      const away = awayPlace(sim) === 'daycare';
+      const goingOut = sim.currentAction?.hobbyKind === 'escorted';
+      const alone = !goingOut && !away && !carer && !nannyHere;
+      const status = away
+        ? state.timeOfDay >= DAYCARE.end
+          ? L('У садочку, чекає на батьків', 'At daycare, waiting for the family')
+          : L(`У садочку до ${pad2(DAYCARE.end)}`, `At daycare until ${pad2(DAYCARE.end)}`)
+        : goingOut
+        ? sim.daycareTrip?.phase === 'toHome' ? L('Іде додому', 'Coming home') : L('Іде в садочок', 'Off to daycare')
+        : nannyHere && !carer
+        ? L('З нянею', 'With the nanny')
+        : carer
+        ? L(`Удома: ${carer.name.split(' ')[0]}`, `At home: ${carer.name.split(' ')[0]}`)
+        : L('Без нагляду!', 'All alone!');
+      const nannyOn = Boolean(state.childcare?.nannyOn);
+      const Toggle = ({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) => (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={label}
+          onClick={onClick}
+          className="shrink-0 w-14 h-9 flex items-center justify-end cursor-pointer"
+        >
+          <span className={`w-11 h-6 rounded-full p-0.5 transition-colors ${on ? 'bg-emerald-500' : 'bg-white/15'}`}>
+            <span className={`block w-5 h-5 rounded-full bg-white transition-transform ${on ? 'translate-x-5' : ''}`} />
+          </span>
+        </button>
+      );
+      body = (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-3">
+            <span className="w-10 h-10 rounded-2xl bg-pink-400/15 text-pink-300 flex items-center justify-center shrink-0">
+              <Baby className="w-5 h-5" />
+            </span>
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="text-[13px] font-extrabold text-white truncate">{first}</div>
+              <div className="mt-0.5 text-[11px] text-slate-400 truncate">{tr.lang === 'en' ? stageMeta.labelEn : stageMeta.label}</div>
+            </div>
+            <div className={`shrink-0 text-[11px] font-bold ${alone ? 'text-rose-300' : 'text-emerald-300'}`}>{status}</div>
+          </div>
+          {/* Babies cannot go to daycare yet, so the nanny comes first for them */}
+          <div className={`flex items-center gap-2 pt-1 border-t border-white/10 text-[11px] leading-tight ${isToddler ? '' : 'order-last'}`}>
+            <div className="min-w-0 flex-1">
+              <div className={`font-bold ${isToddler ? 'text-white' : 'text-slate-500'}`}>{L('Садочок', 'Daycare')}</div>
+              <div className="text-slate-400">
+                {isToddler
+                  ? L(
+                      `${formatDays(SCHOOL_DAYS)} ${pad2(DAYCARE.start)}–${pad2(DAYCARE.end)} · §${DAYCARE.price} за день`,
+                      `${formatDays(SCHOOL_DAYS, 'en')} ${pad2(DAYCARE.start)}–${pad2(DAYCARE.end)} · §${DAYCARE.price} a day`
+                    )
+                  : L('Коли підросте до малюка', 'Once a toddler')}
+              </div>
+            </div>
+            {isToddler && <Toggle on={Boolean(sim.daycare)} label={L('Садочок', 'Daycare')} onClick={() => onToggleDaycare(sim.id)} />}
+          </div>
+          <div className="flex items-center gap-2 pt-1 border-t border-white/10 text-[11px] leading-tight">
+            <div className="min-w-0 flex-1">
+              <div className="font-bold text-white">{L('Няня', 'Nanny')}</div>
+              <div className="text-slate-400">
+                {L(
+                  `Сидить із дитиною вдома, коли дорослих немає · §${NANNY_PER_HOUR}/год`,
+                  `Stays at home with the child when no adult is in · §${NANNY_PER_HOUR}/h`
+                )}
+              </div>
+            </div>
+            <Toggle on={nannyOn} label={L('Няня', 'Nanny')} onClick={onToggleNanny} />
           </div>
         </div>
       );
@@ -1099,7 +1180,7 @@ export const SimInfoPanel: React.FC<Props> = ({
       <header className={`flex items-center justify-between gap-2 ${mobile ? 'pl-3.5 pr-1.5 pt-1.5 h-7' : 'pl-4 pr-2 pt-1.5 h-6'} shrink-0`}>
         <h2 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
           {section === 'relationships' && <Heart className="w-3 h-3 text-pink-400" />}
-          {pupilStage === 'child' || pupilStage === 'teen' ? t('school') : t(section)}
+          {pupilStage === 'child' || pupilStage === 'teen' ? t('school') : pupilStage && isLittleOne(sim) ? t('care') : t(section)}
         </h2>
         <div className="flex items-center gap-1">
           {secondaryAction && (

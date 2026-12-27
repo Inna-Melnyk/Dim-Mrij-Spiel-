@@ -80,7 +80,7 @@ export const HouseholdBar: React.FC<Props> = ({
                   type="button"
                   onClick={() => onSelectSim(sim.id)}
                   className="hud-press shrink-0 rounded-full p-0.5 cursor-pointer"
-                  aria-label={`${t('switchTo')}: ${sim.name} (${awayPlace(sim) === 'work' ? t('atWork') : awayPlace(sim) === 'school' ? t('inClass') : emoLabel(emo.id)})`}
+                  aria-label={`${t('switchTo')}: ${sim.name} (${awayPlace(sim) === 'work' ? t('atWork') : awayPlace(sim) === 'school' ? t('inClass') : awayPlace(sim) === 'daycare' ? t('atDaycare') : emoLabel(emo.id)})`}
                   title={sim.name}
                 >
                   <SimPortrait
@@ -154,7 +154,7 @@ export const HouseholdBar: React.FC<Props> = ({
                 type="button"
                 onClick={() => onSelectSim(sim.id)}
                 className="hud-press shrink-0 rounded-full p-1 cursor-pointer"
-                aria-label={`${t('switchTo')}: ${sim.name} (${awayPlace(sim) === 'work' ? t('atWork') : awayPlace(sim) === 'school' ? t('inClass') : emoLabel(emo.id)})`}
+                aria-label={`${t('switchTo')}: ${sim.name} (${awayPlace(sim) === 'work' ? t('atWork') : awayPlace(sim) === 'school' ? t('inClass') : awayPlace(sim) === 'daycare' ? t('atDaycare') : emoLabel(emo.id)})`}
                 title={sim.name}
               >
                 <SimPortrait

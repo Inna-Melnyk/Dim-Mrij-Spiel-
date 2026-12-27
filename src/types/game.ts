@@ -375,6 +375,9 @@ export interface SimAction {
     | 'teach_toddler'
     | 'toddler_practice'
     | 'school_day'
+    | 'daycare'
+    | 'escort'
+    | 'escorted'
     | 'part_time_shift'
     | 'do_homework'
     | 'school_project'
@@ -383,15 +386,7 @@ export interface SimAction {
   cropType?: CropTypeId;
   projectType?: ProgrammingProjectTypeId;
   recipeId?: MealRecipeId;
-  babyCareKind?:
-    | 'feed'
-    | 'diaper'
-    | 'rock'
-    | 'coo'
-    | 'tummy_time'
-    | 'first_food'
-    | 'crib_rock'
-    | 'smile';
+  babyCareKind?: BabyCareKind;
   toddlerSkill?: ToddlerSkillKey;
   toddlerSkillXp?: number;
   schoolProjectKind?: SchoolProjectKind;
@@ -412,6 +407,18 @@ export interface SimAction {
     isBellyTalk?: boolean;
   };
 }
+
+/** A toddler's way to daycare and back; `by` is the grown-up holding their hand. */
+export interface DaycareTrip {
+  phase: 'fetch' | 'toGate' | 'there' | 'toHome';
+  by?: string;
+  /** Where the toddler was picked up and is brought back to */
+  homeX: number;
+  homeZ: number;
+  since: number;
+}
+
+export type BabyCareKind = 'feed' | 'diaper' | 'rock' | 'coo' | 'tummy_time' | 'first_food' | 'crib_rock' | 'smile';
 
 export interface PregnancyState {
   partnerId: string;
@@ -479,6 +486,15 @@ export interface SimCharacter {
   memories?: SimMemory[];
   isVisitor?: boolean;
   visitorFriendId?: string;
+  /** The hired nanny (always a visitor as well) and the day-time she arrived. */
+  isNanny?: boolean;
+  nannySince?: number;
+  /** A daycare teacher who has come to fetch a toddler (a visitor as well). */
+  isDaycareTeacher?: boolean;
+  /** Toddler goes to daycare on weekdays; last day they left for it. */
+  daycare?: boolean;
+  daycareDay?: number;
+  daycareTrip?: DaycareTrip;
   /** Fractional in-game days lived in the current life stage (0 .. stageDuration). */
   ageDays?: number;
   /** Bonus longevity days earned during Elder stage from Fitness / Active trait. */
@@ -813,7 +829,16 @@ export interface NotificationToast {
   kind: 'info' | 'success' | 'reward' | 'warning';
 }
 
+/** Household childcare settings and today's notices. */
+export interface ChildcareState {
+  /** The nanny comes whenever nobody at home can look after a little one */
+  nannyOn?: boolean;
+  warnedDay?: number;
+  aloneDay?: number;
+}
+
 export interface GameState {
+  childcare?: ChildcareState;
   version: number;
   money: number;
   day: number;
