@@ -49,7 +49,7 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
   onRemoveSim,
   onClose,
   day,
-  frame = 'fixed top-[62px] right-3 bottom-[132px] z-30 w-[min(370px,calc(100vw-24px))]',
+  frame = 'side-page fixed top-[62px] right-3 bottom-[132px] z-30 w-[min(370px,calc(100vw-24px))]',
 }) => {
   const household = sims.filter((s) => !s.isVisitor);
   const activeSim = household.find((s) => s.id === selectedSimId) ?? household[0];

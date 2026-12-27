@@ -464,7 +464,7 @@ export const TownScreen: React.FC<Props> = ({
       {/* Families */}
       {panelShown && (
         <aside
-          className="town-panel hud-pop absolute z-20 flex flex-col rounded-3xl overflow-hidden"
+          className="town-families town-panel hud-pop absolute z-20 flex flex-col rounded-3xl overflow-hidden"
           style={
             narrow
               ? { left: 10, right: 10, bottom: 88, maxHeight: '48vh' }

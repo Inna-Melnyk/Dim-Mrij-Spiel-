@@ -69,7 +69,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
   const back = () => onPage(chatWith ? 'letters' : 'home');
 
   return (
-    <aside className="fixed top-[62px] right-3 bottom-[176px] z-30 w-[min(350px,calc(100vw-24px))] flex flex-col rounded-2xl bg-[#101b1a]/97 border border-white/14 text-slate-100 shadow-2xl overflow-hidden pointer-events-auto">
+    <aside className="side-page fixed top-[62px] right-3 bottom-[176px] z-30 w-[min(350px,calc(100vw-24px))] flex flex-col rounded-2xl bg-[#101b1a]/97 border border-white/14 text-slate-100 shadow-2xl overflow-hidden pointer-events-auto">
       <div className="flex items-center gap-2 px-3 py-2.5 border-b border-white/10">
         {page !== 'home' && (
           <button type="button" onClick={back} aria-label="Назад" className="w-10 h-10 -ml-1 rounded-xl hover:bg-white/10 flex items-center justify-center text-slate-300 cursor-pointer">
