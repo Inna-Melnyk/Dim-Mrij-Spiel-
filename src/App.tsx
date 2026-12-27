@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { bookDayOff, cancelDayOff, careerLevelDef, hasActiveJob, isDayOff, isWorkDay, parentalLeave, PARTNER_BIRTH_DAYS, vacationLeft, MISSED_AFTER_H, pad2, PERF, REMIND_BEFORE_H, VACATION } from './engine/career';
 import { formatDays, getWeekday, nextDayPhrase, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName } from './engine/weekdays';
-import { isRoofRectSupported } from './engine/roofSupport';
+import { isRoofRectSupported, postHoldsRoof } from './engine/roofSupport';
 import { Flag, Home, Settings } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
@@ -1519,6 +1519,10 @@ export default function App() {
           pushToast('Сюди не можна поставити', 'Заважає стіна або інші меблі — оберіть вільне місце', 'warning');
           return;
         }
+        if (postHoldsRoof(cur.house, buildTool.movingInstanceId, { gridX, gridZ })) {
+          pushToast('Колона тримає дах', 'Спершу приберіть дах над нею', 'warning');
+          return;
+        }
         pushBuildSnapshot();
         soundEngine.playPlace();
         const movedId = buildTool.movingInstanceId;
@@ -1753,6 +1757,8 @@ export default function App() {
         if (!canPlaceFurniture(cur.house, placed.catalogId, gridX, gridZ, rot, instanceId)) {
           soundEngine.playTap();
           pushToast('Сюди не можна поставити', 'Заважає стіна або інші меблі', 'warning');
+        } else if (postHoldsRoof(cur.house, instanceId, { gridX, gridZ })) {
+          pushToast('Колона тримає дах', 'Спершу приберіть дах над нею', 'warning');
         } else {
           pushBuildSnapshot();
           soundEngine.playPlace();
@@ -1781,6 +1787,10 @@ export default function App() {
       const cur = stateRef.current;
       const target = cur.house.furniture.find((f) => f.instanceId === instanceId);
       if (!target) return;
+      if (postHoldsRoof(cur.house, instanceId)) {
+        pushToast('Колона тримає дах', 'Спершу приберіть дах над нею', 'warning');
+        return;
+      }
       pushBuildSnapshot();
       const item = CATALOG_MAP[target.catalogId];
       const refund = item ? Math.round(item.price * 0.75) : 50;
@@ -2425,7 +2435,7 @@ export default function App() {
       if (w < 1 || d < 1) return;
       if (!isRoofRectSupported(stateRef.current.house, rect)) {
         soundEngine.playTap();
-        pushToast('Дах має стояти на стінах', 'Над садом без стін чи колон дах не тримається', 'warning');
+        pushToast('Дах має на чомусь стояти', 'Потрібні стіни або колона в кожному куті', 'warning');
         return;
       }
       pushBuildSnapshot();
@@ -3759,6 +3769,10 @@ export default function App() {
 
   const handleSellSelected = () => {
     if (!selectedFurniture) return;
+    if (postHoldsRoof(state.house, selectedFurniture.instanceId)) {
+      pushToast('Колона тримає дах', 'Спершу приберіть дах над нею', 'warning');
+      return;
+    }
     pushBuildSnapshot();
     const item = CATALOG_MAP[selectedFurniture.catalogId];
     const refund = item ? Math.round(item.price * 0.75) : 50;
