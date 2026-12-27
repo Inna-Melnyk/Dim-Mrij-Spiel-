@@ -181,6 +181,7 @@ const MINUTES_BY_ID: Record<string, number> = {
   toddler_walk: 20, toddler_talk: 18, toddler_imagine: 20, toddler_potty: 12, toddler_blocks: 25,
   study_school_desk: 30, do_homework: 45, school_project: 65, help_homework: 35,
   // short social moments (the rest use their animation's length)
+  soc_date_evening: 90, soc_intimacy: 45, soc_marry: 60,
   soc_wave_hi: 2, soc_silly_face: 3, soc_wink: 2, soc_tease: 5, soc_high_five: 2, soc_compliment: 5,
   soc_tell_joke: 10, soc_prank: 10, soc_yell: 10,
 };

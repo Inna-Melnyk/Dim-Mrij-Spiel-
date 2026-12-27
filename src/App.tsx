@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SCHOOL_MISSED_AFTER_H, SCHOOL_REMIND_BEFORE_H } from './engine/school';
+import { COMPAT, FRIEND_STAGE, getCompatibility, getPersonality, GUEST, isGuest, knowsCompatibility, neighbourTraits, socialLock, TOPICS } from './engine/social';
 import { bookDayOff, cancelDayOff, careerLevelDef, hasActiveJob, isDayOff, isWorkDay, parentalLeave, PARTNER_BIRTH_DAYS, vacationLeft, MISSED_AFTER_H, pad2, PERF, REMIND_BEFORE_H, VACATION } from './engine/career';
 import { formatDays, getWeekday, nextDayPhrase, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName } from './engine/weekdays';
 import { isRoofRectSupported, postHoldsRoof } from './engine/roofSupport';
@@ -90,6 +91,7 @@ import {
   findBestSeatForTv,
   findSmartRotatedPlacement,
   getActiveHouse,
+  syncFriend,
   getActiveScenario,
   getCareerDef,
   getCareerLevelDef,
@@ -123,6 +125,7 @@ import {
   GameMode,
   GameScenario,
   GameState,
+  TopicId,
   HouseLayout,
   LifespanMode,
   MaterialFinishId,
@@ -2646,6 +2649,11 @@ export default function App() {
     if (!target) return;
     const curSim = state.sims.find((s) => s.id === state.selectedSimId);
     if (!curSim) return;
+    const locked = socialLock(def, curSim, target, getRelationship(state.relationships, curSim.id, target.id), state.day, state.money);
+    if (locked) {
+      pushToast(def.label, locked, 'info');
+      return;
+    }
 
     const dx = curSim.x - target.x;
     const dz = curSim.z - target.z;
@@ -2671,6 +2679,9 @@ export default function App() {
           animation: def.animation,
           socialPayload: {
             targetSimId,
+            defId: def.id,
+            topic: def.topic,
+            cost: def.cost,
             friendshipDelta: def.friendshipDelta,
             romanceDelta: def.romanceDelta,
             trustDelta: def.trustDelta,
@@ -3925,35 +3936,111 @@ export default function App() {
 
   const handleInviteFriend = (friend: FriendProfile) => {
     soundEngine.playTap();
+    const cur = stateRef.current;
+    const first = friend.name.split(' ')[0];
+    if (cur.sims.some((s) => s.visitorFriendId === friend.id)) {
+      pushToast(`${first} уже у вас`, 'Торкніться гостя, щоб поспілкуватися', 'info');
+      return;
+    }
+    if (cur.timeOfDay < GUEST.opens || cur.timeOfDay >= GUEST.lastInvite) {
+      pushToast(`${first}: не зараз`, `У гості ходять з ${pad2(GUEST.opens)} до ${pad2(GUEST.lastInvite)}`, 'info');
+      return;
+    }
+    if (friend.friendship < FRIEND_STAGE.acquaintance) {
+      pushToast(`${first} поки не прийде`, 'Спершу познайомтеся ближче', 'info');
+      return;
+    }
+    const gate = { x: LOT_GATE_CELL.x + 0.5, z: LOT_GATE_CELL.z + 0.5 };
     setState((prev) => {
-      const withoutOldVisitor = prev.sims.filter((s) => !s.isVisitor || s.isNanny || s.isDaycareTeacher);
+      const now = prev.day * 24 + prev.timeOfDay;
+      const visitorId = `visitor_${friend.id}`;
       const visitorSim: SimCharacter = {
-        id: `visitor_${friend.id}`,
+        id: visitorId,
         name: friend.name,
         aspiration: 'Гість',
-        traits: ['friendly'],
+        traits: neighbourTraits(friend.id),
         appearance: { ...friend.appearance },
-        needs: { energy: 90, hunger: 90, bladder: 90, fun: 90, social: 90, hygiene: 95, comfort: 90 },
+        needs: { energy: 80, hunger: 80, bladder: 90, fun: 70, social: 60, hygiene: 95, comfort: 80 },
         skills: createEmptySkills(),
-        x: 4.8,
-        z: 9.2,
+        ...gate,
         rotationY: Math.PI,
-        targetX: 4.6,
-        targetZ: 6.8,
+        targetX: gate.x,
+        targetZ: gate.z,
         currentAction: null,
         careerLevel: 3,
         careerTitle: 'Сусід',
         isVisitor: true,
         visitorFriendId: friend.id,
+        visitUntil: now + GUEST.hours + (friend.friendship >= FRIEND_STAGE.best ? GUEST.bestFriendExtra : 0),
       };
+      const house = getActiveHouse(prev);
+      const arriving = enqueueSimActions(
+        visitorSim,
+        [
+          {
+            id: `guest_in_${friend.id}`,
+            label: 'Заходить у гості',
+            targetX: 4.6,
+            targetZ: 9.4,
+            durationSec: 0.25,
+            elapsedSec: 0,
+            needEffects: {},
+            animation: 'idle',
+            isWalkOnly: true,
+          },
+        ],
+        house,
+        prev.sims
+      );
+      // Everybody at home knows this neighbour at least as well as the household does
+      const relationships = [...prev.relationships];
+      for (const s of prev.sims) {
+        if (s.isVisitor || relationships.some((r) => r.pairKey === makePairKey(s.id, visitorId))) continue;
+        relationships.push({ ...getRelationship(relationships, s.id, visitorId), friendship: friend.friendship, lastDay: prev.day });
+      }
       return {
         ...prev,
         invitedFriendId: friend.id,
-        sims: [...withoutOldVisitor, visitorSim],
+        relationships,
+        sims: [...prev.sims, arriving],
       };
     });
     setActiveDrawer(null);
-    pushToast(`${friend.name} завітав(ла) у гості!`, 'Торкніться гостя, щоб поспілкуватися', 'success');
+    pushToast(`${friend.name} іде в гості`, 'Гість сам піде додому за кілька годин', 'success');
+  };
+
+  /** Shows a guest the door, politely. */
+  const handleAskToLeave = (guestId: string) => {
+    soundEngine.playTap();
+    setContextMenu(null);
+    setState((prev) => {
+      const now = prev.day * 24 + prev.timeOfDay;
+      const rel = getRelationship(prev.relationships, prev.selectedSimId, guestId);
+      // After a quarrel being sent away hurts
+      const offended = rel.friendship < 0 || (rel.lastDay === prev.day && Boolean(rel.today?.used.argue_drama || rel.today?.used.yell));
+      const others = prev.relationships.filter((r) => r.pairKey !== rel.pairKey);
+      return {
+        ...prev,
+        relationships: offended ? [...others, { ...rel, friendship: Math.max(-100, rel.friendship - 4) }] : prev.relationships,
+        sims: prev.sims.map((s) =>
+          s.id === guestId ? { ...s, visitUntil: now, currentAction: null, actionQueue: [], path: [], targetX: s.x, targetZ: s.z } : s
+        ),
+      };
+    });
+  };
+
+  /** Changes what the active Sim (and so the household) feels for a neighbour. */
+  const changeFriend = (prev: GameState, friendId: string, delta: number): Pick<GameState, 'friends' | 'relationships'> => {
+    const visitorId = `visitor_${friendId}`;
+    const friend = prev.friends.find((f) => f.id === friendId);
+    const key = makePairKey(prev.selectedSimId, visitorId);
+    const known = prev.relationships.find((r) => r.pairKey === key);
+    const rel = known ?? { ...getRelationship(prev.relationships, prev.selectedSimId, visitorId), friendship: friend?.friendship ?? 0 };
+    const relationships = [
+      ...prev.relationships.filter((r) => r.pairKey !== key),
+      { ...rel, friendship: Math.max(-100, Math.min(100, rel.friendship + delta)), lastDay: prev.day, updatedAt: Date.now() },
+    ];
+    return { relationships, friends: syncFriend(prev.friends, friendId, relationships) };
   };
 
   const handleVisitFriend = (friendId: string) => {
@@ -3966,9 +4053,12 @@ export default function App() {
       ...prev,
       visitingFriendId: friendId,
       stats: { ...prev.stats, visitsMade: prev.stats.visitsMade + 1 },
-      friends: prev.friends.map((f) =>
-        f.id === friendId ? { ...f, friendship: Math.min(100, f.friendship + 10) } : f
-      ),
+      ...(friend.lastVisitDay === prev.day
+        ? {}
+        : (() => {
+            const next = changeFriend(prev, friendId, 3);
+            return { ...next, friends: next.friends.map((f) => (f.id === friendId ? { ...f, lastVisitDay: prev.day } : f)) };
+          })()),
       sims: prev.sims.filter((s) => !s.isNanny && !s.isDaycareTeacher).map((s, idx) => ({
         ...s,
         x: 4 + idx * 1.1,
@@ -3979,7 +4069,7 @@ export default function App() {
       })),
     }));
     setActiveDrawer(null);
-    pushToast(`У гостях: ${friend.house.name}`, `Дружба з ${friend.name} +10%`, 'info');
+    pushToast(`У гостях: ${friend.house.name}`, friend.lastVisitDay === state.day ? undefined : `Дружба з ${friend.name.split(' ')[0]} +3`, 'info');
   };
 
   const handleReturnHome = () => {
@@ -4002,18 +4092,27 @@ export default function App() {
   const handleSendGift = (friendId: string) => {
     if (state.money < 60) return;
     const friend = state.friends.find((f) => f.id === friendId);
+    if (!friend) return;
+    if (friend.lastGiftDay !== undefined && state.day - friend.lastGiftDay < 2) {
+      pushToast('Подарунок був зовсім недавно', 'Наступний можна через день-два', 'info');
+      return;
+    }
     soundEngine.playSell();
     setState((prev) => ({
       ...prev,
       money: prev.money - 60,
-      friends: prev.friends.map((f) =>
-        f.id === friendId
-          ? { ...f, friendship: Math.min(100, f.friendship + 18), giftsSent: f.giftsSent + 1 }
-          : f
-      ),
+      ...(() => {
+        const next = changeFriend(prev, friendId, 5);
+        return {
+          ...next,
+          friends: next.friends.map((f) =>
+            f.id === friendId ? { ...f, giftsSent: f.giftsSent + 1, lastGiftDay: prev.day } : f
+          ),
+        };
+      })(),
     }));
     if (friend) {
-      pushToast(`Подарунок для ${friend.name}`, 'Рівень дружби +18%', 'success');
+      pushToast(`Подарунок для ${friend.name}`, 'Дружба +5', 'success');
     }
   };
 
@@ -4028,10 +4127,10 @@ export default function App() {
         partiesHosted: prev.stats.partiesHosted + 1,
         socialChats: prev.stats.socialChats + 2,
       },
-      friends: prev.friends.map((f) => ({
-        ...f,
-        friendship: Math.min(100, f.friendship + 15),
-      })),
+      ...prev.friends.reduce(
+        (acc, f) => ({ ...acc, ...changeFriend({ ...prev, ...acc }, f.id, 3) }),
+        { friends: prev.friends, relationships: prev.relationships } as Pick<GameState, 'friends' | 'relationships'>
+      ),
       sims: prev.sims.map((s) => ({
         ...s,
         needs: {
@@ -4041,7 +4140,7 @@ export default function App() {
         },
       })),
     }));
-    pushToast('Вечірка вдалася на славу!', 'Усі друзі отримали +15% до дружби', 'reward');
+    pushToast('Вечірка вдалася на славу!', 'Дружба з усіма сусідами +3', 'reward');
   };
 
   const handleImportHouseCode = (code: string): boolean => {
@@ -4884,8 +4983,9 @@ export default function App() {
 
           info = [
             liveRelStatus.label + (dirRole ? ` · ${dirRole}` : ''),
-            `Дружба ${liveRel.friendship > 0 ? '+' : ''}${liveRel.friendship}`,
-            canRomancePair ? `♥ ${liveRel.romance}%` : '',
+            `Дружба ${Math.round(liveRel.friendship)}`,
+            canRomancePair ? `♥ ${Math.round(liveRel.romance)}` : '',
+            knowsCompatibility(liveRel) ? COMPAT[getCompatibility(activeSim, liveTargetSim).tier].uk : 'Сумісність: ?',
           ]
             .filter(Boolean)
             .join(' · ');
@@ -5059,6 +5159,35 @@ export default function App() {
               });
             }
 
+            // Topics: what they share works best, what the other cannot stand spoils it
+            const known = knowsCompatibility(liveRel);
+            const theirs = getPersonality(liveTargetSim);
+            const compat = getCompatibility(activeSim, liveTargetSim);
+            nodes.push({
+              id: 'topics',
+              label: 'Поговорити про…',
+              icon: '💬',
+              children: (Object.keys(TOPICS) as TopicId[]).map((topic) => ({
+                id: `topic_${topic}`,
+                label: TOPICS[topic].uk,
+                icon: TOPICS[topic].icon,
+                hint: !known ? undefined : compat.shared.includes(topic) ? 'спільне' : theirs.dislikes === topic ? 'не любить' : theirs.likes.includes(topic) ? 'любить' : undefined,
+                onSelect: () =>
+                  handleRunSocialInteraction(liveTargetSim.id, {
+                    id: `topic_${topic}`,
+                    label: `Поговорити: ${TOPICS[topic].uk.toLowerCase()}`,
+                    tone: 'friendly',
+                    durationSec: 4.5,
+                    friendshipDelta: 11,
+                    romanceDelta: 0,
+                    needEffects: { social: 32, fun: 14 },
+                    charismaXp: 22,
+                    animation: 'talk',
+                    topic,
+                  }),
+              })),
+            });
+
             for (const cat of SOCIAL_CATEGORIES) {
               if (cat.id === 'romantic' && !canRomancePair) continue;
               const catItems = SOCIAL_INTERACTIONS.filter((ia) => {
@@ -5075,32 +5204,17 @@ export default function App() {
                 tone: cat.tone,
                 children: catItems
                   .map((ia) => {
-                    let locked: string | undefined;
-                    if (ia.triggersPregnancy) {
+                    let locked = socialLock(ia, activeSim, liveTargetSim, liveRel, state.day, state.money) ?? undefined;
+                    if (!locked && ia.triggersPregnancy) {
                       const check = canTryForBaby(activeSim, liveTargetSim, liveRel, householdCount);
                       if (!check.allowed) locked = check.reason;
-                    } else if (
-                      ia.setsFamilyRole === 'spouse' &&
-                      (activeStage === 'teen' || targetStage === 'teen')
-                    ) {
-                      locked = 'З дорослого віку';
-                    } else {
-                      const lockedFriend = ia.minFriendship !== undefined && liveRel.friendship < ia.minFriendship;
-                      const lockedRomance = ia.minRomance !== undefined && liveRel.romance < ia.minRomance;
-                      if (lockedRomance) locked = `♥ ${ia.minRomance}%`;
-                      else if (lockedFriend) locked = `Дружба ${ia.minFriendship}`;
                     }
                     return {
                       id: ia.id,
                       label: ia.label,
                       icon: ia.triggersPregnancy ? '👶' : ia.isBellyTalk ? '🤰' : undefined,
                       tone: cat.tone,
-                      title: [
-                        ia.friendshipDelta ? `${ia.friendshipDelta > 0 ? '+' : ''}${ia.friendshipDelta} дружба` : '',
-                        ia.romanceDelta > 0 ? `+${ia.romanceDelta} ♥` : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' · '),
+                      title: ia.cost ? `§${ia.cost}` : undefined,
                       locked,
                       onSelect: () => handleRunSocialInteraction(liveTargetSim.id, ia),
                     };
@@ -5108,6 +5222,15 @@ export default function App() {
                   .sort((a, b) => Number(!!a.locked) - Number(!!b.locked)),
               });
             }
+          }
+
+          if (isGuest(liveTargetSim)) {
+            nodes.push({
+              id: 'ask_leave',
+              label: 'Попросити піти додому',
+              icon: '👋',
+              onSelect: () => handleAskToLeave(liveTargetSim.id),
+            });
           }
 
           if (!liveTargetSim.isVisitor) {
@@ -5272,7 +5395,7 @@ export default function App() {
                   simAId,
                   simBId,
                   friendship: 65,
-                  romance: familyRole === 'spouse' ? 85 : familyRole === 'partner' ? 55 : 0,
+                  romance: familyRole === 'spouse' ? 85 : familyRole === 'partner' ? 65 : 0,
                   trust: 80,
                   familyRole,
                   updatedAt: Date.now(),

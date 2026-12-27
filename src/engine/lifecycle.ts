@@ -479,7 +479,7 @@ export function buildDeceasedRecord(sim: SimCharacter, state: GameState): Deceas
   const spouseRel = state.relationships.find(
     (r) =>
       (r.simAId === sim.id || r.simBId === sim.id) &&
-      (r.familyRole === 'spouse' || r.familyRole === 'partner')
+      (r.familyRole === 'spouse' || r.familyRole === 'fiance' || r.familyRole === 'partner')
   );
   if (spouseRel) {
     const otherId = spouseRel.simAId === sim.id ? spouseRel.simBId : spouseRel.simAId;
@@ -650,6 +650,7 @@ export function getDirectionalFamilyLabel(
   }
   if (!rel?.familyRole || rel.familyRole === 'none') return null;
   if (rel.familyRole === 'spouse') return other.appearance.gender === 'male' ? 'Чоловік' : 'Дружина';
+  if (rel.familyRole === 'fiance') return other.appearance.gender === 'male' ? 'Наречений' : 'Наречена';
   if (rel.familyRole === 'partner') return 'Пара';
   if (rel.familyRole === 'parent') return other.appearance.gender === 'male' ? 'Тато' : 'Мама';
   if (rel.familyRole === 'child') return other.appearance.gender === 'male' ? 'Син' : 'Донька';
@@ -677,10 +678,9 @@ export function canTryForBaby(
   if (actor.pregnancy || target.pregnancy) {
     return { allowed: false, reason: 'Вже очікує малюка' };
   }
-  const hasPartnerRole = rel.familyRole === 'spouse' || rel.familyRole === 'partner';
-  if (rel.romance < 60 && !hasPartnerRole) {
-    return { allowed: false, reason: '♥ 60%' };
-  }
+  const couple = rel.familyRole === 'spouse' || rel.familyRole === 'fiance' || rel.familyRole === 'partner';
+  if (!couple) return { allowed: false, reason: 'Лише для пари' };
+  if (rel.romance < 80) return { allowed: false, reason: '♥ 80' };
   return { allowed: true };
 }
 
@@ -1418,16 +1418,17 @@ export function buildFamilyTreeData(
 
   // Wire spouse / partner bonds from live relationships & match spouse generations if one married in
   for (const rel of relationships) {
-    if (rel.familyRole !== 'spouse' && rel.familyRole !== 'partner') continue;
+    if (rel.familyRole !== 'spouse' && rel.familyRole !== 'fiance' && rel.familyRole !== 'partner') continue;
+    const bond = rel.familyRole === 'spouse' ? 'spouse' : 'partner';
     const a = rawNodes.get(rel.simAId);
     const b = rawNodes.get(rel.simBId);
     if (!a || !b) continue;
     a.spouseId = b.id;
     a.spouseName = b.name;
-    a.partnerKind = rel.familyRole;
+    a.partnerKind = bond;
     b.spouseId = a.id;
     b.spouseName = a.name;
-    b.partnerKind = rel.familyRole;
+    b.partnerKind = bond;
     // If one spouse has no recorded parents (married into the family), align them with their partner's generation
     if (a.parentIds.length === 0 && b.parentIds.length > 0) a.generation = b.generation;
     else if (b.parentIds.length === 0 && a.parentIds.length > 0) b.generation = a.generation;
