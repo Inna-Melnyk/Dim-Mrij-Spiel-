@@ -1,18 +1,20 @@
 import React from 'react';
-import { Flag, Smartphone } from 'lucide-react';
+import { Flag, Map, Smartphone } from 'lucide-react';
 import { ActiveDrawer } from '../../types/game';
 import { useT } from '../i18n';
 
 interface Props {
+  onOpenTown: () => void;
   onOpenDrawer: (d: ActiveDrawer) => void;
   /** Something new to look at, shown as a small dot on the icon. */
   phoneNews?: boolean;
 }
 
-/** Top-bar group for game-wide tools: the phone (contacts, get-togethers, letters, town events) and scenarios. */
-export const WorldRail: React.FC<Props> = ({ onOpenDrawer, phoneNews }) => {
+/** Top-bar group for game-wide tools: the way to the town map, the phone (contacts, get-togethers, letters, town events) and scenarios. */
+export const WorldRail: React.FC<Props> = ({ onOpenTown, onOpenDrawer, phoneNews }) => {
   const { t } = useT();
   const items = [
+    { key: 'town', icon: Map, label: t('town'), color: '#7dd3fc', dot: false, run: onOpenTown },
     { key: 'phone', icon: Smartphone, label: t('phone'), color: '#6ee7b7', dot: phoneNews, run: () => onOpenDrawer('phone') },
     { key: 'scen', icon: Flag, label: t('scenarios'), color: '#a78bfa', dot: false, run: () => onOpenDrawer('scenarios') },
   ];

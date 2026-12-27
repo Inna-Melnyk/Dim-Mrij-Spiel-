@@ -49,7 +49,8 @@ import { TopViewControls } from './ui/hud/TopViewControls';
 import { WorldRail } from './ui/hud/WorldRail';
 import { buildCloudFingerprint, loadCloudSave, saveCloudGame } from './engine/cloudSave';
 import { isUntouchedFreshState } from './engine/persistence';
-import { townDays } from './engine/town';
+import { setTownDecor, switchHousehold, townDays } from './engine/town';
+import { TownScreen } from './components/TownScreen';
 import { auth, googleProvider, isQuotaExceededError } from './firebase';
 import {
   CATALOG_MAP,
@@ -281,6 +282,9 @@ function formatClock(hours: number): string {
 export default function App() {
   const [state, setState] = useState<GameState>(() => loadGameState());
   const [mode, setMode] = useState<GameMode>('live');
+  /** The game opens on the map of the town; a family's life runs only while its home is on screen */
+  const [screen, setScreen] = useState<'town' | 'home'>('town');
+  const [entering, setEntering] = useState<string | null>(null);
   const [wallMode, setWallMode] = useState<WallDisplayMode>('cutaway');
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('isometric');
   const [cameraTrigger, setCameraTrigger] = useState(0);
@@ -325,6 +329,8 @@ export default function App() {
   stateRef.current = state;
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
   const buildToolRef = useRef(buildTool);
   buildToolRef.current = buildTool;
   const selectedFurnitureIdRef = useRef(selectedFurnitureId);
@@ -424,7 +430,7 @@ export default function App() {
       });
 
       // Life stands still while the player is not looking at the game
-      if (document.hidden) return;
+      if (document.hidden || screenRef.current === 'town') return;
       if (stateRef.current.speed === 0 || modeRef.current === 'build' || birthModalOpenRef.current) return;
 
       // A busy frame can delay this tick; cover the whole real gap in sub-steps so the game clock
@@ -792,6 +798,7 @@ export default function App() {
   // Keyboard shortcuts (Ctrl+Z undo, Ctrl+Y redo, R rotate, Space pause, Escape close, Delete furniture)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (screenRef.current === 'town') return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if ((e.ctrlKey || e.metaKey) && mode === 'build') {
         if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
@@ -4072,20 +4079,70 @@ export default function App() {
     pushToast(`У гостях: ${friend.house.name}`, friend.lastVisitDay === state.day ? undefined : `Дружба з ${friend.name.split(' ')[0]} +3`, 'info');
   };
 
+  const backFromVisit = (prev: GameState): GameState =>
+    prev.visitingFriendId
+      ? {
+          ...prev,
+          visitingFriendId: null,
+          sims: prev.sims.map((s, idx) => ({
+            ...s,
+            x: 4.2 + idx * 1.2,
+            z: 6.2,
+            targetX: 4.2 + idx * 1.2,
+            targetZ: 6.2,
+            currentAction: null,
+          })),
+        }
+      : prev;
+
+  /** Closes everything that belongs to the family or the home on screen */
+  const resetHomeUi = () => {
+    setSelectedFurnitureId(null);
+    setContextMenu(null);
+    setContactId(null);
+    setManualBirthSimId(null);
+    setActiveDrawer(null);
+    setNotifOpen(false);
+    setFloatingFeedbacks([]);
+    setBuildUndoStack([]);
+    setBuildRedoStack([]);
+    setBuildTool({ kind: 'select', rotation: 0 });
+  };
+
+  const handleOpenTown = () => {
+    soundEngine.playTap();
+    const next = backFromVisit(stateRef.current);
+    stateRef.current = next;
+    setState(next);
+    persistNow(next);
+    resetHomeUi();
+    setMode('live');
+    setScreen('town');
+  };
+
+  /** From the map into a home; `then` runs once the right family is in play */
+  const enterHome = (householdId: string, build = false, then?: () => void) => {
+    if (entering) return;
+    soundEngine.playTap();
+    const h = stateRef.current.town?.households.find((x) => x.id === householdId);
+    // Building the 3D scene takes a moment, so the player first gets to see where they are going
+    setEntering(h ? `Родина ${h.name}` : 'Завантажуємо');
+    window.setTimeout(() => {
+      const next = switchHousehold(stateRef.current, householdId);
+      stateRef.current = next;
+      setState(next);
+      persistNow(next);
+      resetHomeUi();
+      setMode(build ? 'build' : 'live');
+      setScreen('home');
+      then?.();
+      window.setTimeout(() => setEntering(null), 500);
+    }, 60);
+  };
+
   const handleReturnHome = () => {
     soundEngine.playTap();
-    setState((prev) => ({
-      ...prev,
-      visitingFriendId: null,
-      sims: prev.sims.map((s, idx) => ({
-        ...s,
-        x: 4.2 + idx * 1.2,
-        z: 6.2,
-        targetX: 4.2 + idx * 1.2,
-        targetZ: 6.2,
-        currentAction: null,
-      })),
-    }));
+    setState(backFromVisit);
     pushToast('Ви повернулись додому', state.house.name, 'info');
   };
 
@@ -4196,6 +4253,113 @@ export default function App() {
     pushToast(`Сценарій активовано: ${scenario.title}`, `Бюджет §${scenario.startingMoney}`, 'info');
   };
 
+  const settingsDrawer = activeDrawer === 'settings' && (
+        <SettingsDrawer
+          state={state}
+          lastSavedAt={lastSavedAt}
+          cloudUser={
+            cloudUser
+              ? {
+                  uid: cloudUser.uid,
+                  displayName: cloudUser.displayName || cloudUser.email?.split('@')[0] || 'Гравець',
+                  email: cloudUser.email,
+                }
+              : null
+          }
+          cloudStatus={cloudStatus}
+          cloudSavedAt={cloudSavedAt}
+          cloudErrorMsg={cloudErrorMsg}
+          onSignInCloud={() => {
+            void handleSignInCloud();
+          }}
+          onSignOutCloud={() => {
+            void handleSignOutCloud();
+          }}
+          onLoadFromCloud={() => {
+            void handleLoadFromCloud();
+          }}
+          muted={muted}
+          onToggleMute={() => {
+            soundEngine.muted = !muted;
+            setMuted(!muted);
+          }}
+          onSaveNow={() => {
+            storageReadyRef.current = true;
+            persistNow(stateRef.current, { force: true });
+            if (cloudUserRef.current) {
+              void syncToCloudNow(stateRef.current, { force: true });
+            }
+          }}
+          onToggleAging={handleToggleAging}
+          onChangeLifespan={handleChangeLifespan}
+          onResetGame={() => {
+            const fresh = createInitialGameState();
+            storageReadyRef.current = true;
+            stateRef.current = fresh;
+            persistNow(fresh, { force: true });
+            setState(fresh);
+            setMode('live');
+            setSelectedFurnitureId(null);
+            if (cloudUserRef.current) {
+              void syncToCloudNow(fresh, { force: true });
+            }
+            pushToast('Нову гру розпочато', 'Сонячна Оселя чекає на вас!', 'info');
+          }}
+          onImportSaveJson={(json) => {
+            try {
+              const raw = JSON.parse(json) as GameState;
+              if (!raw || !raw.house || !Array.isArray(raw.sims) || raw.sims.length === 0) {
+                return false;
+              }
+              const hydrated = hydrateGameState(raw);
+              storageReadyRef.current = true;
+              stateRef.current = hydrated;
+              persistNow(hydrated, { force: true });
+              setState(hydrated);
+              setMode('live');
+              setSelectedFurnitureId(null);
+              if (cloudUserRef.current) {
+                void syncToCloudNow(hydrated, { force: true });
+              }
+              pushToast(
+                'Збереження відновлено',
+                `День ${hydrated.day} · Дім «${hydrated.house.name}»`,
+                'success'
+              );
+              return true;
+            } catch {
+              return false;
+            }
+          }}
+          onClose={() => setActiveDrawer(null)}
+        />
+      );
+
+  const enteringCover = entering && (
+    <div role="status" className="town-cover fixed inset-0 z-[90] flex flex-col items-center justify-center gap-3 text-white">
+      <Home className="w-10 h-10" />
+      <p className="text-lg font-extrabold">{entering}</p>
+    </div>
+  );
+
+  if (screen === 'town') {
+    return (
+      <div className="relative w-screen h-screen overflow-hidden bg-[#cfe3ea]">
+        <TownScreen
+          state={state}
+          onPlay={(id, build) => enterHome(id, build)}
+          onVisit={(friendId) => enterHome(stateRef.current.town!.activeId, false, () => handleVisitFriend(friendId))}
+          onChangeDecor={(decor) => setState((prev) => setTownDecor(prev, decor))}
+          onOpenSettings={() => setActiveDrawer(activeDrawer === 'settings' ? null : 'settings')}
+        />
+        {settingsDrawer}
+        <ToastStack toasts={toasts} />
+        <OfflineBanner />
+        {enteringCover}
+      </div>
+    );
+  }
+
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#0e1514]">
       {/* Full-Bleed Interactive 3D Diorama */}
@@ -4242,7 +4406,7 @@ export default function App() {
           onCycleWallMode={handleCycleWallMode}
           onCycleCamera={handleCycleCamera}
         />
-        <WorldRail onOpenDrawer={handleOpenDrawer} phoneNews={eventsReady || unreadMessages(state) > 0} />
+        <WorldRail onOpenTown={handleOpenTown} onOpenDrawer={handleOpenDrawer} phoneNews={eventsReady || unreadMessages(state) > 0} />
         <NotificationBell
           unread={notifUnread}
           open={notifOpen}
@@ -5558,87 +5722,8 @@ export default function App() {
         />
       )}
 
-      {activeDrawer === 'settings' && (
-        <SettingsDrawer
-          state={state}
-          lastSavedAt={lastSavedAt}
-          cloudUser={
-            cloudUser
-              ? {
-                  uid: cloudUser.uid,
-                  displayName: cloudUser.displayName || cloudUser.email?.split('@')[0] || 'Гравець',
-                  email: cloudUser.email,
-                }
-              : null
-          }
-          cloudStatus={cloudStatus}
-          cloudSavedAt={cloudSavedAt}
-          cloudErrorMsg={cloudErrorMsg}
-          onSignInCloud={() => {
-            void handleSignInCloud();
-          }}
-          onSignOutCloud={() => {
-            void handleSignOutCloud();
-          }}
-          onLoadFromCloud={() => {
-            void handleLoadFromCloud();
-          }}
-          muted={muted}
-          onToggleMute={() => {
-            soundEngine.muted = !muted;
-            setMuted(!muted);
-          }}
-          onSaveNow={() => {
-            storageReadyRef.current = true;
-            persistNow(stateRef.current, { force: true });
-            if (cloudUserRef.current) {
-              void syncToCloudNow(stateRef.current, { force: true });
-            }
-          }}
-          onToggleAging={handleToggleAging}
-          onChangeLifespan={handleChangeLifespan}
-          onResetGame={() => {
-            const fresh = createInitialGameState();
-            storageReadyRef.current = true;
-            stateRef.current = fresh;
-            persistNow(fresh, { force: true });
-            setState(fresh);
-            setMode('live');
-            setSelectedFurnitureId(null);
-            if (cloudUserRef.current) {
-              void syncToCloudNow(fresh, { force: true });
-            }
-            pushToast('Нову гру розпочато', 'Сонячна Оселя чекає на вас!', 'info');
-          }}
-          onImportSaveJson={(json) => {
-            try {
-              const raw = JSON.parse(json) as GameState;
-              if (!raw || !raw.house || !Array.isArray(raw.sims) || raw.sims.length === 0) {
-                return false;
-              }
-              const hydrated = hydrateGameState(raw);
-              storageReadyRef.current = true;
-              stateRef.current = hydrated;
-              persistNow(hydrated, { force: true });
-              setState(hydrated);
-              setMode('live');
-              setSelectedFurnitureId(null);
-              if (cloudUserRef.current) {
-                void syncToCloudNow(hydrated, { force: true });
-              }
-              pushToast(
-                'Збереження відновлено',
-                `День ${hydrated.day} · Дім «${hydrated.house.name}»`,
-                'success'
-              );
-              return true;
-            } catch {
-              return false;
-            }
-          }}
-          onClose={() => setActiveDrawer(null)}
-        />
-      )}
+      {settingsDrawer}
+      {enteringCover}
 
       {/* Celebratory Birth & Baby Naming Modal */}
       {activeBirthMother && (

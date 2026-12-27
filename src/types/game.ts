@@ -936,7 +936,21 @@ export interface Household {
   parked: ParkedFamily | null;
 }
 
+export type TownDecorKind = 'tree' | 'autumn' | 'pine' | 'bush' | 'flowers' | 'bench' | 'lamp';
+
+/** Something the player set out in the town */
+export interface TownDecor {
+  id: string;
+  kind: TownDecorKind;
+  x: number;
+  z: number;
+  size?: number;
+  angle?: number;
+}
+
 export interface TownState {
+  /** Greenery, benches and lamps; undefined = as the town starts out */
+  decor?: TownDecor[];
   name: string;
   activeId: string;
   households: Household[];

@@ -1,5 +1,6 @@
-import { FIRST_LOT_ID, TOWN_LOTS, TOWN_NAME } from '../data/town';
-import { FriendLink, GameState, Household, HouseLayout, ParkedFamily, SimCharacter, TownState } from '../types/game';
+import { WALL_STYLES } from '../data/catalog';
+import { DEFAULT_TOWN_DECOR, FIRST_LOT_ID, TOWN_DECOR_LIMIT, TOWN_LOTS, TOWN_NAME, TownHouseLook } from '../data/town';
+import { FriendLink, GameState, Household, HouseLayout, ParkedFamily, SimCharacter, TownDecor, TownState } from '../types/game';
 
 /**
  * The town keeps every family of the player. The one being played lives in the top level of
@@ -67,7 +68,10 @@ export function repairTown(saved: TownState | undefined, sims: SimCharacter[]): 
   const kept = active
     ? saved.households.flatMap((h) => (h === active ? [current] : households.filter((o) => o.id === h?.id && others.includes(h))))
     : [current, ...households];
-  return { name: saved.name || TOWN_NAME, activeId: current.id, households: kept };
+  const decor = Array.isArray(saved.decor)
+    ? saved.decor.filter((d) => d?.id && Number.isFinite(d.x) && Number.isFinite(d.z)).slice(0, TOWN_DECOR_LIMIT)
+    : undefined;
+  return { name: saved.name || TOWN_NAME, activeId: current.id, households: kept, ...(decor ? { decor } : {}) };
 }
 
 function newHouseholdId(existing: Household[]): string {
@@ -145,4 +149,49 @@ export function settleHousehold(state: GameState, householdId: string, lotId: st
  */
 export function townDays(state: GameState): number {
   return (state.town?.households ?? []).reduce((sum, h) => sum + (h.parked?.day ?? 0), state.day);
+}
+
+export function townDecor(state: GameState): TownDecor[] {
+  return state.town?.decor ?? DEFAULT_TOWN_DECOR;
+}
+
+export function setTownDecor(state: GameState, decor: TownDecor[]): GameState {
+  const town = state.town ?? createTown(state.sims);
+  return { ...state, town: { ...town, decor: decor.slice(0, TOWN_DECOR_LIMIT) } };
+}
+
+/** The home of a family wherever it is kept right now */
+export function householdHouse(state: GameState, h: Household): HouseLayout | null {
+  return h.parked ? h.parked.house : state.house;
+}
+
+/** People of a family without guests and hired help */
+export function householdSims(state: GameState, h: Household): SimCharacter[] {
+  return (h.parked?.sims ?? state.sims).filter((s) => !s.isVisitor);
+}
+
+/** How a home the player built looks from the map: its outer wall colour, roof and size */
+export function houseLook(house: HouseLayout): TownHouseLook | null {
+  const cells = Object.keys(house.floorTiles).length;
+  if (house.walls.length < 4) return null;
+  const has = (x: number, z: number) => `${x},${z}` in house.floorTiles;
+  const votes = new Map<string, number>();
+  const plain = house.wallColor ?? WALL_STYLES.find((w) => w.id === house.wallStyleId)?.color ?? '#e9e2d3';
+  for (const w of house.walls) {
+    // coatA faces the cell before the wall, coatB the cell behind it
+    const before = w.orientation === 'h' ? has(w.x, w.z - 1) : has(w.x - 1, w.z);
+    const behind = has(w.x, w.z);
+    if (before === behind) continue;
+    const coat = before ? w.coatB : w.coatA;
+    const color = coat ? (coat.color ?? WALL_STYLES.find((s) => s.id === coat.styleId)?.color ?? plain) : plain;
+    votes.set(color, (votes.get(color) ?? 0) + 1);
+  }
+  const wall = [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? plain;
+  const style = house.roofStyle ?? 'gable';
+  return {
+    size: cells < 45 ? 's' : cells < 95 ? 'm' : 'l',
+    shape: style === 'none' ? 'flat' : style,
+    wall,
+    roof: house.roofColor ?? '#475569',
+  };
 }

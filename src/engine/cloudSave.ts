@@ -122,6 +122,7 @@ export function buildCloudFingerprint(state: GameState): string {
     cs: state.completedScenarioIds,
     ac: state.activeScenarioId,
     tw: state.town?.activeId,
+    td: state.town?.decor,
     // Parked families stand still: who they are and where they live is all that can change
     hh: state.town?.households.map((h) => [h.id, h.name, h.lotId, h.parked?.day, h.parked?.timeOfDay, h.parked?.money]),
     cus: state.customScenarios,

@@ -5123,6 +5123,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       roomLightMask.dispose();
       disposeObject3D(scene);
       renderer.dispose();
+      // Going to the town and back builds a new context every time, and Safari allows only a few
+      renderer.forceContextLoss();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
