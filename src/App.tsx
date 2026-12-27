@@ -2582,7 +2582,7 @@ export default function App() {
     setContextMenu({
       kind: 'sim',
       title: target.name,
-      subtitle: target.isNanny ? 'Доглядає малюків' : target.isVisitor ? 'Гість у вашому домі' : target.careerTitle,
+      subtitle: target.isNanny ? 'Доглядає малюків' : target.isDaycareTeacher ? 'Прийшла за малюком' : target.isVisitor ? 'Гість у вашому домі' : target.careerTitle,
       screenX,
       screenY,
       targetSimId: simId,
@@ -3366,17 +3366,28 @@ export default function App() {
     pushToast(`${sim.name.split(' ')[0]}: ${label}`, `до ${pad2(lvl.shiftEnd)} · +§${lvl.salary}`, 'info');
   };
 
-  /** Childcare switches: daycare for one toddler, the nanny for the whole household. */
+  /** Either daycare or a nanny: with a nanny the toddlers stay at home with her. */
   const handleToggleDaycare = (simId: string) => {
     soundEngine.playTap();
-    setState((prev) => ({
-      ...prev,
-      sims: prev.sims.map((s) => (s.id === simId ? { ...s, daycare: !s.daycare } : s)),
-    }));
+    setState((prev) => {
+      const on = !prev.sims.find((s) => s.id === simId)?.daycare;
+      return {
+        ...prev,
+        childcare: on ? { ...prev.childcare, nannyOn: false } : prev.childcare,
+        sims: prev.sims.map((s) => (s.id === simId ? { ...s, daycare: on } : s)),
+      };
+    });
   };
   const handleToggleNanny = () => {
     soundEngine.playTap();
-    setState((prev) => ({ ...prev, childcare: { ...prev.childcare, nannyOn: !prev.childcare?.nannyOn } }));
+    setState((prev) => {
+      const on = !prev.childcare?.nannyOn;
+      return {
+        ...prev,
+        childcare: { ...prev.childcare, nannyOn: on },
+        sims: on ? prev.sims.map((s) => (s.daycare ? { ...s, daycare: false } : s)) : prev.sims,
+      };
+    });
   };
 
   /** Back to work before the baby is a toddler. */
@@ -3915,7 +3926,7 @@ export default function App() {
   const handleInviteFriend = (friend: FriendProfile) => {
     soundEngine.playTap();
     setState((prev) => {
-      const withoutOldVisitor = prev.sims.filter((s) => !s.isVisitor || s.isNanny);
+      const withoutOldVisitor = prev.sims.filter((s) => !s.isVisitor || s.isNanny || s.isDaycareTeacher);
       const visitorSim: SimCharacter = {
         id: `visitor_${friend.id}`,
         name: friend.name,
@@ -3958,7 +3969,7 @@ export default function App() {
       friends: prev.friends.map((f) =>
         f.id === friendId ? { ...f, friendship: Math.min(100, f.friendship + 10) } : f
       ),
-      sims: prev.sims.filter((s) => !s.isNanny).map((s, idx) => ({
+      sims: prev.sims.filter((s) => !s.isNanny && !s.isDaycareTeacher).map((s, idx) => ({
         ...s,
         x: 4 + idx * 1.1,
         z: 6.5,

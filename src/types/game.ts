@@ -376,6 +376,8 @@ export interface SimAction {
     | 'toddler_practice'
     | 'school_day'
     | 'daycare'
+    | 'escort'
+    | 'escorted'
     | 'part_time_shift'
     | 'do_homework'
     | 'school_project'
@@ -404,6 +406,16 @@ export interface SimAction {
     triggersPregnancy?: boolean;
     isBellyTalk?: boolean;
   };
+}
+
+/** A toddler's way to daycare and back; `by` is the grown-up holding their hand. */
+export interface DaycareTrip {
+  phase: 'fetch' | 'toGate' | 'there' | 'toHome';
+  by?: string;
+  /** Where the toddler was picked up and is brought back to */
+  homeX: number;
+  homeZ: number;
+  since: number;
 }
 
 export type BabyCareKind = 'feed' | 'diaper' | 'rock' | 'coo' | 'tummy_time' | 'first_food' | 'crib_rock' | 'smile';
@@ -477,9 +489,12 @@ export interface SimCharacter {
   /** The hired nanny (always a visitor as well) and the day-time she arrived. */
   isNanny?: boolean;
   nannySince?: number;
+  /** A daycare teacher who has come to fetch a toddler (a visitor as well). */
+  isDaycareTeacher?: boolean;
   /** Toddler goes to daycare on weekdays; last day they left for it. */
   daycare?: boolean;
   daycareDay?: number;
+  daycareTrip?: DaycareTrip;
   /** Fractional in-game days lived in the current life stage (0 .. stageDuration). */
   ageDays?: number;
   /** Bonus longevity days earned during Elder stage from Fitness / Active trait. */

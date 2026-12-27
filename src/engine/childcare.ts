@@ -27,7 +27,7 @@ export function isLeavingOrAway(sim: SimCharacter): boolean {
 const isCarer = (sim: SimCharacter) => !sim.isVisitor && canPickUpBaby(sim);
 
 export function littleOnesHome(sims: SimCharacter[]): SimCharacter[] {
-  return sims.filter((s) => isLittleOne(s) && !isLeavingOrAway(s));
+  return sims.filter((s) => isLittleOne(s) && !isLeavingOrAway(s) && s.currentAction?.hobbyKind !== 'escorted');
 }
 
 /** The teen or adult of the household who is at home now, if any. */
@@ -46,12 +46,12 @@ function plannedAway(sim: SimCharacter, day: number, hour: number): boolean {
   return hour >= lvl.shiftStart - 0.25 && hour < lvl.shiftEnd;
 }
 
+/** From the morning on: daycare keeps a toddler until somebody is home */
 const inDaycareAt = (sim: SimCharacter, day: number, hour: number) =>
   Boolean(sim.daycare) &&
   getSimAgeGroup(sim) === 'toddler' &&
   isSchoolDay(day) &&
-  hour >= DAYCARE.start - DAYCARE.departBefore &&
-  hour < DAYCARE.end;
+  hour >= DAYCARE.start - DAYCARE.departBefore;
 
 /** The first hour today, from `from` on, when a little one would be at home with nobody to care for them. */
 export function nextAloneHour(sims: SimCharacter[], day: number, from: number): number | null {

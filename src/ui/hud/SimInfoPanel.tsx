@@ -533,12 +533,14 @@ export const SimInfoPanel: React.FC<Props> = ({
       const carer = carerAtHome(state.sims);
       const nannyHere = state.sims.some((s) => s.isNanny);
       const away = awayPlace(sim) === 'daycare';
-      const goingOut = sim.currentAction?.hobbyKind === 'daycare';
-      const alone = !goingOut && !carer && !nannyHere;
+      const goingOut = sim.currentAction?.hobbyKind === 'escorted';
+      const alone = !goingOut && !away && !carer && !nannyHere;
       const status = away
-        ? L(`У садочку до ${pad2(DAYCARE.end)}`, `At daycare until ${pad2(DAYCARE.end)}`)
+        ? state.timeOfDay >= DAYCARE.end
+          ? L('У садочку, чекає на батьків', 'At daycare, waiting for the family')
+          : L(`У садочку до ${pad2(DAYCARE.end)}`, `At daycare until ${pad2(DAYCARE.end)}`)
         : goingOut
-        ? L('Їде в садочок', 'Off to daycare')
+        ? sim.daycareTrip?.phase === 'toHome' ? L('Іде додому', 'Coming home') : L('Іде в садочок', 'Off to daycare')
         : nannyHere && !carer
         ? L('З нянею', 'With the nanny')
         : carer
@@ -591,8 +593,8 @@ export const SimInfoPanel: React.FC<Props> = ({
               <div className="font-bold text-white">{L('Няня', 'Nanny')}</div>
               <div className="text-slate-400">
                 {L(
-                  `Приходить, коли дорослих немає · §${NANNY_PER_HOUR} за годину`,
-                  `Comes when no adult is home · §${NANNY_PER_HOUR} an hour`
+                  `Сидить із дитиною вдома, коли дорослих немає · §${NANNY_PER_HOUR}/год`,
+                  `Stays at home with the child when no adult is in · §${NANNY_PER_HOUR}/h`
                 )}
               </div>
             </div>

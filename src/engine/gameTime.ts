@@ -206,6 +206,7 @@ function realisticMinutes(action: SimAction): number | null {
   if (action.isWalkOnly || action.hobbyKind === 'change_look' || action.chainId) return null;
   if (action.hobbyKind === 'work_shift') return null; // runs until the level's closing hour (engine/gameLogic.ts)
   if (action.hobbyKind === 'daycare') return null; // until closing time
+  if (action.hobbyKind === 'escort' || action.hobbyKind === 'escorted') return null; // engine/daycareTrips.ts
   if (action.hobbyKind === 'school_day') return null; // keeps child 360m / teen 270m schedule
   if (action.hobbyKind === 'part_time_shift') return 240; // 4h teen shift (15:00–19:00)
   if (action.hobbyKind === 'paint_easel' || action.hobbyKind === 'code_project')
