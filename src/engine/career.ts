@@ -38,7 +38,7 @@ export const VACATION = { start: 2, perPromotion: 2, max: 10 } as const;
 
 const LIFESPAN_SCALE: Record<LifespanMode, number> = { short: 0.5, normal: 1, long: 3 };
 
-function careerDef(id: SimCharacter['careerId']): CareerDef {
+export function careerDef(id: SimCharacter['careerId']): CareerDef {
   return CAREERS.find((c) => c.id === id) ?? CAREERS[CAREERS.length - 1];
 }
 

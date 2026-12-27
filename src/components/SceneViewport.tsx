@@ -4205,6 +4205,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
         }
 
+        // Asleep with no bed under them: flat on the floor
+        if (!isMoving && !activeFurn && !isBabyStage && anim === 'sleep') {
+          liePitch = -Math.PI / 2;
+          posY = 0.19 * simHeightScale;
+        }
+
         // Smooth 60fps position, rotation & posture interpolation (eliminates 10Hz stepping!)
         const prevVx = entry.vx;
         const prevVz = entry.vz;
@@ -4678,15 +4684,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
 
         const isSelected = sim.id === p.selectedSimId;
-        rig.plumbob.visible = isSelected;
+        rig.marker.visible = isSelected;
         if (isSelected) {
           const mood = getSimMood(sim);
-          const pMat = rig.plumbob.material as THREE.MeshPhysicalMaterial;
+          const pMat = rig.marker.material as THREE.MeshPhysicalMaterial;
           pMat.color.set(mood.color);
           pMat.emissive.set(mood.color);
-          rig.plumbob.rotation.y = elapsed * 1.9;
+          rig.marker.rotation.y = elapsed * 1.9;
           const ag = sim.appearance.ageGroup ?? 'young_adult';
-          const standingPlumbobY =
+          const standingMarkerY =
             ag === 'newborn'
               ? 0.78
               : ag === 'infant'
@@ -4698,18 +4704,18 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               : ag === 'teen'
               ? 1.98
               : 2.16;
-          const basePlumbobY = isHeldInArms
+          const baseMarkerY = isHeldInArms
             ? 0.98
             : isLyingInCrib || Math.abs(liePitch) > 0.5
             ? 0.72
             : anim === 'sleep'
             ? 1.15
             : anim === 'meditate'
-            ? Math.min(1.65, standingPlumbobY - 0.3)
+            ? Math.min(1.65, standingMarkerY - 0.3)
             : anim === 'sit' || anim === 'eat' || anim === 'type'
-            ? Math.min(1.85, standingPlumbobY - 0.18)
-            : standingPlumbobY;
-          rig.plumbob.position.y = basePlumbobY + Math.sin(elapsed * 3.2) * 0.075;
+            ? Math.min(1.85, standingMarkerY - 0.18)
+            : standingMarkerY;
+          rig.marker.position.y = baseMarkerY + Math.sin(elapsed * 3.2) * 0.075;
         }
       }
 

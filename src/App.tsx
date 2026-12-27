@@ -63,6 +63,8 @@ import {
   updateFamily,
 } from './engine/town';
 import { TownScreen } from './components/TownScreen';
+import { ChanceDialog } from './components/ChanceDialog';
+import { buyReward, decideChance, dropWish, pendingCard } from './engine/dailyLife';
 import { HousingDialog } from './components/HousingDialog';
 import { auth, googleProvider, isQuotaExceededError } from './firebase';
 import {
@@ -338,7 +340,11 @@ export default function App() {
   }, [manualBirthSimId, state.sims]);
 
   const birthModalOpenRef = useRef(false);
-  birthModalOpenRef.current = Boolean(activeBirthMother || state.housingChoice);
+  // The card stays open after the decision to show what came of it
+  const [chanceShown, setChanceShown] = useState<ReturnType<typeof pendingCard>>(null);
+  const chanceDue = pendingCard(state);
+  const chanceOpen = chanceShown ?? chanceDue;
+  birthModalOpenRef.current = Boolean(activeBirthMother || state.housingChoice || chanceOpen);
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -5572,6 +5578,14 @@ export default function App() {
           onOpenDrawer={handleOpenDrawer}
           onGoToWork={handleGoToWork}
           onDayOff={handleDayOff}
+          onDropWish={(simId, wishId) => {
+            soundEngine.playTap();
+            setState((prev) => dropWish(prev, simId, wishId));
+          }}
+          onBuyReward={(simId, rewardId) => {
+            soundEngine.playCelebrate();
+            setState((prev) => buyReward(prev, simId, rewardId));
+          }}
           onEndLeave={handleEndLeave}
           onToggleDaycare={handleToggleDaycare}
           onToggleNanny={handleToggleNanny}
@@ -5776,6 +5790,23 @@ export default function App() {
 
       {settingsDrawer}
       {enteringCover}
+
+      {chanceOpen && !hostSim && !activeBirthMother && mode === 'live' && (
+        <ChanceDialog
+          key={chanceOpen.card.id}
+          sim={chanceOpen.sim}
+          card={chanceOpen.card}
+          onDecide={(option) => {
+            soundEngine.playTap();
+            setChanceShown(chanceOpen);
+            const { state: next, outcome } = decideChance(stateRef.current, option);
+            stateRef.current = next;
+            setState(next);
+            return outcome;
+          }}
+          onClose={() => setChanceShown(null)}
+        />
+      )}
 
       {/* Celebratory Birth & Baby Naming Modal */}
       {hostSim && newcomer && !activeBirthMother && mode === 'live' && (

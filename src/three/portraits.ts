@@ -57,7 +57,7 @@ function renderPortrait(appearance: SimAppearance): string | null {
   scene.add(rim);
 
   const rig = buildSimCharacterModel(appearance, 2);
-  rig.plumbob.visible = false;
+  rig.marker.visible = false;
   scene.add(rig.root);
   rig.root.updateMatrixWorld(true);
 

@@ -7,7 +7,7 @@ export function getUiPrefs(): UiPrefs {
 
 /** Player-adjustable interface preferences, kept on this device. */
 export type UiLang = 'uk' | 'en';
-export type HudSection = 'needs' | 'skills' | 'career' | 'relationships' | 'personality' | 'inventory';
+export type HudSection = 'needs' | 'wishes' | 'skills' | 'career' | 'relationships' | 'personality' | 'inventory';
 
 export interface UiPrefs {
   hudScale: number; // 0.85 .. 1.3
@@ -23,7 +23,7 @@ export interface UiPrefs {
 const KEY = 'dim-mrij-ui-prefs-v1';
 export const PANEL_MIN_H = 112;
 export const PANEL_MAX_H = 380;
-const SECTIONS: HudSection[] = ['needs', 'skills', 'career', 'relationships', 'personality', 'inventory'];
+const SECTIONS: HudSection[] = ['needs', 'wishes', 'skills', 'career', 'relationships', 'personality', 'inventory'];
 
 function defaultScale(): number {
   if (typeof window === 'undefined') return 1;

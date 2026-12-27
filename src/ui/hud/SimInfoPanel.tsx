@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { WishesPanel } from './WishesPanel';
 import { Baby, BookOpen, Briefcase, Cake, Check, ChefHat, ChevronDown, ChevronRight, Code2, FlaskConical, Gift, GraduationCap, Hand, Heart, LucideIcon, Music, Palette, Ruler, Sparkles, Star, Stethoscope } from 'lucide-react';
 import { CATALOG_MAP, NEED_META, SKILL_META } from '../../data/catalog';
 import {
@@ -63,6 +64,8 @@ interface Props {
   onToggleDaycare: (simId: string) => void;
   onToggleNanny: () => void;
   onDayOff: (simId: string, change: 'book' | 'cancel') => void;
+  onDropWish: (simId: string, wishId: string) => void;
+  onBuyReward: (simId: string, rewardId: string) => void;
   onGoToSchool?: (simId: string) => void;
   onDoHomework?: (simId: string) => void;
   onGoToPartTimeJob?: (simId: string) => void;
@@ -124,6 +127,8 @@ export const SimInfoPanel: React.FC<Props> = ({
   onOpenFamilyTree,
   onGoToWork,
   onDayOff,
+  onDropWish,
+  onBuyReward,
   onEndLeave,
   onToggleDaycare,
   onToggleNanny,
@@ -1073,6 +1078,8 @@ export const SimInfoPanel: React.FC<Props> = ({
     );
   }
 
+  if (section === 'wishes') body = <WishesPanel sim={sim} state={state} onDropWish={onDropWish} onBuyReward={onBuyReward} />;
+
   if (section === 'inventory') {
     const rewards = state.unlockedRewardItemIds.map((id) => CATALOG_MAP[id]).filter(Boolean);
     const s = state.stats;
@@ -1153,7 +1160,7 @@ export const SimInfoPanel: React.FC<Props> = ({
     ? mobile
       ? 126
       : PANEL_MIN_H
-    : Math.min(height, Math.max(PANEL_MIN_H, window.innerHeight / hudScale - (mobile ? 190 : 90)));
+    : Math.min(section === 'wishes' ? Math.max(height, 236) : height, Math.max(PANEL_MIN_H, window.innerHeight / hudScale - (mobile ? 190 : 90)));
 
   return (
     <section

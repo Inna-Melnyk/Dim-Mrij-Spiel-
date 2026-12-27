@@ -21,6 +21,8 @@ interface Props {
   onToggleNanny: () => void;
   onOpenContact: (id: string) => void;
   onDayOff: (simId: string, change: 'book' | 'cancel') => void;
+  onDropWish: (simId: string, wishId: string) => void;
+  onBuyReward: (simId: string, rewardId: string) => void;
   onGoToSchool?: (simId: string) => void;
   onDoHomework?: (simId: string) => void;
   onGoToPartTimeJob?: (simId: string) => void;
@@ -61,6 +63,8 @@ export const LiveHud: React.FC<Props> = ({
   onOpenDrawer,
   onGoToWork,
   onDayOff,
+  onDropWish,
+  onBuyReward,
   onEndLeave,
   onToggleDaycare,
   onToggleNanny,
@@ -145,6 +149,8 @@ export const LiveHud: React.FC<Props> = ({
               onOpenFamilyTree={() => onOpenDrawer('family')}
               onGoToWork={onGoToWork}
             onDayOff={onDayOff}
+              onDropWish={onDropWish}
+              onBuyReward={onBuyReward}
             onEndLeave={onEndLeave}
             onToggleDaycare={onToggleDaycare}
             onToggleNanny={onToggleNanny}
@@ -270,6 +276,8 @@ export const LiveHud: React.FC<Props> = ({
             onOpenFamilyTree={() => onOpenDrawer('family')}
             onGoToWork={onGoToWork}
             onDayOff={onDayOff}
+              onDropWish={onDropWish}
+              onBuyReward={onBuyReward}
             onEndLeave={onEndLeave}
             onToggleDaycare={onToggleDaycare}
             onToggleNanny={onToggleNanny}

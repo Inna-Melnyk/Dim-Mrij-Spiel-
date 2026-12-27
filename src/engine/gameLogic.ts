@@ -1,6 +1,7 @@
 import { formatDays, nextDayPhrase } from './weekdays';
 import { computeRoomIds } from './rooms';
 import { answerLetter, applyRemote, EVENT_KINDS, getContact, guestStay, neighbourSim, newsOf, visitorIdOf } from './contacts';
+import { addTally, dailyLifeStep, hasPerk, leavesWithin, perkDecay, pressingNeed } from './dailyLife';
 import { chooseSocial, defenders, friendIdea, incomingLetter, quarrelReason, TAKES_SIDES } from './autonomy';
 import {
   applySocial,
@@ -1616,6 +1617,16 @@ export interface SimulationStepResult {
   celebrated: boolean;
 }
 
+/** Room for more than one at a time */
+const SHARED_SEATS = /bed_double|bed_queen|sofa|tv_|pool|table|rug|fireplace|speaker/;
+/** Cribs and children's beds are not for grown-ups */
+const fitsAge = (catalogId: string, stage: string): boolean =>
+  catalogId.startsWith('baby_') || catalogId === 'potty_chair'
+    ? stage === 'toddler'
+    : catalogId === 'bed_kids'
+    ? stage === 'child' || stage === 'toddler'
+    : true;
+
 function awardSkillXp(
   sim: SimCharacter,
   skills: SimCharacter['skills'],
@@ -1649,6 +1660,11 @@ function awardSkillXp(
 }
 
 export function stepSimulation(prev: GameState, realDtSec: number): SimulationStepResult {
+  const res = stepWorld(prev, realDtSec);
+  return res.state === prev ? res : dailyLifeStep(prev, res, gameMinutesFor(realDtSec, prev.speed));
+}
+
+function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
   if (prev.speed === 0) return { state: prev, events: [], feedbacks: [], celebrated: false };
   // Single source of truth: dt is GAME MINUTES (1 real second = 1 game minute at 1x)
   const dt = gameMinutesFor(realDtSec, prev.speed);
@@ -1765,6 +1781,10 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
       painting: stats.paintingsCreated,
       garden: stats.plantsTended,
       chat: stats.socialChats,
+      workout: stats.workoutsDone,
+      book: stats.booksRead,
+      money: stats.moneyEarned,
+      skill: stats.skillsLeveled,
     };
     let moodlets = (sim.moodlets ?? []).filter((m) => m.expiresAtDayTime > currentDayTime);
     let memories = sim.memories ?? [];
@@ -1804,15 +1824,18 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
       running?.hobbyKind === 'daycare' ||
       running?.hobbyKind === 'part_time_shift';
     const asleep = running?.animation === 'sleep';
+    const bought = perkDecay(sim);
     Object.assign(
       needs,
       decayNeeds(needs, minutesTicked, {
         global: decayMult,
         perNeed: {
-          hunger: isPregnant ? 1.35 : 1,
-          bladder: isPregnant ? 1.45 : 1,
-          energy: (hasActive ? 0.75 : 1) * (isElder ? 1.22 : 1) * (isPregnant ? 1.22 : 1),
-          hygiene: hasNeat ? 0.65 : 1,
+
+          ...bought,
+          energy: (bought.energy ?? 1) * (hasActive ? 0.75 : 1) * (isElder ? 1.22 : 1) * (isPregnant ? 1.22 : 1),
+          hunger: (bought.hunger ?? 1) * (isPregnant ? 1.35 : 1),
+          bladder: (bought.bladder ?? 1) * (isPregnant ? 1.45 : 1),
+          hygiene: (bought.hygiene ?? 1) * (hasNeat ? 0.65 : 1),
           ...(asleep ? SLEEP_DECAY : {}),
           ...(atWork ? AT_WORK_DECAY : {}),
           // Daycare looks after everything
@@ -2000,7 +2023,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
           const efficiency = working || schooling || partTiming ? WORK_PRACTICE_EFFICIENCY : 1;
           for (let m = 0; m < minutesTicked; m++) {
             const gain = xpPerPracticeMinute(skills[practiced].level) * efficiency;
-            if (awardSkillXp(sim, skills, practiced, gain, xpMult * emotionXpMult, stats, events, feedbacks)) celebrated = true;
+            if (awardSkillXp(sim, skills, practiced, gain, xpMult * emotionXpMult * (hasPerk(sim, 'quick_mind') ? 1.25 : 1), stats, events, feedbacks)) celebrated = true;
           }
         }
       }
@@ -2101,7 +2124,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             const badMood =
               ['sad', 'stressed', 'angry', 'lonely'].includes(currentEmotion.id) ||
               Object.values(needs).some((v) => v < 20);
-            const delta = shiftPerformanceDelta({ goodMood, badMood, late });
+            const delta = shiftPerformanceDelta({ goodMood, badMood, late }) + (hasPerk(sim, 'favourite') ? 4 : 0);
             const perfBefore = careerPerformance;
             careerPerformance = Math.max(0, Math.min(100, careerPerformance + delta));
             careerShiftsAtLevel += 1;
@@ -3126,6 +3149,10 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny && !sim.isDaycareTeacher) {
       // Emotion- & need-aware autonomy (only when completely idle with empty queue!)
       const lowestNeed = (Object.entries(needs) as Array<[keyof typeof needs, number]>).sort((a, b) => a[1] - b[1])[0];
+      // Before going out they eat and freshen up even when it is not urgent yet; late at night they go to bed
+      const leavesSoon = !sim.isVisitor && leavesWithin(sim, day, timeOfDay, 2.5);
+      const night = timeOfDay >= 22.5 || timeOfDay < 5;
+      const pressing = pressingNeed(needs, { night, leavesSoon });
       const approachSomebody = () => {
         const act = chooseSocial({ ...sim, x, z, needs, moodlets }, prev.sims, {
           day,
@@ -3174,9 +3201,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
       if (chatty > 0 && lowestNeed[1] >= 32 && Math.random() < dt * chatty) approachSomebody();
       if (currentAction) {
         // on the way to somebody
-      } else if (!sim.isVisitor && lowestNeed[1] < 32 && Math.random() < dt * 0.34) {
+      } else if (!sim.isVisitor && pressing && Math.random() < dt * 0.34) {
         // Hungry Sim autonomously cooks real food (fridge -> prep -> stove -> table -> eat) or eats served meal!
-        if (lowestNeed[0] === 'hunger') {
+        if (pressing === 'hunger') {
           const servedTable = currentFurnList.find(
             (f) => f.servedMeal && f.servedMeal.servingsLeft > 0 && !f.servedMeal.candlesLit
           );
@@ -3204,7 +3231,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             const availRecipes = MEAL_RECIPES.filter(
               (r) => !r.isBirthdayCake && skills.cooking.level >= r.minSkill && r.cost <= money
             );
-            const picked = availRecipes[0] ?? MEAL_RECIPES[0];
+            const picked = availRecipes[Math.floor(Math.random() * availRecipes.length)] ?? MEAL_RECIPES[0];
             const chain = buildCookAndEatActions(navHouse, picked);
             if (chain.length > 0) {
               const [first, ...rest] = chain;
@@ -3218,7 +3245,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
           }
         }
         // A lonely Sim looks for company
-        if (!currentAction && lowestNeed[0] === 'social') approachSomebody();
+        if (!currentAction && pressing === 'social') approachSomebody();
         if (!currentAction) {
           const candidates = currentFurnList
             .map((pf) => ({ pf, item: CATALOG_MAP[pf.catalogId] }))
@@ -3227,11 +3254,17 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 entry.item &&
                 !entry.item.isEasel &&
                 !entry.item.isGardenBed &&
-                entry.item.interactions.some((ia) => (ia.needEffects[lowestNeed[0]] ?? 0) > 15)
+                entry.item.interactions.some((ia) => (ia.needEffects[pressing] ?? 0) > 15) &&
+                fitsAge(entry.pf.catalogId, simStage) &&
+                (SHARED_SEATS.test(entry.pf.catalogId) ||
+                  !prev.sims.some((o) => o.id !== sim.id && o.currentAction?.furnitureId === entry.pf.instanceId))
             );
+          // Somebody tired wants a bed, not a coffee
+          const beds = pressing === 'energy' ? candidates.filter((c) => c.pf.catalogId.startsWith('bed_')) : [];
+          if (beds.length > 0) candidates.splice(0, candidates.length, ...beds);
           if (candidates.length > 0) {
             const chosen = candidates[Math.floor(Math.random() * candidates.length)];
-            const interaction = chosen.item!.interactions.find((ia) => (ia.needEffects[lowestNeed[0]] ?? 0) > 15)!;
+            const interaction = chosen.item!.interactions.find((ia) => (ia.needEffects[pressing] ?? 0) > 15)!;
             const tvSeat =
               chosen.pf.catalogId === 'tv_console'
                 ? findBestSeatForTv(navHouse, chosen.pf)
@@ -3316,6 +3349,18 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
 
     return {
       ...sim,
+      tally: sim.isVisitor
+        ? sim.tally
+        : addTally(sim, {
+            meal: stats.mealsCooked - countsBefore.meal,
+            painting: stats.paintingsCreated - countsBefore.painting,
+            garden: stats.plantsTended - countsBefore.garden,
+            chat: stats.socialChats - countsBefore.chat,
+            workout: stats.workoutsDone - countsBefore.workout,
+            book: stats.booksRead - countsBefore.book,
+            money: stats.moneyEarned - countsBefore.money,
+            skill: stats.skillsLeveled - countsBefore.skill,
+          }),
       x,
       z,
       rotationY,

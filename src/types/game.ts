@@ -451,6 +451,17 @@ export interface PregnancyState {
 }
 
 export interface SimCharacter {
+  /** Lifetime counters, wishes of the moment, points earned with them and what was bought for these */
+  tally?: Partial<Record<import('../data/wishes').TallyKey, number>>;
+  wishes?: import('../data/wishes').Wish[];
+  /** Day-time a new wish may come up */
+  nextWishAt?: number;
+  lifePoints?: number;
+  perks?: import('../data/wishes').PerkId[];
+  /** Finished chapters of the lifelong dream, per dream */
+  goalStages?: Record<string, number>;
+  /** Day-time since when the Sim has had nothing to eat */
+  starvingSince?: number;
   id: string;
   name: string;
   aspiration: string;
@@ -963,6 +974,8 @@ export interface GameState {
   town?: TownState;
   phone?: PhoneState;
   plannedEvent?: PlannedEvent | null;
+  /** A decision waiting for the player while somebody is at work */
+  chance?: { simId: string; cardId: string };
   /** A couple that has just married, or decided to live together, is choosing where */
   housingChoice?: { simId: string; partnerId: string; wedding: boolean };
   childcare?: ChildcareState;
