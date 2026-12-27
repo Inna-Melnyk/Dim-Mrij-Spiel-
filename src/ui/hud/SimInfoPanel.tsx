@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { BookOpen, Briefcase, Cake, Check, ChevronDown, ChevronRight, Clock, Gift, GraduationCap, Hand, Heart, Sparkles, Star } from 'lucide-react';
+import { BookOpen, Briefcase, Cake, Check, ChefHat, ChevronDown, ChevronRight, Code2, FlaskConical, Gift, GraduationCap, Hand, Heart, LucideIcon, Music, Palette, Ruler, Sparkles, Star, Stethoscope } from 'lucide-react';
 import { CATALOG_MAP, NEED_META, SKILL_META } from '../../data/catalog';
 import {
   getCareerDef,
@@ -30,11 +30,12 @@ import {
   TODDLER_MAX_LEVEL,
   TODDLER_SKILL_META,
 } from '../../engine/lifecycle';
-import { GameState, NeedKey, SimCharacter, SkillKey, ToddlerSkillKey } from '../../types/game';
+import { CareerId, GameState, NeedKey, SimCharacter, SkillKey, ToddlerSkillKey } from '../../types/game';
 import { FurnitureIcon } from '../../components/FurnitureIcon';
 import { HudSection, PANEL_MAX_H, PANEL_MIN_H } from '../uiPrefs';
 import { useT } from '../i18n';
-import { formatDays, getWeekday, PART_TIME_DAYS, SCHOOL_DAYS } from '../../engine/weekdays';
+import { formatDays, getWeekday, PART_TIME_DAYS, SCHOOL_DAYS, weekdayShortByIndex } from '../../engine/weekdays';
+import { careerLevelDef, getWorkCall, hoursToNextShift, isWorkDay, PERF, pad2, promotionCheck } from '../../engine/career';
 import { EMOTION_ICON, SimPortrait } from './SimPortrait';
 
 interface Props {
@@ -59,6 +60,27 @@ interface Props {
   onDeliverBaby?: (simId: string) => void;
   onSelectSim: (id: string) => void;
 }
+
+const CAREER_ICON: Partial<Record<CareerId, LucideIcon>> = {
+  doctor: Stethoscope,
+  teacher: GraduationCap,
+  chef: ChefHat,
+  artist: Palette,
+  programmer: Code2,
+  business: Briefcase,
+  scientist: FlaskConical,
+  musician: Music,
+  designer: Ruler,
+};
+
+/** Work performance in five bands of 20 % each */
+const PERF_BANDS = [
+  { uk: 'погана', en: 'poor', color: '#fb7185' },
+  { uk: 'слабка', en: 'weak', color: '#fb923c' },
+  { uk: 'середня', en: 'average', color: '#facc15' },
+  { uk: 'добра', en: 'good', color: '#4ade80' },
+  { uk: 'відмінна', en: 'excellent', color: '#10b981' },
+];
 
 const pad = (h: number) => `${String(h).padStart(2, '0')}:00`;
 
@@ -99,6 +121,7 @@ export const SimInfoPanel: React.FC<Props> = ({
 }) => {
   const tr = useT();
   const { t } = tr;
+  const L = (uk: string, en: string) => (tr.lang === 'en' ? en : uk);
   const drag = useRef<{ y: number; h: number; moved: boolean } | null>(null);
   // Needs always fit the low panel and never grow; the other sections share the adjustable height
   const fixedLow = section === 'needs';
@@ -289,7 +312,6 @@ export const SimInfoPanel: React.FC<Props> = ({
   if (section === 'career') {
     const career = getCareerDef(sim.careerId);
     const tier = getCareerLevelDef(sim.careerId, sim.careerLevel);
-    const next = career.levels[sim.careerLevel] ?? null;
     const stage = getSimAgeGroup(sim);
     const stageMeta = AGE_STAGE_META[stage];
     const cannotWork = !stageMeta.canWorkFullTime;
@@ -299,11 +321,9 @@ export const SimInfoPanel: React.FC<Props> = ({
     const atSchool = sim.currentAction?.hobbyKind === 'school_day';
     const atPartTime = sim.currentAction?.hobbyKind === 'part_time_shift';
     const wd = getWeekday(state.day);
-    const workDayOff = !career.workDays.includes(wd);
     const schoolDayOff = !SCHOOL_DAYS.includes(wd);
     const partTimeDayOff = !PART_TIME_DAYS.includes(wd);
     const perf = Math.round(sim.careerPerformance ?? 0);
-    const skillNow = sim.skills[career.primarySkill]?.level ?? 1;
 
     if (stage === 'child' || stage === 'teen') {
       action = { label: t('more'), run: onOpenSkillsDrawer };
@@ -437,91 +457,190 @@ export const SimInfoPanel: React.FC<Props> = ({
           )}
         </div>
       );
-    } else {
+    } else if (isRetired || cannotWork) {
     body = (
-      <div className="grid grid-cols-2 gap-4">
-        <div className="min-w-0 space-y-1.5">
-          <div className="flex items-center gap-2">
-            <Briefcase className="w-4 h-4 text-emerald-300 shrink-0" />
-            <div className="min-w-0">
-              <div className="text-[13px] font-extrabold text-white leading-tight truncate">
-                {isRetired ? t('retired') : cannotWork ? stageMeta.label : tier.title}
-              </div>
-              <div className="text-[10px] text-emerald-300 truncate">
-                {isRetired
-                  ? `§${dailyPension} / ${t('perDay')} · ${career.name}`
-                  : cannotWork
-                  ? stageMeta.summary
-                  : `${career.name} · ${t('levelShort')} ${sim.careerLevel}/${career.levels.length}`}
-              </div>
-            </div>
+      <div className="flex items-center gap-2">
+        <Briefcase className="w-4 h-4 text-emerald-300 shrink-0" />
+        <div className="min-w-0">
+          <div className="text-[13px] font-extrabold text-white leading-tight truncate">
+            {isRetired ? t('retired') : stageMeta.label}
           </div>
-          {!isRetired && !cannotWork && (
-            <>
-              <div className="flex items-center gap-3 text-[11px]">
-                <span className="font-bold text-amber-300 font-mono-num" title={t('salary')}>
-                  §{tier.salary}
-                </span>
-                <span className="flex items-center gap-1 text-slate-300 font-mono-num" title={t('schedule')}>
-                  <Clock className="w-3 h-3" />
-                  {formatDays(career.workDays, tr.lang)} {pad(career.shiftStart)}–{pad(career.shiftEnd)}
-                </span>
-              </div>
-              <div title={`${t('performance')} ${perf}%`}>
-                <Bar value={perf} color="#34d399" />
-              </div>
-            </>
-          )}
+          <div className="text-[10px] text-emerald-300 truncate">
+            {isRetired ? `§${dailyPension} / ${t('perDay')} · ${career.name}` : stageMeta.summary}
+          </div>
+          {isRetired && <div className="mt-1 text-[11px] text-violet-200 leading-snug">{t('pensionNote')} §{dailyPension}</div>}
         </div>
-        <div className="min-w-0 flex flex-col gap-1.5">
-          {isRetired ? (
-            <div className="text-[11px] text-violet-200 leading-snug">
-              {t('pensionNote')} §{dailyPension}
-            </div>
-          ) : next ? (
-            <div className="text-[11px] leading-tight min-w-0" title={t('nextPromotion')}>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-white truncate">
-                  <span className="text-slate-500">↑ </span>
-                  {next.title}
-                </span>
-                <span className="text-amber-300 font-mono-num shrink-0">§{next.salary}</span>
-              </div>
-              <div className="text-[10px] text-slate-400">
-                {tr.skill(career.primarySkill)} {skillNow}/{next.reqSkillLevel}
-                {skillNow >= next.reqSkillLevel ? ' ✓' : ''}
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1.5 text-[11px] text-amber-200 font-semibold">
-              <Star className="w-3.5 h-3.5" />
-              {t('topOfCareer')}
-            </div>
-          )}
+      </div>
+    );
+    } else if (sim.isUnemployed) {
+    action = { label: t('more'), run: onOpenSkillsDrawer };
+    body = (
+      <div className="flex items-center gap-3">
+        <Briefcase className="w-5 h-5 text-rose-300 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] font-extrabold text-white leading-tight">{L('Без роботи', 'Unemployed')}</div>
+          <div className="text-[10px] text-rose-200 leading-snug">
+            {L(`Звільнено з посади «${tier.title}» · оберіть нову професію`, `Dismissed as ${tier.title} · pick a new career`)}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenSkillsDrawer}
+          className="hud-press shrink-0 min-h-[30px] px-3 rounded-xl text-[12px] font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer"
+        >
+          {L('Знайти роботу', 'Find a job')}
+        </button>
+      </div>
+    );
+    } else {
+    action = { label: t('more'), run: onOpenSkillsDrawer };
+    const lvl = careerLevelDef(sim);
+    const promo = promotionCheck(sim, state.lifespan ?? 'normal');
+    const workToday = isWorkDay(lvl, state.day);
+    const workedToday = sim.lastWorkedDay === state.day;
+    const now = state.timeOfDay;
+    const call = getWorkCall(sim, stageMeta.canWorkFullTime, state.day, now);
+    const until = hoursToNextShift(sim, state.day, now);
+    const untilText =
+      call === 'late'
+        ? L('Запізнюється!', 'Running late!')
+        : until <= 0
+        ? L('Зміна почалася', 'Shift has started')
+        : until < 1
+        ? L(`Зміна за ${Math.max(1, Math.round(until * 60))} хв`, `Work in ${Math.max(1, Math.round(until * 60))} min`)
+        : L(`Зміна за ${Math.round(until)} год`, `Work in ${Math.round(until)} h`);
+    const status = atWork
+      ? (sim.currentAction?.elapsedSec ?? 0) > 0
+        ? L(`На роботі до ${pad2(lvl.shiftEnd)}`, `At work until ${pad2(lvl.shiftEnd)}`)
+        : L('Іде на роботу', 'Heading to work')
+      : untilText;
+    const missedToday = workToday && sim.careerMissedDay === state.day;
+    const CareerIcon = CAREER_ICON[career.id] ?? Briefcase;
+    // Five performance bands; the word and the marker colour follow the band
+    const bandIdx = Math.min(4, Math.floor(perf / 20));
+    const band = PERF_BANDS[bandIdx];
+    const checks = promo
+      ? [
+          { ok: promo.perfOk, text: t('performance'), val: `${perf}/${PERF.promoteAt}%` },
+          { ok: promo.shiftsOk, text: L('Відпрацьовані зміни', 'Shifts worked'), val: `${Math.min(promo.shiftsDone, promo.shiftsNeeded)}/${promo.shiftsNeeded}` },
+          { ok: promo.skillOk, text: `${L('Навичка', 'Skill')}: ${tr.skill(career.primarySkill)}`, val: `${promo.skillNow}/${promo.next.reqSkillLevel}` },
+        ]
+      : [];
+    body = (
+      <div className="space-y-2.5">
+        {/* Job: icon, post and pay on the left; when the next shift is on the right */}
+        <div className="flex items-center gap-3">
+          {/* The job icon is the "go to work" button: green when it is time, red when running late */}
           <button
             type="button"
-            disabled={cannotWork || isRetired || atWork}
+            disabled={call === 'none'}
             onClick={() => onGoToWork(sim.id)}
-            className={`hud-press w-full min-h-[30px] rounded-xl text-[12px] font-bold flex items-center justify-center gap-1.5 ${
-              cannotWork || isRetired || atWork
-                ? 'bg-white/8 text-slate-400 cursor-not-allowed'
-                : workDayOff
-                ? 'bg-amber-400/15 border border-amber-300/35 text-amber-200 cursor-pointer'
-                : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
+            aria-label={call === 'none' ? career.name : call === 'late' ? `${t('goToWork')}: ${L('запізнюється', 'running late')}` : t('goToWork')}
+            className={`w-12 h-12 rounded-2xl flex flex-col items-center justify-center gap-0.5 shrink-0 ${
+              call === 'late'
+                ? 'hud-press cursor-pointer bg-rose-500 text-white ring-2 ring-rose-300/60 motion-safe:animate-pulse'
+                : call === 'ready'
+                ? 'hud-press cursor-pointer bg-emerald-500 text-slate-950 ring-2 ring-emerald-300/50'
+                : 'bg-emerald-500/15 text-emerald-300'
             }`}
           >
-            <Briefcase className="w-3.5 h-3.5" />
-            {isRetired
-              ? t('retired')
-              : cannotWork
-              ? t('childStudies')
-              : atWork
-              ? t('atWork')
-              : workDayOff
-              ? t('dayOff')
-              : t('goToWork')}
+            <CareerIcon className={call === 'none' ? 'w-6 h-6' : 'w-5 h-5'} />
+            {call !== 'none' && <span className="text-[10px] leading-none font-extrabold">{L('Йти', 'Go')}</span>}
           </button>
+          <div className="min-w-0 flex-1 leading-tight">
+            <div className="text-[13px] font-extrabold text-white truncate">{lvl.title}</div>
+            <div className="mt-0.5 text-[10px] text-slate-400 truncate">
+              {career.name} · {t('levelShort')} {sim.careerLevel}/{career.levels.length}
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-300">
+              <span className="font-bold text-amber-300 font-mono-num">§{lvl.salary}</span> {L('за зміну', 'per shift')}
+            </div>
+          </div>
+          <div className="shrink-0 text-right leading-tight">
+            <div className={`text-[11px] font-bold ${atWork ? 'text-emerald-300' : call === 'late' ? 'text-rose-300' : 'text-white'}`}>{status}</div>
+            <div className="mt-0.5 text-[11px] text-slate-300 font-mono-num">
+              {pad2(lvl.shiftStart)}–{pad2(lvl.shiftEnd)}
+            </div>
+            <div className="mt-0.5 flex justify-end gap-[5px] text-[10px] font-bold" title={formatDays(lvl.workDays, tr.lang)}>
+              {[0, 1, 2, 3, 4, 5, 6].map((d) => (
+                <span
+                  key={d}
+                  className={`border-b-2 ${lvl.workDays.includes(d) ? 'text-emerald-300' : 'text-slate-600'} ${
+                    d === wd ? 'border-white' : 'border-transparent'
+                  }`}
+                >
+                  {weekdayShortByIndex(d, tr.lang).slice(0, tr.lang === 'en' ? 1 : 2)}
+                </span>
+              ))}
+            </div>
+          </div>
         </div>
+
+        {/* Performance: five bands with a marker */}
+        <div>
+          <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+            <span className="text-slate-400">
+              {t('performance')}:{' '}
+              <span className="font-bold" style={{ color: band.color }}>
+                {L(band.uk, band.en)}
+              </span>
+            </span>
+            {(sim.careerWarning || sim.careerProbation) && (
+              <span className={`text-[10px] font-bold truncate ${sim.careerWarning ? 'text-rose-300' : 'text-amber-300'}`}>
+                {sim.careerWarning ? L('Попередження', 'Warning') : L('Випробувальний термін', 'Probation')}
+              </span>
+            )}
+            {!sim.careerWarning && !sim.careerProbation && missedToday && (
+              <span className="text-[10px] font-bold text-rose-300">{L('Сьогодні прогул', 'Missed today')}</span>
+            )}
+          </div>
+          <div className="relative pb-2" role="img" aria-label={`${t('performance')} ${perf}%`}>
+            <div className="flex gap-[3px]">
+              {PERF_BANDS.map((b, i) => (
+                <span
+                  key={b.en}
+                  className="flex-1 h-2 first:rounded-l-full last:rounded-r-full"
+                  style={{ backgroundColor: b.color, opacity: i === bandIdx ? 1 : 0.32 }}
+                />
+              ))}
+            </div>
+            <span
+              className="absolute top-[9px] -translate-x-1/2 border-x-[5px] border-x-transparent border-b-[6px] border-b-white"
+              style={{ left: `${Math.max(1.5, Math.min(98.5, perf))}%` }}
+            />
+          </div>
+        </div>
+
+        {promo ? (
+          <div>
+            <div className="flex items-baseline justify-between gap-2 text-[11px]">
+              <span className="min-w-0 truncate text-slate-400">
+                {L('До підвищення', 'Next')}: <span className="font-bold text-white">{promo.next.title}</span>
+              </span>
+              <span className="text-amber-300 font-bold font-mono-num shrink-0">§{promo.next.salary}</span>
+            </div>
+            <ul className="mt-1 space-y-1">
+              {checks.map((c) => (
+                <li key={c.text} className="flex items-center gap-2 text-[11px] leading-tight">
+                  <span
+                    className={`w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 ${
+                      c.ok ? 'bg-emerald-500 text-slate-950' : 'border border-white/25'
+                    }`}
+                  >
+                    {c.ok && <Check className="w-2.5 h-2.5" strokeWidth={4} />}
+                  </span>
+                  <span className={`flex-1 min-w-0 truncate ${c.ok ? 'text-slate-400' : 'text-slate-200'}`}>{c.text}</span>
+                  <span className={`font-mono-num font-bold shrink-0 ${c.ok ? 'text-emerald-300' : 'text-slate-300'}`}>{c.val}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 text-[11px] text-amber-200 font-semibold">
+            <Star className="w-3.5 h-3.5" />
+            {t('topOfCareer')}
+          </div>
+        )}
       </div>
     );
     }
@@ -797,7 +916,9 @@ export const SimInfoPanel: React.FC<Props> = ({
     );
   }
 
-  const panelHeight = fixedLow ? (mobile ? 126 : PANEL_MIN_H) : height;
+  // A working adult's career card (week, performance, promotion checklist) needs its full height
+  const careerCard = section === 'career' && AGE_STAGE_META[getSimAgeGroup(sim)].canWorkFullTime && !sim.isRetired && !sim.isUnemployed;
+  const panelHeight = fixedLow ? (mobile ? 126 : PANEL_MIN_H) : careerCard ? Math.max(height, 236) : height;
 
   return (
     <section

@@ -1,4 +1,5 @@
 import { formatDays } from '../engine/weekdays';
+import { pad2, PERF, promotionCheck } from '../engine/career';
 import React, { useEffect, useState } from 'react';
 import { Award, BookOpen, Briefcase, CheckCircle2, Clock, FlaskConical, GraduationCap, Heart, Sparkles, Users, X } from 'lucide-react';
 import { CAREERS, EMOTION_META, SKILL_META, TRAIT_META } from '../data/catalog';
@@ -90,6 +91,7 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
 
   const activeCareer = getCareerDef(activeSim.careerId);
   const activeTier = getCareerLevelDef(activeSim.careerId, activeSim.careerLevel);
+  const promo = promotionCheck(activeSim, state.lifespan ?? 'normal');
   const nextTier =
     activeSim.careerLevel < activeCareer.levels.length
       ? activeCareer.levels[activeSim.careerLevel]
@@ -456,14 +458,16 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
                     <div className="text-xs font-semibold text-emerald-300">
                       {activeCareer.name} · Рівень {activeSim.careerLevel} / {activeCareer.levels.length}
                     </div>
-                    <h3 className="mt-0.5 text-lg font-extrabold text-white">{activeTier.title}</h3>
+                    <h3 className="mt-0.5 text-lg font-extrabold text-white">
+                      {activeSim.isUnemployed ? `Без роботи (було: ${activeTier.title})` : activeTier.title}
+                    </h3>
                     <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-300">
                       <span className="font-mono-num font-bold text-amber-300">
                         §{activeTier.salary} / зміна
                       </span>
                       <span className="flex items-center gap-1 text-slate-400">
                         <Clock className="w-3.5 h-3.5" />
-                        Графік: {formatDays(activeCareer.workDays)} · {String(activeCareer.shiftStart).padStart(2, '0')}:00–{String(activeCareer.shiftEnd).padStart(2, '0')}:00
+                        Графік: {formatDays(activeTier.workDays)} · {pad2(activeTier.shiftStart)}–{pad2(activeTier.shiftEnd)}
                       </span>
                     </div>
                   </div>
@@ -526,7 +530,9 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
                             : 'text-amber-300'
                         }
                       >
-                        Наступна посада: {nextTier.title} (потрібен р.{nextTier.reqSkillLevel})
+                        Наступна посада: {nextTier.title} (потрібен р.{nextTier.reqSkillLevel}
+                        {promo ? ` · змін ${Math.min(promo.shiftsDone, promo.shiftsNeeded)}/${promo.shiftsNeeded}` : ''}
+                        {` · продуктивність ${PERF.promoteAt}%`})
                       </span>
                     ) : (
                       <span className="text-amber-300 font-semibold">Вершина кар’єри досягнута!</span>
@@ -542,7 +548,7 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
                 </h4>
                 <div className="grid grid-cols-1 gap-2.5">
                   {CAREERS.map((career) => {
-                    const isCurrent = career.id === activeCareer.id;
+                    const isCurrent = career.id === activeCareer.id && !activeSim.isUnemployed;
                     const skillMeta = SKILL_META[career.primarySkill];
                     const startSalary = career.levels[0].salary;
                     const topSalary = career.levels[career.levels.length - 1].salary;
@@ -570,7 +576,7 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
                             <span style={{ color: skillMeta.color }} className="font-semibold">
                               {skillMeta.label}
                             </span>{' '}
-                            · {formatDays(career.workDays)} {String(career.shiftStart).padStart(2, '0')}:00–{String(career.shiftEnd).padStart(2, '0')}:00
+                            · {career.levels.length} рівнів · старт {formatDays(career.workDays)} {pad2(career.shiftStart)}–{pad2(career.shiftEnd)}
                           </div>
                         </div>
                         <button
