@@ -14,6 +14,7 @@ interface Props {
   onSelectSim: (id: string) => void;
   onOpenDrawer: (d: ActiveDrawer) => void;
   onGoToWork: (simId: string) => void;
+  onEndLeave: (simId: string) => void;
   onDayOff: (simId: string, change: 'book' | 'cancel') => void;
   onGoToSchool?: (simId: string) => void;
   onDoHomework?: (simId: string) => void;
@@ -55,6 +56,7 @@ export const LiveHud: React.FC<Props> = ({
   onOpenDrawer,
   onGoToWork,
   onDayOff,
+  onEndLeave,
   onGoToSchool,
   onDoHomework,
   onGoToPartTimeJob,
@@ -132,6 +134,7 @@ export const LiveHud: React.FC<Props> = ({
               onOpenFamilyTree={() => onOpenDrawer('family')}
               onGoToWork={onGoToWork}
             onDayOff={onDayOff}
+            onEndLeave={onEndLeave}
               onGoToSchool={onGoToSchool}
               onDoHomework={onDoHomework}
               onGoToPartTimeJob={onGoToPartTimeJob}
@@ -252,6 +255,7 @@ export const LiveHud: React.FC<Props> = ({
             onOpenFamilyTree={() => onOpenDrawer('family')}
             onGoToWork={onGoToWork}
             onDayOff={onDayOff}
+            onEndLeave={onEndLeave}
             onGoToSchool={onGoToSchool}
             onDoHomework={onDoHomework}
             onGoToPartTimeJob={onGoToPartTimeJob}

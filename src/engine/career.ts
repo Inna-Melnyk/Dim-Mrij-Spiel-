@@ -5,6 +5,7 @@
 import { CAREERS } from '../data/catalog';
 import { CareerTaskDef, CareerTaskKind, DAILY_TASKS, LEVEL_TASKS } from '../data/careerTasks';
 import { CareerDef, CareerLevelDef, LifespanMode, SimCharacter, SkillKey } from '../types/game';
+import { getPregnancyProgress, getSimLifeProgress, getStageDurationDays } from './lifecycle';
 import { getWeekday } from './weekdays';
 
 /** Performance changes, in percentage points. */
@@ -170,7 +171,7 @@ export function hoursToNextShift(sim: SimCharacter, day: number, timeOfDay: numb
 export type WorkCall = 'none' | 'ready' | 'late';
 
 export function getWorkCall(sim: SimCharacter, canWorkFullTime: boolean, day: number, timeOfDay: number): WorkCall {
-  if (!hasActiveJob(sim, canWorkFullTime)) return 'none';
+  if (!hasActiveJob(sim, canWorkFullTime) || sim.careerOnLeave) return 'none';
   const lvl = careerLevelDef(sim);
   if (!isWorkDay(lvl, day) || isDayOff(sim, day) || sim.lastWorkedDay === day) return 'none';
   if (sim.currentAction?.hobbyKind === 'work_shift') return 'none';
@@ -255,4 +256,41 @@ export function refitDaysOff<T extends SimCharacter>(sim: T): T {
   if (keep.length === list.length) return sim;
   const back = list.filter((d) => d.paid && !isWorkDay(lvl, d.day)).length;
   return { ...sim, careerDaysOff: keep, careerVacationDays: vacationLeft(sim) + back };
+}
+
+// --- Parental leave ----------------------------------------------------------------------------
+
+/** Share of the salary paid for every working day on parental leave. */
+export const LEAVE_PAY = 0.5;
+/** Paid days off the other parent gets when a baby is born. */
+export const PARTNER_BIRTH_DAYS = 2;
+
+export interface ParentalLeave {
+  reason: 'pregnancy' | 'baby';
+  /** Days until the youngest baby is a toddler; null while still expecting. */
+  daysLeft: number | null;
+  baby: SimCharacter | null;
+}
+
+/**
+ * Leave starts with the third trimester and lasts until the youngest baby becomes a toddler.
+ * It belongs to the parent who carried the baby (the first of the baby's parentIds).
+ */
+export function parentalLeave(
+  sim: SimCharacter,
+  sims: SimCharacter[],
+  dayTime: number,
+  lifespan: LifespanMode = 'normal'
+): ParentalLeave | null {
+  const preg = getPregnancyProgress(sim, dayTime);
+  if (preg && preg.trimester === 3) return { reason: 'pregnancy', daysLeft: null, baby: null };
+  let best: ParentalLeave | null = null;
+  for (const kid of sims) {
+    if (kid.isVisitor || kid.parentIds?.[0] !== sim.id || sim.careerLeaveEndedFor === kid.id) continue;
+    const life = getSimLifeProgress(kid, lifespan);
+    if (life.stage !== 'newborn' && life.stage !== 'infant') continue;
+    const daysLeft = life.remainingDays + (life.stage === 'newborn' ? getStageDurationDays('infant', lifespan) : 0);
+    if (!best || daysLeft > (best.daysLeft ?? 0)) best = { reason: 'baby', daysLeft, baby: kid };
+  }
+  return best;
 }

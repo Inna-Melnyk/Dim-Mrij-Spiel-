@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { isRoofRectSupported } from '../engine/roofSupport';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CompanyCars } from '../three/companyCar';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -118,6 +119,8 @@ interface SceneViewportProps {
   sims: SimCharacter[];
   selectedSimId: string;
   day?: number;
+  /** Game speed level (0 = paused) */
+  speed: number;
   timeOfDay: number;
   weather?: WeatherType;
   mode: GameMode;
@@ -788,6 +791,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     curbMesh.position.set(6, 0.03, LOT.maxZ + 0.14);
     curbMesh.receiveShadow = true;
     scene.add(curbMesh);
+    const companyCars = new CompanyCars(scene);
 
     // The lot fence, gate, mailbox, trash container, trees and lamps are placeable furniture now
     // (see buildLotYard in data/content.ts), so the player can rebuild the yard freely.
@@ -2416,6 +2420,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         sunsetFactor = Math.sin(t * Math.PI);
       }
       const nightFactor = 1 - dayFactor;
+      companyCars.update(p.sims, p.speed, nightFactor);
       const weather = p.weather ?? 'sunny';
       const lampPower = Math.max(
         0,
@@ -5090,6 +5095,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     return () => {
       disposed = true;
       cancelAnimationFrame(frameId);
+      companyCars.disposeAll();
       clearTimeout(frameId);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);

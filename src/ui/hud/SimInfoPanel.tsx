@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { BookOpen, Briefcase, Cake, Check, ChefHat, ChevronDown, ChevronRight, Code2, FlaskConical, Gift, GraduationCap, Hand, Heart, LucideIcon, Music, Palette, Ruler, Sparkles, Star, Stethoscope } from 'lucide-react';
+import { Baby, BookOpen, Briefcase, Cake, Check, ChefHat, ChevronDown, ChevronRight, Code2, FlaskConical, Gift, GraduationCap, Hand, Heart, LucideIcon, Music, Palette, Ruler, Sparkles, Star, Stethoscope } from 'lucide-react';
 import { CATALOG_MAP, NEED_META, SKILL_META } from '../../data/catalog';
 import {
   getCareerDef,
@@ -36,7 +36,7 @@ import { HudSection, PANEL_MAX_H, PANEL_MIN_H } from '../uiPrefs';
 import { useT } from '../i18n';
 import { formatDays, getWeekday, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName, weekdayShortByIndex } from '../../engine/weekdays';
 import { careerTaskLabel, careerTaskProgress } from '../../data/careerTasks';
-import { careerLevelDef, dailyTask, getWorkCall, isDayOff, nextBookableDay, vacationLeft, hoursToNextShift, isWorkDay, PERF, pad2, promotionCheck } from '../../engine/career';
+import { careerLevelDef, dailyTask, getWorkCall, isDayOff, LEAVE_PAY, nextBookableDay, parentalLeave, vacationLeft, hoursToNextShift, isWorkDay, PERF, pad2, promotionCheck } from '../../engine/career';
 import { EMOTION_ICON, SimPortrait } from './SimPortrait';
 
 interface Props {
@@ -54,6 +54,7 @@ interface Props {
   onOpenSocialDrawer: () => void;
   onOpenFamilyTree?: () => void;
   onGoToWork: (simId: string) => void;
+  onEndLeave: (simId: string) => void;
   onDayOff: (simId: string, change: 'book' | 'cancel') => void;
   onGoToSchool?: (simId: string) => void;
   onDoHomework?: (simId: string) => void;
@@ -115,6 +116,7 @@ export const SimInfoPanel: React.FC<Props> = ({
   onOpenFamilyTree,
   onGoToWork,
   onDayOff,
+  onEndLeave,
   onGoToSchool,
   onDoHomework,
   onGoToPartTimeJob,
@@ -514,7 +516,10 @@ export const SimInfoPanel: React.FC<Props> = ({
         : until >= 48
         ? L(`Зміна за ${Math.round(until / 24)} дн.`, `Work in ${Math.round(until / 24)} days`)
         : L(`Зміна за ${Math.round(until)} год`, `Work in ${Math.round(until)} h`);
-    const status = atWork
+    const leave = parentalLeave(sim, state.sims, dayTime, state.lifespan ?? 'normal');
+    const status = leave && !atWork
+      ? L('Декрет', 'Parental leave')
+      : atWork
       ? (sim.currentAction?.elapsedSec ?? 0) > 0
         ? L(`На роботі до ${pad2(lvl.shiftEnd)}`, `At work until ${pad2(lvl.shiftEnd)}`)
         : L('Іде на роботу', 'Heading to work')
@@ -660,6 +665,33 @@ export const SimInfoPanel: React.FC<Props> = ({
           </div>
         )}
 
+        {leave ? (
+          <div className="flex items-center gap-2.5 pt-2 border-t border-white/10 text-[11px]">
+            <Baby className="w-5 h-5 shrink-0 text-pink-300" />
+            <div className="min-w-0 flex-1 leading-snug">
+              <div className="font-bold text-white">
+                {leave.daysLeft === null
+                  ? L('Чекає на малюка', 'Expecting a baby')
+                  : state.agingEnabled === false
+                  ? L('Доглядає немовля', 'Caring for the baby')
+                  : L(`Декрет ще ${formatDaysLeft(leave.daysLeft)}`, `Leave: ${formatDaysLeft(leave.daysLeft, 'en')} left`)}
+              </div>
+              <div className="text-slate-400">
+                {L(`§${Math.round(lvl.salary * LEAVE_PAY)} за робочий день, посада чекає`, `§${Math.round(lvl.salary * LEAVE_PAY)} per working day, the post is kept`)}
+              </div>
+            </div>
+            {leave.baby && (
+              <button
+                type="button"
+                onClick={() => onEndLeave(sim.id)}
+                className="hud-press shrink-0 h-8 px-2.5 rounded-lg bg-white/8 hover:bg-white/15 text-slate-200 font-bold cursor-pointer"
+              >
+                {L('Вийти раніше', 'Return early')}
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
         {/* Small daily task */}
         <div className="flex items-center gap-2 pt-2 border-t border-white/10 text-[11px]">
           <span className="min-w-0 flex-1 truncate text-slate-400">
@@ -701,6 +733,8 @@ export const SimInfoPanel: React.FC<Props> = ({
             </button>
           )}
         </div>
+          </>
+        )}
       </div>
     );
     }

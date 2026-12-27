@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { bookDayOff, cancelDayOff, careerLevelDef, isDayOff, isWorkDay, MISSED_AFTER_H, pad2, PERF, REMIND_BEFORE_H, VACATION } from './engine/career';
+import { bookDayOff, cancelDayOff, careerLevelDef, hasActiveJob, isDayOff, isWorkDay, parentalLeave, PARTNER_BIRTH_DAYS, vacationLeft, MISSED_AFTER_H, pad2, PERF, REMIND_BEFORE_H, VACATION } from './engine/career';
 import { formatDays, getWeekday, nextDayPhrase, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName } from './engine/weekdays';
 import { isRoofRectSupported } from './engine/roofSupport';
 import { Flag, Home, Settings } from 'lucide-react';
@@ -2758,8 +2758,12 @@ export default function App() {
             };
           }
           if (partner && s.id === partner.id) {
+            const works = hasActiveJob(s, AGE_STAGE_META[getSimAgeGroup(s)].canWorkFullTime);
             return {
               ...s,
+              ...(works
+                ? { careerVacationDays: Math.max(vacationLeft(s), Math.min(VACATION.max, vacationLeft(s) + PARTNER_BIRTH_DAYS)) }
+                : {}),
               moodlets: appendMoodlet(s.moodlets, 'excited', birthMoodLabel, nowDayTime, 12),
               memories: appendMemory(
                 s.memories,
@@ -3272,6 +3276,10 @@ export default function App() {
       setActiveDrawer('skills');
       return;
     }
+    if (sim.careerOnLeave) {
+      refuse(sim, 'зараз у декреті', 'Повернеться на роботу, коли малюк підросте');
+      return;
+    }
     const lvl = careerLevelDef(sim);
     if (sim.lastWorkedDay === cur.day || hasQueuedKind(sim, 'work_shift')) {
       refuse(sim, 'сьогодні вже на роботі', `Наступна зміна — ${nextDayPhrase(cur.day, lvl.workDays)}`);
@@ -3323,6 +3331,19 @@ export default function App() {
     }));
     setActiveDrawer(null);
     pushToast(`${sim.name.split(' ')[0]}: ${label}`, `до ${pad2(lvl.shiftEnd)} · +§${lvl.salary}`, 'info');
+  };
+
+  /** Back to work before the baby is a toddler. */
+  const handleEndLeave = (simId: string) => {
+    soundEngine.playTap();
+    setState((prev) => ({
+      ...prev,
+      sims: prev.sims.map((s) => {
+        if (s.id !== simId) return s;
+        const leave = parentalLeave(s, prev.sims, prev.day * 24 + prev.timeOfDay, prev.lifespan ?? 'normal');
+        return leave?.baby ? { ...s, careerLeaveEndedFor: leave.baby.id } : s;
+      }),
+    }));
   };
 
   /** Books the next working day off, or cancels the latest booked one. */
@@ -3983,6 +4004,7 @@ export default function App() {
         sims={state.sims}
         selectedSimId={state.selectedSimId}
         day={state.day}
+        speed={state.speed}
         timeOfDay={state.timeOfDay}
         weather={state.weather ?? 'sunny'}
         mode={mode}
@@ -5101,6 +5123,7 @@ export default function App() {
           onOpenDrawer={handleOpenDrawer}
           onGoToWork={handleGoToWork}
           onDayOff={handleDayOff}
+          onEndLeave={handleEndLeave}
           onGoToSchool={handleGoToSchool}
           onDoHomework={(id) => handleDoHomework(id)}
           onGoToPartTimeJob={handleGoToPartTimeJob}

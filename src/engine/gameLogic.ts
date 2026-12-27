@@ -1,8 +1,10 @@
-import { formatDays, getWeekday, SCHOOL_DAYS } from './weekdays';
+import { formatDays, getWeekday, nextDayPhrase, SCHOOL_DAYS } from './weekdays';
 import { careerTaskLabel } from '../data/careerTasks';
 import {
   applyMissedShift,
   dailyTask,
+  LEAVE_PAY,
+  parentalLeave,
   isDayOff,
   levelTask,
   refitDaysOff,
@@ -3027,7 +3029,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     }
 
     // Career tasks: the promotion task of this level and the small daily one
-    if (hasActiveJob(sim, AGE_STAGE_META[simStage].canWorkFullTime)) {
+    if (hasActiveJob(sim, AGE_STAGE_META[simStage].canWorkFullTime) && !sim.careerOnLeave) {
       activity.counts.meal = stats.mealsCooked - countsBefore.meal;
       activity.counts.painting = stats.paintingsCreated - countsBefore.painting;
       activity.counts.garden = stats.plantsTended - countsBefore.garden;
@@ -3477,9 +3479,65 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     const navHouseNow: HouseLayout = { ...prev.house, furniture: houseFurniture };
     finalSims = finalSims.map((orig) => {
       let s = orig;
-      if (!hasActiveJob(s, AGE_STAGE_META[getSimAgeGroup(s)].canWorkFullTime)) return s;
+      if (!hasActiveJob(s, AGE_STAGE_META[getSimAgeGroup(s)].canWorkFullTime)) {
+        return s.careerOnLeave ? { ...s, careerOnLeave: false } : s;
+      }
       const lvl = careerLevelDef(s);
       const first = s.name.split(' ')[0];
+
+      // Parental leave: half pay for every working day; the post and the performance are kept
+      const leave = parentalLeave(s, finalSims, currentDayTime, lifespan);
+      if (leave) {
+        if (!s.careerOnLeave) {
+          // Booked days off are not needed now and go back to the allowance
+          const paidBack = (s.careerDaysOff ?? []).filter((d) => d.paid).length;
+          s = {
+            ...s,
+            careerOnLeave: true,
+            careerDaysOff: [],
+            careerVacationDays: vacationLeft(s) + paidBack,
+            actionQueue: (s.actionQueue ?? []).filter((a) => a.hobbyKind !== 'work_shift'),
+          };
+          events.push({
+            title: `${first} іде в декрет`,
+            subtitle: 'Половина зарплати за кожен робочий день, посада зберігається',
+            kind: 'info',
+          });
+        }
+        if (
+          isWorkDay(lvl, day) &&
+          timeOfDay >= lvl.shiftStart &&
+          s.careerLeavePaidDay !== day &&
+          s.lastWorkedDay !== day &&
+          s.careerDayOffDay !== day &&
+          s.careerMissedDay !== day &&
+          s.currentAction?.hobbyKind !== 'work_shift'
+        ) {
+          const pay = Math.round(lvl.salary * incomeMult * LEAVE_PAY);
+          money += pay;
+          stats.moneyEarned += pay;
+          s = { ...s, careerLeavePaidDay: day };
+          events.push({ title: `${first}: декретні +§${pay}`, subtitle: lvl.title, kind: 'success' });
+        }
+        if (leave.baby && agingEnabled && (leave.daysLeft ?? 9) <= 1 && s.careerLeaveEndingFor !== leave.baby.id) {
+          s = { ...s, careerLeaveEndingFor: leave.baby.id };
+          events.push({
+            title: `${first}: декрет закінчується за день`,
+            subtitle: `${leave.baby.name.split(' ')[0]} підростає · далі робота ${formatDays(lvl.workDays)} о ${pad2(lvl.shiftStart)}`,
+            kind: 'info',
+          });
+        }
+        return s;
+      }
+      if (s.careerOnLeave) {
+        s = { ...s, careerOnLeave: false };
+        const today = isWorkDay(lvl, day) && timeOfDay < lvl.shiftStart;
+        events.push({
+          title: `${first}: декрет закінчився`,
+          subtitle: `Наступна зміна ${today ? 'сьогодні' : nextDayPhrase(day, lvl.workDays)} о ${pad2(lvl.shiftStart)} · ${lvl.title}`,
+          kind: 'info',
+        });
+      }
 
       // Booked days off are settled when that day's shift would have started
       const due = (s.careerDaysOff ?? []).filter((d) => d.day < day || (d.day === day && timeOfDay >= lvl.shiftStart));
@@ -3547,7 +3605,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
         const prepared = prepareActionStart({ ...s, carryingProp: null }, work, navHouseNow, finalSims);
         events.push({
           title: `${first} вирушає на роботу`,
-          subtitle: `${lvl.title} · ${pad2(start)}–${pad2(lvl.shiftEnd)}${late ? ' · із запізненням' : ''}`,
+          subtitle: `${lvl.car ? 'Службова машина їде до хвіртки' : lvl.title} · ${pad2(start)}–${pad2(lvl.shiftEnd)}${late ? ' · із запізненням' : ''}`,
           kind: 'info',
         });
         return {

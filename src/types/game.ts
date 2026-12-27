@@ -463,6 +463,14 @@ export interface SimCharacter {
   careerDaysOff?: { day: number; paid: boolean }[];
   /** Last day that was taken off. */
   careerDayOffDay?: number;
+  /** On parental leave (kept up to date by the game tick). */
+  careerOnLeave?: boolean;
+  /** Last day parental-leave pay was settled. */
+  careerLeavePaidDay?: number;
+  /** The baby whose leave is about to end was already announced. */
+  careerLeaveEndingFor?: string;
+  /** The player ended the leave for this baby early. */
+  careerLeaveEndedFor?: string;
   moodlets?: SimMoodlet[];
   memories?: SimMemory[];
   isVisitor?: boolean;
