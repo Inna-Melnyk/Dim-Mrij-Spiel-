@@ -142,3 +142,14 @@ export const pad2 = (h: number) => {
   const mm = Math.round((h - hh) * 60);
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 };
+
+/** Hours until the next shift the Sim can still make (0 once today's shift has started). */
+export function hoursToNextShift(sim: SimCharacter, day: number, timeOfDay: number): number {
+  const lvl = careerLevelDef(sim);
+  for (let i = 0; i <= 7; i++) {
+    if (!isWorkDay(lvl, day + i)) continue;
+    if (i === 0 && (sim.lastWorkedDay === day || timeOfDay >= lvl.shiftStart + MISSED_AFTER_H)) continue;
+    return Math.max(0, i * 24 + lvl.shiftStart - timeOfDay);
+  }
+  return 0;
+}
