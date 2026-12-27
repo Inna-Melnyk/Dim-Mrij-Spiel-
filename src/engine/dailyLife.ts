@@ -59,7 +59,10 @@ export function addTally(sim: SimCharacter, gains: Partial<Record<TallyKey, numb
  * What a Sim left alone sees to next, or null when all is well. The body comes before pleasure:
  * nobody sits down to a game while starving, or goes to bed hungry.
  */
-export function pressingNeed(needs: SimNeeds, ctx: { night: boolean; leavesSoon: boolean }): keyof SimNeeds | null {
+export function pressingNeed(
+  needs: SimNeeds,
+  ctx: { night: boolean; leavesSoon: boolean; evening?: boolean }
+): keyof SimNeeds | null {
   if (needs.bladder < 28) return 'bladder';
   if (needs.hunger < 28) return 'hunger';
   if (needs.energy < 12) return 'energy';
@@ -68,14 +71,15 @@ export function pressingNeed(needs: SimNeeds, ctx: { night: boolean; leavesSoon:
     if (needs.bladder < 55) return 'bladder';
     if (needs.hygiene < 55) return 'hygiene';
   }
-  if (needs.energy < 32 || (ctx.night && needs.energy < 62)) {
+  // In the evening they hold out until bedtime instead of being wide awake at midnight
+  if (needs.energy < (ctx.evening ? 14 : 32) || (ctx.night && needs.energy < 85)) {
     if (needs.hunger < 50) return 'hunger';
     if (needs.bladder < 60) return 'bladder';
     if (needs.hygiene < 25) return 'hygiene';
     return 'energy';
   }
   const [key, value] = (Object.entries(needs) as Array<[keyof SimNeeds, number]>).sort((x, y) => x[1] - y[1])[0];
-  return value < 32 ? key : null;
+  return key === 'energy' ? null : value < 50 ? key : null;
 }
 
 /** Work or school starts within so many hours */
@@ -213,7 +217,7 @@ export function finishedAction(before: SimCharacter | undefined, after: SimChara
 
 /** Time to get up: slept enough, something urgent, or breakfast before work */
 const rested = (s: SimCharacter, g: GameState): boolean =>
-  s.needs.energy >= 99.5 ||
+  (s.needs.energy >= 99.5 && g.timeOfDay >= 5.5 && g.timeOfDay < 21) ||
   s.needs.bladder < 8 ||
   s.needs.hunger < 10 ||
   (s.needs.energy >= 45 && leavesWithin(s, g.day, g.timeOfDay, 1.5));

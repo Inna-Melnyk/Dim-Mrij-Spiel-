@@ -132,7 +132,7 @@ const isBed = (catalogId?: string) => !!catalogId && (catalogId.startsWith('bed_
 export const AT_WORK_DECAY: Partial<Record<keyof SimNeeds, number>> = { bladder: 0, social: 0, hunger: 0.5, fun: 0.5 };
 
 /** While asleep bladder and hunger drop at half speed, so a Sim wakes up neither desperate nor starving. */
-export const SLEEP_DECAY: Partial<Record<keyof SimNeeds, number>> = { bladder: 0.5, hunger: 0.5 };
+export const SLEEP_DECAY: Partial<Record<keyof SimNeeds, number>> = { bladder: 0.5, hunger: 0.5, fun: 0.25, social: 0.25, hygiene: 0.4 };
 
 /** Exact lengths for single interactions, by interaction id (prefix before the timestamp). */
 const MINUTES_BY_ID: Record<string, number> = {
