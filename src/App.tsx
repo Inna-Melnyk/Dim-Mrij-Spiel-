@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { careerLevelDef, isWorkDay, MISSED_AFTER_H, pad2, PERF, REMIND_BEFORE_H } from './engine/career';
+import { bookDayOff, cancelDayOff, careerLevelDef, isDayOff, isWorkDay, MISSED_AFTER_H, pad2, PERF, REMIND_BEFORE_H, VACATION } from './engine/career';
 import { formatDays, getWeekday, nextDayPhrase, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName } from './engine/weekdays';
 import { isRoofRectSupported } from './engine/roofSupport';
 import { Flag, Home, Settings } from 'lucide-react';
@@ -396,6 +396,8 @@ export default function App() {
         return alive.length === prev.length ? prev : alive;
       });
 
+      // Life stands still while the player is not looking at the game
+      if (document.hidden) return;
       if (stateRef.current.speed === 0 || modeRef.current === 'build' || birthModalOpenRef.current) return;
 
       // A busy frame can delay this tick; cover the whole real gap in sub-steps so the game clock
@@ -446,7 +448,8 @@ export default function App() {
   const cloudSyncInFlightRef = useRef(false);
 
   const persistNow = useCallback((snapshot?: GameState, options?: { force?: boolean }) => {
-    if (!storageReadyRef.current && !options?.force) return;
+    // A hidden tab saved when it was hidden; saving again could overwrite progress made in another tab
+    if ((!storageReadyRef.current || document.hidden) && !options?.force) return;
     const target = snapshot ?? stateRef.current;
     const ts = saveGameState(target, options);
     setLastSavedAt(ts);
@@ -744,14 +747,17 @@ export default function App() {
         }
       }
     };
-    window.addEventListener('beforeunload', flush);
-    window.addEventListener('pagehide', flush);
+    const flushIfVisible = () => {
+      if (!document.hidden) flush();
+    };
+    window.addEventListener('beforeunload', flushIfVisible);
+    window.addEventListener('pagehide', flushIfVisible);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.clearInterval(saveTimer);
       window.clearInterval(cloudTimer);
-      window.removeEventListener('beforeunload', flush);
-      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flushIfVisible);
+      window.removeEventListener('pagehide', flushIfVisible);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [persistNow, syncToCloudNow]);
@@ -3224,6 +3230,11 @@ export default function App() {
               careerShiftsAtLevel: 0,
               careerWarning: false,
               careerProbation: false,
+              careerTaskProgress: 0,
+              careerDaily: undefined,
+              careerVacationDays: VACATION.start,
+              careerDaysOff: [],
+              careerDayOffDay: undefined,
               isUnemployed: false,
               memories: appendMemory(
                 s.memories,
@@ -3264,6 +3275,10 @@ export default function App() {
     const lvl = careerLevelDef(sim);
     if (sim.lastWorkedDay === cur.day || hasQueuedKind(sim, 'work_shift')) {
       refuse(sim, 'сьогодні вже на роботі', `Наступна зміна — ${nextDayPhrase(cur.day, lvl.workDays)}`);
+      return;
+    }
+    if (isDayOff(sim, cur.day)) {
+      refuse(sim, 'сьогодні взяв(ла) вихідний', 'Скасувати можна у вкладці «Кар’єра» до початку зміни');
       return;
     }
     if (!isWorkDay(lvl, cur.day)) {
@@ -3308,6 +3323,17 @@ export default function App() {
     }));
     setActiveDrawer(null);
     pushToast(`${sim.name.split(' ')[0]}: ${label}`, `до ${pad2(lvl.shiftEnd)} · +§${lvl.salary}`, 'info');
+  };
+
+  /** Books the next working day off, or cancels the latest booked one. */
+  const handleDayOff = (simId: string, change: 'book' | 'cancel') => {
+    soundEngine.playTap();
+    setState((prev) => ({
+      ...prev,
+      sims: prev.sims.map((s) =>
+        s.id !== simId ? s : change === 'book' ? bookDayOff(s, prev.day, prev.timeOfDay) : cancelDayOff(s)
+      ),
+    }));
   };
 
   // Stage 4: Elementary & High School, Homework, School Projects, Parent Help & Teen Part-Time Jobs
@@ -5074,6 +5100,7 @@ export default function App() {
           onSelectSim={handleSelectSim}
           onOpenDrawer={handleOpenDrawer}
           onGoToWork={handleGoToWork}
+          onDayOff={handleDayOff}
           onGoToSchool={handleGoToSchool}
           onDoHomework={(id) => handleDoHomework(id)}
           onGoToPartTimeJob={handleGoToPartTimeJob}
