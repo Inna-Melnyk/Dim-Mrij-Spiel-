@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { careerLevelDef, isWorkDay, MISSED_AFTER_H, pad2, PERF, REMIND_BEFORE_H } from './engine/career';
 import { formatDays, getWeekday, nextDayPhrase, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName } from './engine/weekdays';
 import { isRoofRectSupported } from './engine/roofSupport';
 import { Flag, Home, Settings } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
 import { BuildPanel } from './ui/build/BuildPanel';
-import { applyTimeRules, MAX_CATCHUP_REAL_SEC, MAX_REAL_STEP_SEC, MEAL_TOTAL_MINUTES, WORK_SHIFT_MINUTES } from './engine/gameTime';
+import { applyTimeRules, MAX_CATCHUP_REAL_SEC, MAX_REAL_STEP_SEC, MEAL_TOTAL_MINUTES } from './engine/gameTime';
 import PieMenu, { PieNode, PieTone } from './ui/hud/PieMenu';
 import { describeEffects, formatGameMinutes, interactionGroup, SOCIAL_CATEGORIES } from './ui/hud/interactionMenu';
 import { CasDrawer } from './components/CasDrawer';
@@ -3219,7 +3220,11 @@ export default function App() {
               careerId,
               careerLevel: 1,
               careerTitle: tier.title,
-              careerPerformance: 15,
+              careerPerformance: PERF.start,
+              careerShiftsAtLevel: 0,
+              careerWarning: false,
+              careerProbation: false,
+              isUnemployed: false,
               memories: appendMemory(
                 s.memories,
                 prev.day,
@@ -3244,29 +3249,42 @@ export default function App() {
   };
 
   const handleGoToWork = (simId: string) => {
-    const sim = state.sims.find((s) => s.id === simId);
+    const cur = stateRef.current;
+    const sim = cur.sims.find((s) => s.id === simId);
     if (!sim) return;
     if (sim.isRetired) {
       refuse(sim, 'на пенсії', 'Пенсіонери більше не ходять на роботу');
       return;
     }
-    if (sim.lastWorkedDay === state.day || hasQueuedKind(sim, 'work_shift')) {
-      refuse(sim, 'сьогодні вже на роботі', `Наступна зміна — ${nextDayPhrase(state.day, getCareerDef(sim.careerId).workDays)}`);
+    if (sim.isUnemployed) {
+      refuse(sim, 'зараз без роботи', 'Оберіть нову професію у вкладці «Кар’єра»');
+      setActiveDrawer('skills');
       return;
     }
-    const career = getCareerDef(sim.careerId);
-    if (!career.workDays.includes(getWeekday(state.day))) {
+    const lvl = careerLevelDef(sim);
+    if (sim.lastWorkedDay === cur.day || hasQueuedKind(sim, 'work_shift')) {
+      refuse(sim, 'сьогодні вже на роботі', `Наступна зміна — ${nextDayPhrase(cur.day, lvl.workDays)}`);
+      return;
+    }
+    if (!isWorkDay(lvl, cur.day)) {
       refuse(
         sim,
-        `сьогодні вихідний (${weekdayName(state.day)})`,
-        `${career.name}: ${formatDays(career.workDays)} · наступна зміна ${nextDayPhrase(state.day, career.workDays)}`
+        `сьогодні вихідний (${weekdayName(cur.day)})`,
+        `${formatDays(lvl.workDays)} ${pad2(lvl.shiftStart)}–${pad2(lvl.shiftEnd)} · наступна зміна ${nextDayPhrase(cur.day, lvl.workDays)}`
       );
       return;
     }
-    const tier = getCareerLevelDef(sim.careerId, sim.careerLevel);
+    // Work starts on schedule: up to an hour early, and before the shift counts as missed
+    if (cur.timeOfDay < lvl.shiftStart - REMIND_BEFORE_H || cur.timeOfDay >= lvl.shiftStart + MISSED_AFTER_H) {
+      refuse(
+        sim,
+        cur.timeOfDay < lvl.shiftStart ? `зміна о ${pad2(lvl.shiftStart)}` : 'зміна вже почалася без вас',
+        `${lvl.title} · ${pad2(lvl.shiftStart)}–${pad2(lvl.shiftEnd)} · вихід автоматично за 15 хв до початку`
+      );
+      return;
+    }
     soundEngine.playTap();
-    const label = `Робота: ${tier.title}`;
-    // The Sim walks out through the front gate and is away for an 8-hour shift (see engine/gameTime.ts)
+    const label = `Робота: ${lvl.title}`;
     enqueueForSim(
       simId,
       [
@@ -3275,7 +3293,7 @@ export default function App() {
           label,
           targetX: LOT_GATE_CELL.x + 0.5,
           targetZ: LOT_GATE_CELL.z + 0.5,
-          durationSec: WORK_SHIFT_MINUTES,
+          durationSec: Math.max(30, Math.round((lvl.shiftEnd - cur.timeOfDay) * 60)),
           elapsedSec: 0,
           needEffects: {},
           animation: 'idle',
@@ -3284,8 +3302,12 @@ export default function App() {
       ],
       label
     );
+    setState((prev) => ({
+      ...prev,
+      sims: prev.sims.map((s) => (s.id === simId ? { ...s, careerDepartDay: prev.day } : s)),
+    }));
     setActiveDrawer(null);
-    pushToast(`${sim.name.split(' ')[0]}: ${label}`, `${career.name} · 8 год · +§${tier.salary}`, 'info');
+    pushToast(`${sim.name.split(' ')[0]}: ${label}`, `до ${pad2(lvl.shiftEnd)} · +§${lvl.salary}`, 'info');
   };
 
   // Stage 4: Elementary & High School, Homework, School Projects, Parent Help & Teen Part-Time Jobs

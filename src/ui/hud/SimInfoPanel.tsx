@@ -34,7 +34,8 @@ import { GameState, NeedKey, SimCharacter, SkillKey, ToddlerSkillKey } from '../
 import { FurnitureIcon } from '../../components/FurnitureIcon';
 import { HudSection, PANEL_MAX_H, PANEL_MIN_H } from '../uiPrefs';
 import { useT } from '../i18n';
-import { formatDays, getWeekday, PART_TIME_DAYS, SCHOOL_DAYS } from '../../engine/weekdays';
+import { formatDays, getWeekday, isWeekendIndex, nextDayPhrase, PART_TIME_DAYS, SCHOOL_DAYS, weekdayShortByIndex } from '../../engine/weekdays';
+import { careerLevelDef, isWorkDay, MISSED_AFTER_H, pad2, PERF, promotionCheck, REMIND_BEFORE_H } from '../../engine/career';
 import { EMOTION_ICON, SimPortrait } from './SimPortrait';
 
 interface Props {
@@ -99,6 +100,7 @@ export const SimInfoPanel: React.FC<Props> = ({
 }) => {
   const tr = useT();
   const { t } = tr;
+  const L = (uk: string, en: string) => (tr.lang === 'en' ? en : uk);
   const drag = useRef<{ y: number; h: number; moved: boolean } | null>(null);
   // Needs always fit the low panel and never grow; the other sections share the adjustable height
   const fixedLow = section === 'needs';
@@ -289,7 +291,6 @@ export const SimInfoPanel: React.FC<Props> = ({
   if (section === 'career') {
     const career = getCareerDef(sim.careerId);
     const tier = getCareerLevelDef(sim.careerId, sim.careerLevel);
-    const next = career.levels[sim.careerLevel] ?? null;
     const stage = getSimAgeGroup(sim);
     const stageMeta = AGE_STAGE_META[stage];
     const cannotWork = !stageMeta.canWorkFullTime;
@@ -299,11 +300,9 @@ export const SimInfoPanel: React.FC<Props> = ({
     const atSchool = sim.currentAction?.hobbyKind === 'school_day';
     const atPartTime = sim.currentAction?.hobbyKind === 'part_time_shift';
     const wd = getWeekday(state.day);
-    const workDayOff = !career.workDays.includes(wd);
     const schoolDayOff = !SCHOOL_DAYS.includes(wd);
     const partTimeDayOff = !PART_TIME_DAYS.includes(wd);
     const perf = Math.round(sim.careerPerformance ?? 0);
-    const skillNow = sim.skills[career.primarySkill]?.level ?? 1;
 
     if (stage === 'child' || stage === 'teen') {
       action = { label: t('more'), run: onOpenSkillsDrawer };
@@ -437,90 +436,169 @@ export const SimInfoPanel: React.FC<Props> = ({
           )}
         </div>
       );
-    } else {
+    } else if (isRetired || cannotWork) {
     body = (
-      <div className="grid grid-cols-2 gap-4">
-        <div className="min-w-0 space-y-1.5">
-          <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2">
+        <Briefcase className="w-4 h-4 text-emerald-300 shrink-0" />
+        <div className="min-w-0">
+          <div className="text-[13px] font-extrabold text-white leading-tight truncate">
+            {isRetired ? t('retired') : stageMeta.label}
+          </div>
+          <div className="text-[10px] text-emerald-300 truncate">
+            {isRetired ? `§${dailyPension} / ${t('perDay')} · ${career.name}` : stageMeta.summary}
+          </div>
+          {isRetired && <div className="mt-1 text-[11px] text-violet-200 leading-snug">{t('pensionNote')} §{dailyPension}</div>}
+        </div>
+      </div>
+    );
+    } else if (sim.isUnemployed) {
+    action = { label: t('more'), run: onOpenSkillsDrawer };
+    body = (
+      <div className="flex items-center gap-3">
+        <Briefcase className="w-5 h-5 text-rose-300 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] font-extrabold text-white leading-tight">{L('Без роботи', 'Unemployed')}</div>
+          <div className="text-[10px] text-rose-200 leading-snug">
+            {L(`Звільнено з посади «${tier.title}» · оберіть нову професію`, `Dismissed as ${tier.title} · pick a new career`)}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenSkillsDrawer}
+          className="hud-press shrink-0 min-h-[30px] px-3 rounded-xl text-[12px] font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer"
+        >
+          {L('Знайти роботу', 'Find a job')}
+        </button>
+      </div>
+    );
+    } else {
+    action = { label: t('more'), run: onOpenSkillsDrawer };
+    const lvl = careerLevelDef(sim);
+    const promo = promotionCheck(sim, state.lifespan ?? 'normal');
+    const workToday = isWorkDay(lvl, state.day);
+    const workedToday = sim.lastWorkedDay === state.day;
+    const now = state.timeOfDay;
+    const canGoNow =
+      workToday && !workedToday && !atWork && now >= lvl.shiftStart - REMIND_BEFORE_H && now < lvl.shiftStart + MISSED_AFTER_H;
+    const status = atWork
+      ? (sim.currentAction?.elapsedSec ?? 0) > 0
+        ? L(`На роботі до ${pad2(lvl.shiftEnd)}`, `At work until ${pad2(lvl.shiftEnd)}`)
+        : L('Іде на роботу', 'Heading to work')
+      : workedToday
+      ? L(`Зміну відпрацьовано · наступна ${nextDayPhrase(state.day, lvl.workDays)}`, `Shift done · next ${nextDayPhrase(state.day, lvl.workDays, 'en')}`)
+      : workToday && now < lvl.shiftStart + MISSED_AFTER_H
+      ? L(`Сьогодні зміна о ${pad2(lvl.shiftStart)}`, `Shift today at ${pad2(lvl.shiftStart)}`)
+      : workToday && sim.careerMissedDay === state.day
+      ? L(`Прогул сьогодні · наступна ${nextDayPhrase(state.day, lvl.workDays)}`, `Missed today · next ${nextDayPhrase(state.day, lvl.workDays, 'en')}`)
+      : L(`Вихідний · наступна зміна ${nextDayPhrase(state.day, lvl.workDays)}`, `Day off · next shift ${nextDayPhrase(state.day, lvl.workDays, 'en')}`);
+    const checks = promo
+      ? [
+          { ok: promo.perfOk, text: `${t('performance')} ${PERF.promoteAt}%`, val: `${perf}%` },
+          { ok: promo.shiftsOk, text: L('Змін на посаді', 'Shifts at this level'), val: `${Math.min(promo.shiftsDone, promo.shiftsNeeded)}/${promo.shiftsNeeded}` },
+          { ok: promo.skillOk, text: tr.skill(career.primarySkill), val: `${promo.skillNow}/${promo.next.reqSkillLevel}` },
+        ]
+      : [];
+    body = (
+      <div className="space-y-2">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <Briefcase className="w-4 h-4 text-emerald-300 shrink-0" />
             <div className="min-w-0">
-              <div className="text-[13px] font-extrabold text-white leading-tight truncate">
-                {isRetired ? t('retired') : cannotWork ? stageMeta.label : tier.title}
-              </div>
+              <div className="text-[13px] font-extrabold text-white leading-tight truncate">{lvl.title}</div>
               <div className="text-[10px] text-emerald-300 truncate">
-                {isRetired
-                  ? `§${dailyPension} / ${t('perDay')} · ${career.name}`
-                  : cannotWork
-                  ? stageMeta.summary
-                  : `${career.name} · ${t('levelShort')} ${sim.careerLevel}/${career.levels.length}`}
+                {career.name} · {t('levelShort')} {sim.careerLevel}/{career.levels.length}
               </div>
             </div>
           </div>
-          {!isRetired && !cannotWork && (
-            <>
-              <div className="flex items-center gap-3 text-[11px]">
-                <span className="font-bold text-amber-300 font-mono-num" title={t('salary')}>
-                  §{tier.salary}
-                </span>
-                <span className="flex items-center gap-1 text-slate-300 font-mono-num" title={t('schedule')}>
-                  <Clock className="w-3 h-3" />
-                  {formatDays(career.workDays, tr.lang)} {pad(career.shiftStart)}–{pad(career.shiftEnd)}
-                </span>
-              </div>
-              <div title={`${t('performance')} ${perf}%`}>
-                <Bar value={perf} color="#34d399" />
-              </div>
-            </>
-          )}
+          <div className="text-right shrink-0 leading-tight">
+            <div className="text-[13px] font-extrabold text-amber-300 font-mono-num">§{lvl.salary}</div>
+            <div className="text-[9px] text-slate-400">{L('за зміну', 'per shift')}</div>
+          </div>
         </div>
-        <div className="min-w-0 flex flex-col gap-1.5">
-          {isRetired ? (
-            <div className="text-[11px] text-violet-200 leading-snug">
-              {t('pensionNote')} §{dailyPension}
-            </div>
-          ) : next ? (
-            <div className="text-[11px] leading-tight min-w-0" title={t('nextPromotion')}>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-white truncate">
-                  <span className="text-slate-500">↑ </span>
-                  {next.title}
+
+        {/* Week: working days filled, today outlined, weekend letters warm */}
+        <div className="flex items-center gap-1">
+          {[0, 1, 2, 3, 4, 5, 6].map((d) => {
+            const on = lvl.workDays.includes(d);
+            const today = d === getWeekday(state.day);
+            return (
+              <span
+                key={d}
+                className={`flex-1 h-6 rounded-md flex items-center justify-center text-[10px] font-bold ${
+                  on ? 'bg-emerald-500/25 text-emerald-100' : 'bg-white/5'
+                } ${!on ? (isWeekendIndex(d) ? 'text-amber-300/80' : 'text-slate-500') : ''} ${
+                  today ? 'ring-2 ring-white/70' : ''
+                }`}
+              >
+                {weekdayShortByIndex(d, tr.lang)}
+              </span>
+            );
+          })}
+          <span className="ml-1 flex items-center gap-1 text-[10px] text-slate-300 font-mono-num shrink-0">
+            <Clock className="w-3 h-3" />
+            {pad2(lvl.shiftStart)}–{pad2(lvl.shiftEnd)}
+          </span>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between text-[10px] mb-0.5">
+            <span className="text-slate-400">{t('performance')}</span>
+            <span className="flex items-center gap-1.5">
+              {sim.careerWarning && (
+                <span className="px-1.5 rounded-full bg-rose-500/25 text-rose-200 font-bold">
+                  ⚠ {L('Попередження', 'Warning')}
                 </span>
-                <span className="text-amber-300 font-mono-num shrink-0">§{next.salary}</span>
-              </div>
-              <div className="text-[10px] text-slate-400">
-                {tr.skill(career.primarySkill)} {skillNow}/{next.reqSkillLevel}
-                {skillNow >= next.reqSkillLevel ? ' ✓' : ''}
-              </div>
+              )}
+              {sim.careerProbation && !sim.careerWarning && (
+                <span className="px-1.5 rounded-full bg-amber-400/20 text-amber-200 font-bold">
+                  {L('Випробувальний термін', 'Probation')}
+                </span>
+              )}
+              <span className="font-bold text-white font-mono-num">{perf}%</span>
+            </span>
+          </div>
+          <Bar value={perf} color={sim.careerWarning ? '#fb7185' : perf >= PERF.promoteAt ? '#fbbf24' : '#34d399'} />
+        </div>
+
+        {promo ? (
+          <div className="rounded-xl bg-white/5 px-2.5 py-1.5">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-semibold text-white truncate">
+                <span className="text-slate-500">↑ </span>
+                {promo.next.title}
+              </span>
+              <span className="text-amber-300 font-mono-num shrink-0">§{promo.next.salary}</span>
             </div>
-          ) : (
-            <div className="flex items-center gap-1.5 text-[11px] text-amber-200 font-semibold">
-              <Star className="w-3.5 h-3.5" />
-              {t('topOfCareer')}
+            <div className="mt-1 grid grid-cols-3 gap-1.5">
+              {checks.map((c) => (
+                <div key={c.text} className="min-w-0 leading-tight">
+                  <div className={`text-[10px] font-bold ${c.ok ? 'text-emerald-300' : 'text-slate-300'}`}>
+                    {c.ok ? '✓' : '○'} <span className="font-mono-num">{c.val}</span>
+                  </div>
+                  <div className="text-[9px] text-slate-500 truncate">{c.text}</div>
+                </div>
+              ))}
             </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 text-[11px] text-amber-200 font-semibold">
+            <Star className="w-3.5 h-3.5" />
+            {t('topOfCareer')}
+          </div>
+        )}
+
+        <div className="flex items-center gap-2">
+          <div className="flex-1 min-w-0 text-[11px] text-slate-300 leading-snug">{status}</div>
+          {canGoNow && (
+            <button
+              type="button"
+              onClick={() => onGoToWork(sim.id)}
+              className="hud-press shrink-0 min-h-[30px] px-3 rounded-xl text-[12px] font-bold flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer"
+            >
+              <Briefcase className="w-3.5 h-3.5" />
+              {t('goToWork')}
+            </button>
           )}
-          <button
-            type="button"
-            disabled={cannotWork || isRetired || atWork}
-            onClick={() => onGoToWork(sim.id)}
-            className={`hud-press w-full min-h-[30px] rounded-xl text-[12px] font-bold flex items-center justify-center gap-1.5 ${
-              cannotWork || isRetired || atWork
-                ? 'bg-white/8 text-slate-400 cursor-not-allowed'
-                : workDayOff
-                ? 'bg-amber-400/15 border border-amber-300/35 text-amber-200 cursor-pointer'
-                : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-            }`}
-          >
-            <Briefcase className="w-3.5 h-3.5" />
-            {isRetired
-              ? t('retired')
-              : cannotWork
-              ? t('childStudies')
-              : atWork
-              ? t('atWork')
-              : workDayOff
-              ? t('dayOff')
-              : t('goToWork')}
-          </button>
         </div>
       </div>
     );
@@ -797,7 +875,9 @@ export const SimInfoPanel: React.FC<Props> = ({
     );
   }
 
-  const panelHeight = fixedLow ? (mobile ? 126 : PANEL_MIN_H) : height;
+  // A working adult's career card (week, performance, promotion checklist) needs its full height
+  const careerCard = section === 'career' && AGE_STAGE_META[getSimAgeGroup(sim)].canWorkFullTime && !sim.isRetired && !sim.isUnemployed;
+  const panelHeight = fixedLow ? (mobile ? 126 : PANEL_MIN_H) : careerCard ? Math.max(height, mobile ? 262 : 258) : height;
 
   return (
     <section

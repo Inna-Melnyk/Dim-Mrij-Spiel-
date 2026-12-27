@@ -1,4 +1,20 @@
-import { getWeekday, SCHOOL_DAYS } from './weekdays';
+import { formatDays, getWeekday, SCHOOL_DAYS } from './weekdays';
+import {
+  applyMissedShift,
+  careerLevelDef,
+  DEPART_BEFORE_H,
+  hasActiveJob,
+  isWorkDay,
+  LATE_AFTER_H,
+  MISSED_AFTER_H,
+  REMIND_BEFORE_H,
+  pad2,
+  PERF,
+  PROBATION_SHIFTS,
+  promotionCheck,
+  shiftHours,
+  shiftPerformanceDelta,
+} from './career';
 import {
   advanceClock,
   applyTimeRules,
@@ -64,7 +80,7 @@ import {
   buildLotYard,
   createInitialGameState,
 } from '../data/content';
-import { LOT, MAIL_ARRIVAL_HOUR, clampLotX, clampLotZ, hasMailWaiting, isCellInLot } from './lot';
+import { LOT, LOT_GATE_CELL, MAIL_ARRIVAL_HOUR, clampLotX, clampLotZ, hasMailWaiting, isCellInLot } from './lot';
 import {
   AchievementDef,
   CareerDef,
@@ -427,7 +443,7 @@ function hydrateSim(sim: SimCharacter, fallback: SimCharacter): SimCharacter {
   const careerId: CareerId =
     sim.careerId ??
     (sim.careerTitle?.includes('Науков') ? 'scientist' : 'designer');
-  return {
+  const hydrated: SimCharacter = {
     ...fallback,
     ...sim,
     path: Array.isArray(sim.path) ? sim.path : [],
@@ -471,6 +487,11 @@ function hydrateSim(sim: SimCharacter, fallback: SimCharacter): SimCharacter {
       music: sim.skills?.music ?? { level: 1, xp: 10 },
     },
   };
+  // Working adults pick up the title of their level in the current (8-level) career ladder
+  if (AGE_STAGE_META[getSimAgeGroup(hydrated)].canWorkFullTime && !hydrated.isRetired) {
+    return { ...hydrated, careerTitle: careerLevelDef(hydrated).title };
+  }
+  return hydrated;
 }
 
 /**
@@ -1585,6 +1606,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     let carryingProp = sim.carryingProp ?? null;
     let carryingColor = sim.carryingColor;
     let careerPerformance = sim.careerPerformance ?? 25;
+    let careerShiftsAtLevel = sim.careerShiftsAtLevel ?? 0;
+    let careerWarning = Boolean(sim.careerWarning);
+    let careerProbation = Boolean(sim.careerProbation);
     let moodlets = (sim.moodlets ?? []).filter((m) => m.expiresAtDayTime > currentDayTime);
     let memories = sim.memories ?? [];
     const needs = { ...sim.needs, bladder: sim.needs.bladder ?? 85 };
@@ -1816,6 +1840,12 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
         }
       }
 
+      // A work shift lasts until the level's closing hour, however late the Sim arrived
+      if (currentAction.hobbyKind === 'work_shift' && currentAction.elapsedSec === 0) {
+        const lvl = careerLevelDef({ careerId: sim.careerId, careerLevel });
+        currentAction = { ...currentAction, durationSec: Math.max(30, Math.round((lvl.shiftEnd - timeOfDay) * 60)) };
+      }
+
       const nextElapsed = currentAction.elapsedSec + dt;
       const frac = Math.min(dt, currentAction.durationSec - currentAction.elapsedSec) / currentAction.durationSec;
 
@@ -1888,54 +1918,68 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
           if (currentAction.hobbyKind === 'work_shift') {
             const career = getCareerDef(sim.careerId);
             const tier = getCareerLevelDef(sim.careerId, careerLevel);
-            const salary = Math.round(tier.salary * incomeMult);
+            const fullMin = shiftHours(tier) * 60;
+            const payFrac = Math.min(1, currentAction.durationSec / fullMin);
+            const late = currentAction.durationSec < fullMin - LATE_AFTER_H * 60 + 1;
+            const salary = Math.round(tier.salary * incomeMult * payFrac);
             money += salary;
             stats.moneyEarned += salary;
             lastWorkedDay = day;
 
+            const goodMood = ['confident', 'excited', 'happy'].includes(currentEmotion.id);
+            const badMood =
+              ['sad', 'stressed', 'angry', 'lonely'].includes(currentEmotion.id) ||
+              Object.values(needs).some((v) => v < 20);
+            const delta = shiftPerformanceDelta({ goodMood, badMood, late });
+            const perfBefore = careerPerformance;
+            careerPerformance = Math.max(0, Math.min(100, careerPerformance + delta));
+            careerShiftsAtLevel += 1;
+            if (careerProbation && careerShiftsAtLevel >= PROBATION_SHIFTS) careerProbation = false;
+            if (careerWarning && careerPerformance >= PERF.afterDemotion) careerWarning = false;
 
-            const perfBoost =
-              currentEmotion.id === 'confident' ||
-              currentEmotion.id === 'excited' ||
-              currentEmotion.id === 'happy'
-                ? 52
-                : 38;
-            careerPerformance = Math.min(100, careerPerformance + perfBoost);
-
+            const sign = delta >= 0 ? '+' : '−';
             events.push({
               title: `${sim.name.split(' ')[0]} завершив(ла) зміну: +§${salary}`,
-              subtitle: `${career.name} · ${tier.title}`,
+              subtitle: `${tier.title} · продуктивність ${sign}${Math.abs(delta)}%${late ? ' (запізнення)' : ''}`,
               kind: 'success',
             });
             feedbacks.push(floatingText('work', x, 2.15, z, `+§${salary} (${tier.title})`, '#34d399'));
 
-            // Promotion check!
-            if (careerPerformance >= 100 && careerLevel < career.levels.length) {
-              const nextTier = career.levels[careerLevel];
-              if (skills[career.primarySkill].level >= nextTier.reqSkillLevel) {
-                careerLevel += 1;
-                careerTitle = nextTier.title;
-                careerPerformance = 20;
-                const bonus = 250 * nextTier.level;
-                money += bonus;
-                stats.moneyEarned += bonus;
-                celebrated = true;
-                moodlets = appendMoodlet(moodlets, 'confident', `Підвищення: ${nextTier.title}`, currentDayTime, 8);
-                memories = appendMemory(memories, day, `Отримав(ла) підвищення: ${nextTier.title}`, 'confident');
-                events.push({
-                  title: `Підвищення: ${nextTier.title}!`,
-                  subtitle: `Премія +§${bonus} · Нова зарплата §${nextTier.salary}/зміна`,
-                  kind: 'reward',
-                });
-                feedbacks.push(floatingText('promo', x, 2.45, z, `★ Підвищення! +§${bonus}`, '#fbbf24'));
-              } else {
-                careerPerformance = 99;
-                events.push({
-                  title: `Майже підвищення (${nextTier.title})`,
-                  subtitle: `Потрібен рівень ${nextTier.reqSkillLevel} профільної навички`,
-                  kind: 'info',
-                });
-              }
+            // Promotion: performance, enough shifts at this level and the primary skill, all at once
+            const check = promotionCheck(
+              { ...sim, careerLevel, careerPerformance, careerShiftsAtLevel, skills },
+              prev.lifespan ?? DEFAULT_LIFESPAN
+            );
+            if (check?.ready) {
+              const nextTier = check.next;
+              careerLevel += 1;
+              careerTitle = nextTier.title;
+              careerPerformance = PERF.afterPromotion;
+              careerShiftsAtLevel = 0;
+              careerWarning = false;
+              careerProbation = false;
+              const bonus = 150 * nextTier.level;
+              money += bonus;
+              stats.moneyEarned += bonus;
+              celebrated = true;
+              moodlets = appendMoodlet(moodlets, 'confident', `Підвищення: ${nextTier.title}`, currentDayTime, 8);
+              memories = appendMemory(memories, day, `Отримав(ла) підвищення: ${nextTier.title}`, 'confident');
+              events.push({
+                title: `Підвищення: ${nextTier.title}!`,
+                subtitle: `Премія +§${bonus} · §${nextTier.salary}/зміна · ${formatDays(nextTier.workDays)} ${pad2(nextTier.shiftStart)}–${pad2(nextTier.shiftEnd)}`,
+                kind: 'reward',
+              });
+              feedbacks.push(floatingText('promo', x, 2.45, z, `★ Підвищення! +§${bonus}`, '#fbbf24'));
+            } else if (check && check.perfOk && perfBefore < PERF.promoteAt) {
+              const missing = [
+                !check.shiftsOk ? `ще ${check.shiftsNeeded - check.shiftsDone} змін` : '',
+                !check.skillOk ? `навичка ${check.next.reqSkillLevel}` : '',
+              ].filter(Boolean);
+              events.push({
+                title: `Майже підвищення (${check.next.title})`,
+                subtitle: `Потрібно: ${missing.join(', ')}`,
+                kind: 'info',
+              });
             }
           }
 
@@ -2973,6 +3017,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
       careerTitle,
       careerPerformance,
       lastWorkedDay,
+      careerShiftsAtLevel,
+      careerWarning,
+      careerProbation,
       school,
       partTimeJobId,
       partTimeLevel,
@@ -3351,6 +3398,92 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
         });
       }
     }
+  }
+
+  // Work schedule: a reminder an hour before the shift, the Sim heads out on their own a quarter
+  // of an hour before it, and not being gone two hours after the start is a missed shift.
+  if (!isVisiting) {
+    const navHouseNow: HouseLayout = { ...prev.house, furniture: houseFurniture };
+    finalSims = finalSims.map((s) => {
+      if (!hasActiveJob(s, AGE_STAGE_META[getSimAgeGroup(s)].canWorkFullTime)) return s;
+      const lvl = careerLevelDef(s);
+      if (!isWorkDay(lvl, day) || s.lastWorkedDay === day) return s;
+      const first = s.name.split(' ')[0];
+      const onShift = s.currentAction?.hobbyKind === 'work_shift';
+      const queued = (s.actionQueue ?? []).some((a) => a.hobbyKind === 'work_shift');
+      const start = lvl.shiftStart;
+
+      if (timeOfDay >= start + MISSED_AFTER_H) {
+        // Only a shift the game announced counts: loading a save mid-day never costs a miss
+        const announced = s.careerReminderDay === day || s.careerDepartDay === day;
+        if (onShift || !announced || s.careerMissedDay === day) return s;
+        const { sim: after, outcome } = applyMissedShift(s);
+        const career = getCareerDef(s.careerId);
+        if (outcome === 'fired') {
+          events.push({ title: `${first} звільнили з роботи`, subtitle: `${career.name}: прогул після попередження · знайдіть нову роботу`, kind: 'warning' });
+        } else if (outcome === 'demoted') {
+          events.push({ title: `${first}: пониження до «${after.careerTitle}»`, subtitle: 'Прогул після попередження · ще два прогули — звільнення', kind: 'warning' });
+        } else if (outcome === 'warning') {
+          events.push({
+            title: `${first}: попередження на роботі`,
+            subtitle: s.careerProbation ? 'Ще один прогул — звільнення' : 'Ще один прогул — пониження',
+            kind: 'warning',
+          });
+        } else {
+          events.push({ title: `${first} пропустив(ла) зміну`, subtitle: `Продуктивність ${PERF.missed}%`, kind: 'warning' });
+        }
+        return {
+          ...after,
+          careerMissedDay: day,
+          actionQueue: (after.actionQueue ?? []).filter((a) => a.hobbyKind !== 'work_shift'),
+        };
+      }
+
+      if (timeOfDay >= start - DEPART_BEFORE_H) {
+        if (s.careerDepartDay === day || onShift || queued) return s;
+        // Drops whatever the Sim was doing (and the rest of a cooking chain) and walks to the gate
+        const chain = s.currentAction?.chainId;
+        const rest = (s.actionQueue ?? []).filter((a) => !chain || a.chainId !== chain);
+        const late = timeOfDay > start + LATE_AFTER_H;
+        const work: SimAction = {
+          id: `work_${day}_${s.id}`,
+          label: `Робота: ${lvl.title}`,
+          targetX: LOT_GATE_CELL.x + 0.5,
+          targetZ: LOT_GATE_CELL.z + 0.5,
+          durationSec: Math.max(30, Math.round((lvl.shiftEnd - timeOfDay) * 60)),
+          elapsedSec: 0,
+          needEffects: {},
+          animation: 'idle',
+          hobbyKind: 'work_shift',
+        };
+        const prepared = prepareActionStart({ ...s, carryingProp: null }, work, navHouseNow, finalSims);
+        events.push({
+          title: `${first} вирушає на роботу`,
+          subtitle: `${lvl.title} · ${pad2(start)}–${pad2(lvl.shiftEnd)}${late ? ' · із запізненням' : ''}`,
+          kind: 'info',
+        });
+        return {
+          ...s,
+          carryingProp: null,
+          currentAction: prepared.action,
+          targetX: prepared.targetX,
+          targetZ: prepared.targetZ,
+          path: prepared.path,
+          actionQueue: rest,
+          careerDepartDay: day,
+        };
+      }
+
+      if (timeOfDay >= start - REMIND_BEFORE_H && s.careerReminderDay !== day) {
+        events.push({
+          title: `${first}: о ${pad2(start)} на роботу`,
+          subtitle: `${lvl.title} · вихід за 15 хв до початку`,
+          kind: 'info',
+        });
+        return { ...s, careerReminderDay: day };
+      }
+      return s;
+    });
   }
 
   // Gentle morning school reminder (works with aging on or off)

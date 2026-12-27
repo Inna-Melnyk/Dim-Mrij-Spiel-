@@ -177,8 +177,18 @@ export interface SchoolProgress {
 export interface CareerLevelDef {
   level: number;
   title: string;
+  /** Pay for one full shift. */
   salary: number;
+  /** Primary-skill level needed to be promoted INTO this level. */
   reqSkillLevel: number;
+  /** Working weekdays at this level, 0 = Monday … 6 = Sunday. */
+  workDays: number[];
+  shiftStart: number;
+  shiftEnd: number;
+  /** Shifts to work at this level before the next promotion (normal lifespan; 0 at the top). */
+  minShifts: number;
+  /** A company car picks the Sim up (senior posts). */
+  car?: boolean;
 }
 
 export interface CareerDef {
@@ -431,6 +441,18 @@ export interface SimCharacter {
   careerTitle: string;
   careerPerformance?: number; // 0..100
   lastWorkedDay?: number;
+  /** Shifts worked since the last promotion or demotion. */
+  careerShiftsAtLevel?: number;
+  /** The boss has issued a warning: the next missed shift costs a level (or the job on probation). */
+  careerWarning?: boolean;
+  /** Recently demoted: two missed shifts here mean dismissal. */
+  careerProbation?: boolean;
+  /** Fired: no job until the player picks a new career. */
+  isUnemployed?: boolean;
+  /** Day the shift reminder / departure / missed-shift check last ran (one each per day). */
+  careerReminderDay?: number;
+  careerDepartDay?: number;
+  careerMissedDay?: number;
   moodlets?: SimMoodlet[];
   memories?: SimMemory[];
   isVisitor?: boolean;
