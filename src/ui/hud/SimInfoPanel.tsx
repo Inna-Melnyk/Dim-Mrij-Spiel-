@@ -37,6 +37,8 @@ import { formatDays, getWeekday, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName, weekd
 import { getSchoolCall, GRADES, hoursToNextClasses, overallSchoolProgress, schoolSchedule } from '../../engine/school';
 import { carerAtHome, DAYCARE, isLittleOne, NANNY_PER_HOUR } from '../../engine/childcare';
 import { awayPlace } from '../../engine/gameTime';
+import { getContact, visitorIdOf } from '../../engine/contacts';
+import { getPersonality, TOPICS } from '../../engine/social';
 import { careerTaskLabel, careerTaskProgress } from '../../data/careerTasks';
 import { careerLevelDef, dailyTask, getWorkCall, isDayOff, LEAVE_PAY, nextBookableDay, parentalLeave, vacationLeft, hoursToNextShift, isWorkDay, PERF, pad2, promotionCheck } from '../../engine/career';
 import { EMOTION_ICON, SimPortrait } from './SimPortrait';
@@ -53,7 +55,8 @@ interface Props {
   onCollapse?: () => void;
   onResize: (h: number) => void;
   onOpenSkillsDrawer: () => void;
-  onOpenSocialDrawer: () => void;
+  onOpenPhone: () => void;
+  onOpenContact: (id: string) => void;
   onOpenFamilyTree?: () => void;
   onGoToWork: (simId: string) => void;
   onEndLeave: (simId: string) => void;
@@ -116,7 +119,8 @@ export const SimInfoPanel: React.FC<Props> = ({
   onCollapse,
   onResize,
   onOpenSkillsDrawer,
-  onOpenSocialDrawer,
+  onOpenPhone,
+  onOpenContact,
   onOpenFamilyTree,
   onGoToWork,
   onDayOff,
@@ -881,63 +885,51 @@ export const SimInfoPanel: React.FC<Props> = ({
   }
 
   if (section === 'relationships') {
-    action = { label: t('community'), run: onOpenSocialDrawer };
+    action = { label: t('phone'), run: onOpenPhone };
     if (onOpenFamilyTree) {
       secondaryAction = { label: t('familyTree'), run: onOpenFamilyTree };
     }
-    const others = state.sims.filter((s) => s.id !== sim.id);
-    const rows = others.map((other) => {
-      const rel = getRelationship(state.relationships, sim.id, other.id);
-      return { other, rel, status: getRelationshipStatus(rel.friendship, rel.romance) };
-    });
-    const friends = [...state.friends].sort((a, b) => b.friendship - a.friendship);
+    // Portraits only; everything one can do with a contact lives on their card
+    const relOf = (a: string, b: string) => getRelationship(state.relationships, a, b);
+    const people = (ids: string[]) =>
+      ids
+        .map((id) => getContact(state, sim, id, relOf))
+        .filter((c): c is NonNullable<typeof c> => c !== null)
+        .sort((a, b) => b.rel.friendship - a.rel.friendship);
+    const groups = [
+      { label: t('familyGroup'), list: people(state.sims.filter((s) => !s.isVisitor && s.id !== sim.id).map((s) => s.id)) },
+      { label: t('friendsGroup'), list: people(state.friends.map((f) => visitorIdOf(f.id))) },
+    ].filter((g) => g.list.length > 0);
     body =
-      rows.length === 0 && friends.length === 0 ? (
+      groups.length === 0 ? (
         <div className="text-[12px] text-slate-400 text-center py-2">{t('noRelations')}</div>
       ) : (
-        <div className="flex gap-1.5 overflow-x-auto thin-scroll pb-1">
-          {rows.map(({ other, rel, status }) => {
-            const familyLbl = getDirectionalFamilyLabel(sim, other, rel);
-            return (
-              <button
-                key={other.id}
-                type="button"
-                onClick={() => !other.isVisitor && onSelectSim(other.id)}
-                className="hud-press w-[78px] shrink-0 flex flex-col items-center gap-1 rounded-xl bg-white/5 hover:bg-white/10 px-1.5 py-1 cursor-pointer"
-                aria-label={`${other.name}: ${familyLbl ?? (other.isVisitor ? t('visitor') : tr.rel(status.label))}`}
-                title={`${other.name}${familyLbl ? ` (${familyLbl})` : ''} · ${other.isVisitor ? t('visitor') : tr.rel(status.label)} · ${t('friendship')} ${Math.round(rel.friendship)} · ${t('romance')} ${Math.round(rel.romance)}`}
-              >
-                <SimPortrait appearance={other.appearance} name={other.name} size={34} />
-                <span className="text-[10px] leading-none font-bold truncate max-w-full" style={{ color: status.color }}>
-                  {other.name.split(' ')[0]}
-                </span>
-                {familyLbl && (
-                  <span className="text-[9px] leading-none text-pink-200 truncate max-w-full">{familyLbl}</span>
-                )}
-                <span className="w-full space-y-[3px]">
-                  <Bar value={(rel.friendship + 100) / 2} color="#34d399" thin />
-                  {!familyLbl || familyLbl === 'Чоловік' || familyLbl === 'Дружина' || familyLbl === 'Пара' ? (
-                    <Bar value={rel.romance} color="#f472b6" thin />
-                  ) : null}
-                </span>
-              </button>
-            );
-          })}
-          {rows.length > 0 && friends.length > 0 && (
-            <span className="w-px shrink-0 self-stretch my-2 bg-white/10" aria-hidden="true" />
-          )}
-          {friends.map((f) => (
-            <div
-              key={f.id}
-              className="w-[62px] shrink-0 flex flex-col items-center gap-1 px-1 py-1"
-              title={`${f.name} · ${t('friendship')} ${f.friendship}`}
-            >
-              <SimPortrait appearance={f.appearance} name={f.name} size={34} />
-              <span className="text-[10px] leading-none text-slate-300 truncate max-w-full">{f.name.split(' ')[0]}</span>
-              <span className="w-full">
-                <Bar value={f.friendship} color="#34d399" thin />
-              </span>
-            </div>
+        <div className="flex gap-3 overflow-x-auto thin-scroll pb-1">
+          {groups.map((g) => (
+            <section key={g.label} className="shrink-0" aria-label={g.label}>
+              <div className="flex">
+                {g.list.map((c) => {
+                  const status = getRelationshipStatus(c.rel.friendship, c.rel.romance);
+                  const role = getDirectionalFamilyLabel(sim, c.sim, c.rel) ?? tr.rel(status.label);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => onOpenContact(c.id)}
+                      className="hud-press w-[70px] flex flex-col items-center gap-1 rounded-xl hover:bg-white/8 px-0.5 py-1 cursor-pointer"
+                      aria-label={`${c.sim.name}: ${role}`}
+                    >
+                      <SimPortrait appearance={c.sim.appearance} name={c.sim.name} size={40} />
+                      <span className="text-[11px] leading-none font-bold text-white truncate max-w-full">{c.sim.name.split(' ')[0]}</span>
+                      <span className="text-[10px] leading-none truncate max-w-full" style={{ color: status.color }}>
+                        {role}
+                        {c.rel.romance >= 20 ? ' ♥' : ''}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
           ))}
         </div>
       );
@@ -1051,6 +1043,12 @@ export const SimInfoPanel: React.FC<Props> = ({
               {tr.trait(id)}
             </span>
           ))}
+          {!isLittleOne(sim) && (
+            <span className="w-full px-0.5 text-[11px] leading-snug text-slate-300">
+              {L('Любить', 'Likes')}: {getPersonality(sim).likes.map((x) => TOPICS[x][tr.lang].toLowerCase()).join(', ')}
+              <span className="text-slate-500"> · {L('не любить', 'dislikes')}: {TOPICS[getPersonality(sim).dislikes][tr.lang].toLowerCase()}</span>
+            </span>
+          )}
           {moodlets.map((m) => {
             const I = EMOTION_ICON[m.emotion];
             return (

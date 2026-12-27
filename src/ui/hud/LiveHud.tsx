@@ -19,6 +19,7 @@ interface Props {
   onEndLeave: (simId: string) => void;
   onToggleDaycare: (simId: string) => void;
   onToggleNanny: () => void;
+  onOpenContact: (id: string) => void;
   onDayOff: (simId: string, change: 'book' | 'cancel') => void;
   onGoToSchool?: (simId: string) => void;
   onDoHomework?: (simId: string) => void;
@@ -63,6 +64,7 @@ export const LiveHud: React.FC<Props> = ({
   onEndLeave,
   onToggleDaycare,
   onToggleNanny,
+  onOpenContact,
   onGoToSchool,
   onDoHomework,
   onGoToPartTimeJob,
@@ -138,7 +140,8 @@ export const LiveHud: React.FC<Props> = ({
               }}
               onResize={(h) => setUiPrefs({ panelHeight: h })}
               onOpenSkillsDrawer={() => onOpenDrawer('skills')}
-              onOpenSocialDrawer={() => onOpenDrawer('social')}
+              onOpenPhone={() => onOpenDrawer('phone')}
+              onOpenContact={onOpenContact}
               onOpenFamilyTree={() => onOpenDrawer('family')}
               onGoToWork={onGoToWork}
             onDayOff={onDayOff}
@@ -262,7 +265,8 @@ export const LiveHud: React.FC<Props> = ({
             }}
             onResize={(h) => setUiPrefs({ panelHeight: h })}
             onOpenSkillsDrawer={() => onOpenDrawer('skills')}
-            onOpenSocialDrawer={() => onOpenDrawer('social')}
+            onOpenPhone={() => onOpenDrawer('phone')}
+              onOpenContact={onOpenContact}
             onOpenFamilyTree={() => onOpenDrawer('family')}
             onGoToWork={onGoToWork}
             onDayOff={onDayOff}

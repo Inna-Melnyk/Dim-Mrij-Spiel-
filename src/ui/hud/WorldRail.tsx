@@ -1,22 +1,20 @@
 import React from 'react';
-import { Calendar, Flag, Package, Users } from 'lucide-react';
+import { Flag, Smartphone } from 'lucide-react';
 import { ActiveDrawer } from '../../types/game';
 import { useT } from '../i18n';
 
 interface Props {
   onOpenDrawer: (d: ActiveDrawer) => void;
   /** Something new to look at, shown as a small dot on the icon. */
-  eventsReady?: boolean;
+  phoneNews?: boolean;
 }
 
-/** Top-bar group for game-wide tools: events, friends and visits, scenarios, content packs. */
-export const WorldRail: React.FC<Props> = ({ onOpenDrawer, eventsReady }) => {
+/** Top-bar group for game-wide tools: the phone (contacts, get-togethers, letters, town events) and scenarios. */
+export const WorldRail: React.FC<Props> = ({ onOpenDrawer, phoneNews }) => {
   const { t } = useT();
   const items = [
-    { key: 'events', icon: Calendar, label: t('events'), color: '#fbbf24', dot: eventsReady, run: () => onOpenDrawer('events') },
-    { key: 'social', icon: Users, label: t('community'), color: '#6ee7b7', dot: false, run: () => onOpenDrawer('social') },
+    { key: 'phone', icon: Smartphone, label: t('phone'), color: '#6ee7b7', dot: phoneNews, run: () => onOpenDrawer('phone') },
     { key: 'scen', icon: Flag, label: t('scenarios'), color: '#a78bfa', dot: false, run: () => onOpenDrawer('scenarios') },
-    { key: 'packs', icon: Package, label: t('packs'), color: '#a3e635', dot: false, run: () => onOpenDrawer('packs') },
   ];
   return (
     <nav className="flex items-center gap-0.5 p-0.5 rounded-xl bg-[#101a19]/95 border border-white/12 shadow-lg">

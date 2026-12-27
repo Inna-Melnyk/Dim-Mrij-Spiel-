@@ -316,7 +316,9 @@ export function applySocial(
   // Quarrels hurt at once and are not limited by the day
   if (act.tone === 'conflict' && act.friendshipDelta < 0) {
     const k = compat.tier === 'opposite' ? 0.75 : 0.6;
-    return finish(act.friendshipDelta * k, act.romanceDelta * k, (act.trustDelta ?? act.friendshipDelta * 0.6) * k, 'ok');
+    return finish(act.friendshipDelta * k, act.romanceDelta * k, (act.trustDelta ?? act.friendshipDelta * 0.6) * k, 'ok', undefined, {
+      quarrelAt: ctx.dayTime,
+    });
   }
 
   // A step in the romance needs a yes
@@ -332,7 +334,7 @@ export function applySocial(
     return finish(-2, 0, 0, 'misfit', `Не любить: ${TOPICS[act.topic].uk.toLowerCase()}`);
   }
   // Even a friendly word can miss, above all between Sims who are nothing alike
-  if (!STEPS.has(act.id) && !isClose(rel)) {
+  if (!STEPS.has(act.id) && !isClose(rel) && act.tone !== 'conflict') {
     const miss = meta.misfit + (badMood ? 0.15 : 0);
     if (ctx.roll < miss) return finish(-0.7, romantic ? -0.7 : 0, 0, 'misfit', 'Не знайшли спільної мови');
   }
@@ -355,6 +357,8 @@ export function applySocial(
   const romance = romantic ? Math.min(act.romanceDelta * base * loveMood * step, room(rCap, today.romance)) : 0;
   const patch: Partial<SimRelationship> = {};
   if (act.id === 'date_evening') Object.assign(patch, { dates: (rel.dates ?? 0) + 1, lastDateDay: ctx.day });
+  // Making up, or simply a good talk later on, ends the quarrel
+  if (rel.quarrelAt !== undefined && (act.tone === 'conflict' || ctx.dayTime - rel.quarrelAt > 12)) patch.quarrelAt = undefined;
   if (act.setsFamilyRole) Object.assign(patch, { familyRole: act.setsFamilyRole, roleSinceDay: ctx.day });
   return finish(
     friendship,

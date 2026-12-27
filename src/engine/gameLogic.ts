@@ -1,11 +1,11 @@
 import { formatDays, nextDayPhrase } from './weekdays';
 import { computeRoomIds } from './rooms';
+import { answerLetter, applyRemote, EVENT_KINDS, getContact, guestStay, neighbourSim, newsOf, visitorIdOf } from './contacts';
+import { chooseSocial, defenders, friendIdea, incomingLetter, quarrelReason, TAKES_SIDES } from './autonomy';
 import {
   applySocial,
-  COMPAT,
   coolDown,
   FRIEND_STAGE,
-  getCompatibility,
   guestWantsHome,
   isGuest,
   JEALOUSY,
@@ -81,6 +81,7 @@ import {
   toddlerXpForMinutes,
 } from './gameTime';
 import {
+  canPickUpBaby,
   canSimsRomance,
   addToddlerSkillXp,
   advanceSchoolGrade,
@@ -501,6 +502,28 @@ export function getMealQualityLabel(q: 'home' | 'tasty' | 'chef'): string {
     default:
       return 'Домашня';
   }
+}
+
+/** A guest arriving at the gate and walking up to the house. */
+export function welcomeGuest(friend: FriendProfile, until: number, house: HouseLayout, sims: SimCharacter[], place = 0): SimCharacter {
+  return enqueueSimActions(
+    { ...neighbourSim(friend), visitUntil: until },
+    [
+      {
+        id: `guest_in_${friend.id}`,
+        label: 'Заходить у гості',
+        targetX: 4.6 + (place % 3) * 0.9,
+        targetZ: 9.4 - Math.floor(place / 3) * 0.9,
+        durationSec: 0.25,
+        elapsedSec: 0,
+        needEffects: {},
+        animation: 'idle',
+        isWalkOnly: true,
+      },
+    ],
+    house,
+    sims
+  );
 }
 
 /** The nanny and the daycare teacher: friendly visitors who only look after the little ones. */
@@ -1684,6 +1707,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
   // Track new pregnancies triggered during this tick (carrierId -> pregnancy)
   // Romantic moments of this tick, for partners who may have seen them
   const flirts: Array<{ actorId: string; targetId: string }> = [];
+  const quarrels: Array<{ actorId: string; targetId: string }> = [];
   const newlyPregnant = new Map<string, { pregnancy: PregnancyState; partnerName: string }>();
   // Track newborn/infant/toddler care need restorations applied to target baby Sims
   const babyCareDeltas = new Map<string, Partial<SimNeeds>>();
@@ -2045,7 +2069,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
 
       if (nextElapsed >= currentAction.durationSec) {
         // Complete action!
-        if (!sim.isVisitor || sim.isNanny) {
+        if (!sim.isVisitor || sim.isNanny || (isGuest(sim) && currentAction.socialPayload)) {
           // 0. Career Work Shift completion & promotions!
           if (currentAction.hobbyKind === 'work_shift') {
             const career = getCareerDef(sim.careerId);
@@ -2530,6 +2554,29 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             feedbacks.push(floatingText('eat', x, 2.0, z, `Смачно! +Ситість`, '#34d399'));
           }
 
+          // 2D. A finished phone call (the other side may be anywhere)
+          else if (currentAction.hobbyKind === 'phone_call' && currentAction.targetSimId) {
+            const contact = getContact({ ...prev, relationships, friends }, sim, currentAction.targetSimId, (a, b) => getRelationship(relationships, a, b));
+            if (contact) {
+              const res = applyRemote('phone_call', contact.rel, sim, contact.sim, {
+                day,
+                dayTime: currentDayTime,
+                lifespan: prev.lifespan ?? DEFAULT_LIFESPAN,
+              });
+              const rel: SimRelationship = { ...res.rel, lastInteractionLabel: 'Телефонна розмова', updatedAt: Date.now() };
+              const at = relationships.findIndex((r) => r.pairKey === rel.pairKey);
+              if (at >= 0) relationships[at] = rel;
+              else relationships.push(rel);
+              if (contact.friend) friends = syncFriend(friends, contact.friend.id, relationships);
+              stats.socialChats += 1;
+              events.push({
+                title: `${contact.sim.name.split(' ')[0]}: «${newsOf(contact.sim, day)}»`,
+                subtitle: res.note ?? (res.friendship > 0 ? `Гарна розмова · дружба +${String(res.friendship).replace('.', ',')}` : 'Сьогодні вже наговорилися'),
+                kind: 'info',
+              });
+            }
+          }
+
           // 3. Sim-to-Sim Social Interaction Completion (Friendship, Romance, Trust, Dating, Marriage, Breakup)
           else if (currentAction.socialPayload) {
             const payload = currentAction.socialPayload;
@@ -2595,11 +2642,20 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 relationships.push(updatedRel);
               }
 
-              if (partner.visitorFriendId) {
-                friends = syncFriend(friends, partner.visitorFriendId, relationships);
+              const neighbour = partner.visitorFriendId ?? sim.visitorFriendId;
+              if (neighbour) {
+                friends = syncFriend(friends, neighbour, relationships);
               }
 
               // Apply triggered emotion moodlet
+              if (tone === 'conflict' && fDelta < 0) quarrels.push({ actorId: sim.id, targetId: partner.id });
+              if (existingRel.quarrelAt !== undefined && outcome.rel.quarrelAt === undefined && fDelta > 0) {
+                events.push({
+                  title: `${sim.name.split(' ')[0]} і ${partner.name.split(' ')[0]} помирилися`,
+                  subtitle: deltaText,
+                  kind: 'success',
+                });
+              }
               if (outcome.result === 'refused') {
                 moodlets = appendMoodlet(moodlets, 'sad', 'Відмова', currentDayTime, 3);
                 events.push({
@@ -2700,7 +2756,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 createdAt: performance.now(),
               });
 
-              if (newStatus.label !== oldStatus.label) {
+              if (newStatus.label !== oldStatus.label && !(tone === 'conflict' && fDelta < 0)) {
                 celebrated = celebrated || fDelta > 0;
                 if (newStatus.label === 'Найкращі друзі') {
                   memories = appendMemory(memories, day, `Стали найкращими друзями з ${partnerFirst}`, 'happy');
@@ -3049,7 +3105,55 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny && !sim.isDaycareTeacher) {
       // Emotion- & need-aware autonomy (only when completely idle with empty queue!)
       const lowestNeed = (Object.entries(needs) as Array<[keyof typeof needs, number]>).sort((a, b) => a[1] - b[1])[0];
-      if (!sim.isVisitor && lowestNeed[1] < 32 && Math.random() < dt * 0.34) {
+      const approachSomebody = () => {
+        const act = chooseSocial({ ...sim, x, z, needs, moodlets }, prev.sims, {
+          day,
+          dayTime: currentDayTime,
+          moodOf: (s) => getSimEmotion(s, currentDayTime).id,
+          relOf: (p, q) => getRelationship(relationships, p, q),
+          relationships,
+          random: Math.random,
+        });
+        if (!act) return;
+        const other = act.target;
+        const pdx = x - other.x;
+        const pdz = z - other.z;
+        const pdist = Math.hypot(pdx, pdz) || 1;
+        const quarrel = act.id === 'auto_quarrel';
+        const chatAct: SimAction = {
+          id: `${act.id}_${Date.now()}`,
+          label: `${act.label} (${other.name.split(' ')[0]})`,
+          targetSimId: other.id,
+          targetX: clampLotX(other.x + (pdx / pdist) * 0.85, 0.7),
+          targetZ: clampLotZ(other.z + (pdz / pdist) * 0.85, 0.7),
+          durationSec: 4,
+          elapsedSec: 0,
+          needEffects: quarrel ? { social: 8, fun: -8 } : { social: 32, fun: 12 },
+          skillGain: { skill: 'charisma', xp: 16 },
+          statKey: 'socialChats',
+          animation: act.animation,
+          socialPayload: {
+            targetSimId: other.id,
+            defId: act.id,
+            topic: act.topic,
+            friendshipDelta: act.friendship,
+            romanceDelta: act.romance,
+            tone: act.tone,
+            triggersEmotion: act.mood,
+          },
+        };
+        const prep = prepareActionStart({ ...sim, x, z }, chatAct, navHouse, prev.sims);
+        currentAction = prep.action;
+        targetX = prep.targetX;
+        targetZ = prep.targetZ;
+        path = prep.path;
+      };
+      // Sims talk because they feel like it, not only when they are desperate; guests came for it
+      const chatty = timeOfDay >= 7 && timeOfDay < 23 && !isVisiting ? (isGuest(sim) ? 0.07 : 0.022) : 0;
+      if (chatty > 0 && lowestNeed[1] >= 32 && Math.random() < dt * chatty) approachSomebody();
+      if (currentAction) {
+        // on the way to somebody
+      } else if (!sim.isVisitor && lowestNeed[1] < 32 && Math.random() < dt * 0.34) {
         // Hungry Sim autonomously cooks real food (fridge -> prep -> stove -> table -> eat) or eats served meal!
         if (lowestNeed[0] === 'hunger') {
           const servedTable = currentFurnList.find(
@@ -3092,62 +3196,8 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             }
           }
         }
-        // Lonely Sim autonomously approaches another household Sim for conversation!
-        if (!currentAction && lowestNeed[0] === 'social') {
-          // Likes to talk to whoever feels closest
-          const other = prev.sims
-            .filter(
-              (o) =>
-                o.id !== sim.id &&
-                !o.currentAction &&
-                !o.isNanny &&
-                !o.isDaycareTeacher &&
-                getSimAgeGroup(o) !== 'newborn' &&
-                getSimAgeGroup(o) !== 'infant'
-            )
-            .map((o) => ({
-              o,
-              liking:
-                getRelationship(relationships, sim.id, o.id).friendship +
-                COMPAT[getCompatibility(sim, o).tier].growth * 20 +
-                Math.random() * 25,
-            }))
-            .sort((p, q) => q.liking - p.liking)[0]?.o;
-          if (other) {
-            const pdx = x - other.x;
-            const pdz = z - other.z;
-            const pdist = Math.hypot(pdx, pdz) || 1;
-            const tx = clampLotX(other.x + (pdx / pdist) * 0.85, 0.7);
-            const tz = clampLotZ(other.z + (pdz / pdist) * 0.85, 0.7);
-            const chatAct: SimAction = {
-              id: `auto_chat_${Date.now()}`,
-              label: `Побалакати з ${other.name.split(' ')[0]}`,
-              targetSimId: other.id,
-              targetX: tx,
-              targetZ: tz,
-              durationSec: 4,
-              elapsedSec: 0,
-              needEffects: { social: 32, fun: 12 },
-              skillGain: { skill: 'charisma', xp: 16 },
-              statKey: 'socialChats',
-              animation: 'talk',
-              socialPayload: {
-                targetSimId: other.id,
-                defId: 'auto_chat',
-                friendshipDelta: 8,
-                romanceDelta: 0,
-                trustDelta: 4,
-                tone: 'friendly',
-                triggersEmotion: 'happy',
-              },
-            };
-            const prep = prepareActionStart({ ...sim, x, z }, chatAct, navHouse, prev.sims);
-            currentAction = prep.action;
-            targetX = prep.targetX;
-            targetZ = prep.targetZ;
-            path = prep.path;
-          }
-        }
+        // A lonely Sim looks for company
+        if (!currentAction && lowestNeed[0] === 'social') approachSomebody();
         if (!currentAction) {
           const candidates = currentFurnList
             .map((pf) => ({ pf, item: CATALOG_MAP[pf.catalogId] }))
@@ -3313,19 +3363,45 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     return s;
   });
 
-  // Jealousy: only a partner who is at home, awake and in the same room can see it
-  if (flirts.length > 0 && !isVisiting) {
+  // What others in the room make of it: jealousy over a flirt, taking sides in a quarrel
+  if ((flirts.length > 0 || quarrels.length > 0) && !isVisiting) {
     const rooms = computeRoomIds(prev.house.walls, prev.house.floorTiles);
     const roomOf = (s: SimCharacter) =>
       rooms[(Math.floor(s.z) - LOT.minZ) * (LOT.maxX - LOT.minX) + (Math.floor(s.x) - LOT.minX)] ?? 0;
+    const seesPlace = (w: SimCharacter, at: SimCharacter) =>
+      !awayPlace(w) && w.currentAction?.animation !== 'sleep' && roomOf(w) === roomOf(at) && Math.hypot(w.x - at.x, w.z - at.z) <= 9;
+    for (const q of quarrels) {
+      const a = finalSims.find((s) => s.id === q.actorId);
+      const b = finalSims.find((s) => s.id === q.targetId);
+      if (!a || !b) continue;
+      const helpers = defenders(a, b, finalSims, (p, r) => getRelationship(relationships, p, r), (w) => seesPlace(w, b));
+      for (const h of helpers) {
+        const rel = getRelationship(relationships, h.id, a.id);
+        const cooler = { ...rel, friendship: Math.max(-100, rel.friendship + TAKES_SIDES), updatedAt: Date.now() };
+        relationships = [...relationships.filter((r) => r.pairKey !== rel.pairKey), cooler];
+      }
+      // The one who was shouted at is upset too, and so is the family around
+      finalSims = finalSims.map((s) =>
+        s.id === b.id
+          ? { ...s, moodlets: appendMoodlet(s.moodlets, 'angry', `Сварка: ${a.name.split(' ')[0]}`, currentDayTime, 4) }
+          : s.id !== a.id && !s.isVisitor && seesPlace(s, b)
+          ? { ...s, moodlets: appendMoodlet(s.moodlets, 'stressed', 'Сварка поруч', currentDayTime, 2) }
+          : s
+      );
+      events.push({
+        title: `${a.name.split(' ')[0]} і ${b.name.split(' ')[0]} посварилися`,
+        subtitle:
+          helpers.length > 0
+            ? `${helpers.map((h) => h.name.split(' ')[0]).join(', ')} на боці: ${b.name.split(' ')[0]}`
+            : `Причина: ${quarrelReason(a, b)}`,
+        kind: 'warning',
+      });
+    }
     for (const flirt of flirts) {
       const a = finalSims.find((s) => s.id === flirt.actorId);
       const b = finalSims.find((s) => s.id === flirt.targetId);
       if (!a || !b) continue;
-      const seen = jealousWitnesses(a, b, finalSims, relationships, (w) => {
-        if (awayPlace(w) || w.currentAction?.animation === 'sleep') return false;
-        return roomOf(w) === roomOf(b) && Math.hypot(w.x - b.x, w.z - b.z) <= 9;
-      });
+      const seen = jealousWitnesses(a, b, finalSims, relationships, (w) => seesPlace(w, b));
       for (const { witness, cheater } of seen) {
         const rel = getRelationship(relationships, witness.id, cheater.id);
         const hurt: SimRelationship = {
@@ -3944,6 +4020,108 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     friends = friends.map((f) => syncFriend([f], f.id, relationships)[0]);
   }
 
+  // Letters are answered after a while
+  let phone = prev.phone;
+  const answered = (phone?.pending ?? []).filter((p) => currentDayTime >= p.at);
+  if (phone && answered.length > 0) {
+    let messages = phone.messages;
+    for (const p of answered) {
+      const writer = finalSims.find((s) => s.id === p.simId);
+      const contact = writer && getContact({ ...prev, sims: finalSims, relationships, friends }, writer, p.contactId, (a, b) => getRelationship(relationships, a, b));
+      if (!writer || !contact) continue;
+      const res = applyRemote('letter', contact.rel, writer, contact.sim, { day, dayTime: currentDayTime, lifespan: prev.lifespan ?? DEFAULT_LIFESPAN });
+      const rel: SimRelationship = { ...res.rel, updatedAt: Date.now() };
+      relationships = [...relationships.filter((r) => r.pairKey !== rel.pairKey), rel];
+      if (contact.friend) friends = syncFriend(friends, contact.friend.id, relationships);
+      messages = answerLetter({ messages }, p, contact.sim, rel, day, currentDayTime);
+      events.push({ title: `Лист від: ${contact.sim.name.split(' ')[0]}`, subtitle: messages[messages.length - 1].text, kind: 'info' });
+    }
+    phone = { ...phone, messages, pending: phone.pending.filter((p) => !answered.includes(p)) };
+  }
+
+  // Friends think of the family too: once a day somebody may write or announce a visit
+  if (!isVisiting && timeOfDay >= 10 && phone?.ideaDay !== day) {
+    const base = phone ?? { messages: [], pending: [] };
+    phone = { ...base, ideaDay: day };
+    const idea = timeOfDay < 14 ? friendIdea({ ...prev, day, timeOfDay, sims: finalSims, plannedEvent: prev.plannedEvent }, friends, Math.random) : null;
+    // They write to whoever in the family they like best
+    const who = idea && finalSims
+      .filter((s) => !s.isVisitor && AGE_STAGE_META[getSimAgeGroup(s)].canWorkFullTime)
+      .map((s) => ({ s, f: getRelationship(relationships, s.id, visitorIdOf(idea.friend.id)).friendship }))
+      .sort((p, q) => q.f - p.f)[0]?.s;
+    if (idea && who) {
+      const first = idea.friend.name.split(' ')[0];
+      const contactId = visitorIdOf(idea.friend.id);
+      const text =
+        idea.kind === 'visit'
+          ? `Привіт! Зазирну до вас сьогодні о ${pad2(idea.at % 24)}?`
+          : `Привіт! ${newsOf(neighbourSim(idea.friend), day).replace(/^./, (c) => c.toUpperCase())}. А ти як?`;
+      phone = {
+        ...phone,
+        visit: idea.kind === 'visit' ? { friendId: idea.friend.id, simId: who.id, at: idea.at } : phone.visit,
+        messages: [...phone.messages, incomingLetter(who.id, contactId, text, currentDayTime, idea.kind === 'visit')].slice(-60),
+      };
+      events.push({ title: `${first} пише: ${who.name.split(' ')[0]}`, subtitle: text, kind: 'info' });
+    }
+  }
+  if (phone?.visit && currentDayTime >= phone.visit.at) {
+    const visit = phone.visit;
+    phone = { ...phone, visit: null };
+    const friend = friends.find((f) => f.id === visit.friendId);
+    const someoneHome = finalSims.some((s) => !s.isVisitor && canPickUpBaby(s) && !awayPlace(s));
+    if (friend && !isVisiting && !finalSims.some((s) => s.visitorFriendId === friend.id)) {
+      const first = friend.name.split(' ')[0];
+      if (someoneHome) {
+        const guest = welcomeGuest(friend, currentDayTime + guestStay(friend), { ...prev.house, furniture: houseFurniture }, finalSims);
+        for (const s of finalSims) {
+          if (s.isVisitor || relationships.some((r) => r.pairKey === makePairKey(s.id, guest.id))) continue;
+          relationships.push({ ...getRelationship(relationships, s.id, guest.id), friendship: friend.friendship, lastDay: day });
+        }
+        finalSims = [...finalSims, guest];
+        events.push({ title: `${first} прийшов(ла) в гості`, subtitle: 'Як і обіцяв(ла)', kind: 'success' });
+      } else {
+        events.push({ title: `${first} нікого не застав(ла) вдома`, subtitle: 'Зазирне іншим разом', kind: 'info' });
+      }
+    }
+  }
+
+  // A planned get-together begins: the invited guests come through the gate
+  let plannedEvent = prev.plannedEvent ?? null;
+  if (plannedEvent && currentDayTime >= plannedEvent.at && !isVisiting) {
+    const plan = plannedEvent;
+    const kind = EVENT_KINDS[plan.kind];
+    const partyHouse: HouseLayout = { ...prev.house, furniture: houseFurniture };
+    const coming = plan.guestIds
+      .map((id) => friends.find((f) => f.id === id))
+      .filter((f): f is FriendProfile => Boolean(f));
+    coming.forEach((friend, i) => {
+      const until = plan.at + kind.hours;
+      const here = finalSims.find((s) => s.visitorFriendId === friend.id);
+      if (here) {
+        finalSims = finalSims.map((s) => (s.id === here.id ? { ...s, visitUntil: Math.max(s.visitUntil ?? 0, until) } : s));
+        return;
+      }
+      const guest = welcomeGuest(friend, until, partyHouse, finalSims, i);
+      for (const s of finalSims) {
+        if (s.isVisitor || relationships.some((r) => r.pairKey === makePairKey(s.id, guest.id))) continue;
+        relationships.push({ ...getRelationship(relationships, s.id, guest.id), friendship: friend.friendship, lastDay: day });
+      }
+      finalSims = [...finalSims, guest];
+    });
+    const mood = plan.kind === 'date' ? 'romantic' : 'excited';
+    finalSims = finalSims.map((s) => {
+      const joins = plan.kind === 'date' ? s.id === plan.hostId || plan.guestIds.includes(s.visitorFriendId ?? '') : true;
+      return joins ? { ...s, moodlets: appendMoodlet(s.moodlets, mood, kind.label, currentDayTime, kind.hours) } : s;
+    });
+    if (plan.kind !== 'date') stats.partiesHosted += 1;
+    events.push({
+      title: `${kind.icon} ${kind.label} починається!`,
+      subtitle: `Приходять: ${coming.map((f) => f.name.split(' ')[0]).join(', ')}`,
+      kind: 'reward',
+    });
+    plannedEvent = null;
+  }
+
   // Guests have a life of their own: after a while they say goodbye and walk home
   if (!isVisiting && finalSims.some(isGuest)) {
     const door = { x: LOT_GATE_CELL.x + 0.5, z: LOT_GATE_CELL.z + 0.5 };
@@ -4141,6 +4319,8 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     ...prev,
     childcare,
     invitedFriendId,
+    phone,
+    plannedEvent,
     money,
     day,
     timeOfDay,
