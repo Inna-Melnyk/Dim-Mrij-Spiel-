@@ -36,7 +36,7 @@ const SULK_H = 3;
 
 const talks = (s: SimCharacter) => {
   const st = getSimAgeGroup(s);
-  return st !== 'newborn' && st !== 'infant' && st !== 'toddler' && !s.isNanny && !s.isDaycareTeacher;
+  return st !== 'newborn' && st !== 'infant' && st !== 'toddler' && !s.isNanny && !s.isDaycareTeacher && !s.isBurglar;
 };
 const isTaken = (id: string, rels: SimRelationship[]) => rels.some((r) => isCouple(r) && (r.simAId === id || r.simBId === id));
 

@@ -32,7 +32,7 @@ import {
 } from './engine/contacts';
 import { OfflineBanner, PWAInstallButton } from './components/PWAControls';
 import { ProgressionDrawer } from './components/ProgressionDrawer';
-import { BuildToolState, SceneViewport } from './components/SceneViewport';
+import { BuildToolState, ScenePin, SceneViewport } from './components/SceneViewport';
 import { clampLotX, clampLotZ, LOT_GATE_CELL } from './engine/lot';
 import { ActionQueueHud } from './components/ActionQueueHud';
 import {
@@ -63,6 +63,23 @@ import {
   updateFamily,
 } from './engine/town';
 import { TownScreen } from './components/TownScreen';
+import {
+  billDue,
+  burglarOf,
+  callFiremen,
+  callMaster,
+  callPolice,
+  cleanAction,
+  fightFireAction,
+  FIREMEN_FEE,
+  masterFee,
+  outOfOrder,
+  payBill,
+  POLICE_REWARD,
+  repairAction,
+  setAutopay,
+  usableHouse,
+} from './engine/homeCare';
 import { ChanceDialog } from './components/ChanceDialog';
 import { buyReward, decideChance, dropWish, pendingCard } from './engine/dailyLife';
 import { HousingDialog } from './components/HousingDialog';
@@ -159,6 +176,7 @@ import {
   GameMode,
   GameScenario,
   GameState,
+  PlacedFurniture,
   PlannedEventKind,
   SimRelationship,
   TopicId,
@@ -1260,7 +1278,7 @@ export default function App() {
       pushToast('Потрібен вищий рівень', `Розвиньте Кулінарію до рівня ${recipe.minSkill}`, 'warning');
       return;
     }
-    const actions = buildCookAndEatActions(activeHouse, recipe, options);
+    const actions = buildCookAndEatActions(usableHouse(state, activeHouse), recipe, options);
     if (actions.length === 0) {
       pushToast('Потрібні кухонні меблі', 'Додайте холодильник або плиту в режимі будівництва', 'warning');
       return;
@@ -1498,6 +1516,14 @@ export default function App() {
         const clampedZ = clampLotZ(worldZ);
         const curState = stateRef.current;
         if (blockedWhileAway(curState.selectedSimId)) return;
+        // A tap on dirt sends the Sim to clean it
+        const mess = curState.visitingFriendId
+          ? undefined
+          : curState.house.mess?.find((m) => Math.hypot(m.x - worldX, m.z - worldZ) < 0.42);
+        if (mess) {
+          enqueueForSim(curState.selectedSimId, [cleanAction(mess)]);
+          return;
+        }
         const activeWalker = curState.sims.find((s) => s.id === curState.selectedSimId);
         if (activeWalker && !AGE_STAGE_META[getSimAgeGroup(activeWalker)].canWalkFreely) {
           pushToast(
@@ -4190,6 +4216,42 @@ export default function App() {
     setHomeSeeker(families[families.length - 1].id);
   };
 
+  const handlePayBill = () => {
+    const sum = billDue(stateRef.current);
+    if (!sum || stateRef.current.money < sum) return;
+    soundEngine.playSell();
+    setState(payBill);
+    pushToast(`Рахунок сплачено: −§${sum}`, 'Дякуємо!', 'success');
+    setContextMenu(null);
+  };
+
+  // Signs over whatever needs the player at home
+  const scenePins = useMemo<ScenePin[]>(() => {
+    if (mode !== 'live' || state.visitingFriendId) return [];
+    const at = (f: PlacedFurniture, icon: string, label: string, y: number, urgent = false): ScenePin => {
+      const c = getFurnitureCenterWorld(f);
+      return { id: `${icon}_${f.instanceId}`, icon, label, x: c.x, y, z: c.z, urgent, sticky: icon !== '🔧', onTap: (x, y2) => handleFurnitureClick(f.instanceId, x, y2) };
+    };
+    const list: ScenePin[] = [];
+    for (const f of state.house.furniture) {
+      if (state.fire?.furnitureId === f.instanceId) list.push(at(f, '🔥', 'Пожежа', 2.1, true));
+      else if (f.broken) list.push(at(f, '🔧', `Не працює: ${CATALOG_MAP[f.catalogId]?.name ?? ''}`, 1.5));
+      else if (state.bills?.due && CATALOG_MAP[f.catalogId]?.isMailbox) list.push(at(f, '🧾', 'Рахунок до сплати', 1.4, Boolean(state.bills.powerOff)));
+    }
+    const thief = burglarOf(state);
+    if (thief)
+      list.push({
+        id: 'thief', icon: '🚨', label: 'Викликати поліцію', x: thief.x, y: 2.3, z: thief.z, urgent: true, sticky: true,
+        onTap: () => {
+          soundEngine.playCelebrate();
+          setState(callPolice);
+          pushToast('Злодія спіймано!', `Подяка від поліції +§${POLICE_REWARD}`, 'reward');
+        },
+      });
+    return list;
+    // The burglar moves; everything else only changes with the home
+  }, [mode, state.visitingFriendId, state.house.furniture, state.fire, state.bills, state.sims, handleFurnitureClick, pushToast]);
+
   const handleReturnHome = () => {
     soundEngine.playTap();
     setState(backFromVisit);
@@ -4432,6 +4494,9 @@ export default function App() {
       {/* Full-Bleed Interactive 3D Diorama */}
       <SceneViewport
         house={activeHouse}
+        fire={state.visitingFriendId ? undefined : state.fire}
+        powerOff={!state.visitingFriendId && state.bills?.powerOff}
+        pins={scenePins}
         sims={state.sims}
         selectedSimId={state.selectedSimId}
         day={state.day}
@@ -4647,7 +4712,84 @@ export default function App() {
         const sortedInteractions = (list: FurnitureInteraction[]) =>
           [...list].sort((a, b) => interactionGroup(a) - interactionGroup(b));
 
-        if (contextMenu.kind === 'furniture' && liveFurn && liveItem && activeSim) {
+        const trouble = contextMenu.kind === 'furniture' && liveFurn ? outOfOrder(state, liveFurn) : null;
+        const due = visiting ? 0 : billDue(state);
+        const payNode: PieNode = {
+          id: 'pay_bill',
+          label: 'Сплатити рахунок',
+          hint: `−§${due}`,
+          icon: '🧾',
+          tone: 'money',
+          locked: state.money < due ? 'Бракує грошей' : undefined,
+          onSelect: handlePayBill,
+        };
+        const helper = activeSim && !['newborn', 'infant', 'toddler', 'child'].includes(getSimAgeGroup(activeSim));
+        if (trouble && liveFurn && activeSim) {
+          infoColor = '#fda4af';
+          const fee = masterFee(liveFurn);
+          if (trouble === 'fire') {
+            info = 'Горить!';
+            if (helper)
+              nodes.push({
+                id: 'fight_fire',
+                label: 'Гасити',
+                icon: '🧯',
+                onSelect: () => {
+                  setState((prev) => ({
+                    ...prev,
+                    sims: prev.sims.map((s) =>
+                      s.id === activeSim.id ? enqueueSimActions({ ...s, currentAction: null, actionQueue: [], path: [] }, [fightFireAction(prev.house, liveFurn, s)], prev.house, prev.sims) : s
+                    ),
+                  }));
+                  setContextMenu(null);
+                },
+              });
+            nodes.push({
+              id: 'call_firemen',
+              label: state.fire?.firemenAt === undefined ? 'Викликати пожежників' : 'Пожежники вже їдуть',
+              hint: `−§${FIREMEN_FEE}`,
+              icon: '🚒',
+              locked: state.fire?.firemenAt === undefined ? undefined : 'Викликано',
+              onSelect: () => {
+                setState(callFiremen);
+                setContextMenu(null);
+              },
+            });
+          } else if (trouble === 'broken') {
+            info = 'Не працює';
+            if (helper)
+              nodes.push({
+                id: 'repair',
+                label: 'Полагодити',
+                hint: activeSim.perks?.includes('golden_hands') ? '20 хв' : '45 хв',
+                icon: '🔧',
+                tone: 'skill',
+                onSelect: () => {
+                  soundEngine.playTap();
+                  enqueueForSim(activeSim.id, [repairAction(activeHouse, liveFurn, activeSim)]);
+                  setContextMenu(null);
+                },
+              });
+            nodes.push({
+              id: 'master',
+              label: 'Викликати майстра',
+              hint: `−§${fee}`,
+              icon: '👷',
+              tone: 'money',
+              locked: state.money < fee ? 'Бракує грошей' : undefined,
+              onSelect: () => {
+                soundEngine.playPlace();
+                setState((prev) => callMaster(prev, liveFurn.instanceId));
+                pushToast('Майстер усе полагодив', liveItem?.name, 'success');
+                setContextMenu(null);
+              },
+            });
+          } else {
+            info = 'Немає світла: рахунок не сплачено';
+            nodes.push(payNode);
+          }
+        } else if (contextMenu.kind === 'furniture' && liveFurn && liveItem && activeSim) {
+          if (liveItem.isMailbox && due) nodes.push(payNode);
           const fid = liveFurn.instanceId;
           const skills = activeSim.skills;
 
@@ -5715,6 +5857,8 @@ export default function App() {
           }}
           onPlanEvent={handlePlanEvent}
           onCancelEvent={handleCancelEvent}
+          onPayBill={handlePayBill}
+          onAutopay={(on) => setState((prev) => setAutopay(prev, on))}
           onClaimEvent={handleClaimEvent}
           onInstallPack={handleInstallPack}
           onImportHouseCode={handleImportHouseCode}

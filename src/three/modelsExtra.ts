@@ -115,6 +115,27 @@ export function buildExtraFurniture(g: THREE.Group, id: string, color: string, m
       setLampGlow(g, flame, 1.9);
       return ceilingHit(g, 0.75, 0.6);
     }
+    case 'smoke_detector': {
+      const shell = makeStandard(color, 0.5);
+      addPart(g, cyl(0.11, 0.13, 0.05, 24), shell, 0, CEIL - 0.025, 0);
+      addPart(g, cyl(0.06, 0.08, 0.03, 20), shell, 0, CEIL - 0.062, 0);
+      addPart(g, new THREE.SphereGeometry(0.012, 8, 8), glow('#ef4444'), 0.07, CEIL - 0.052, 0);
+      return ceilingHit(g, 0.4, 0.25);
+    }
+    case 'alarm_sensor': {
+      const shell = makeStandard(color, 0.4);
+      addPart(g, cyl(0.12, 0.12, 0.05, 24), shell, 0, CEIL - 0.025, 0);
+      addPart(g, new THREE.SphereGeometry(0.1, 20, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), makeMetalMat('#0f172a', 0.1), 0, CEIL - 0.05, 0);
+      addPart(g, new THREE.SphereGeometry(0.012, 8, 8), glow('#22d3ee'), 0, CEIL - 0.15, 0);
+      return ceilingHit(g, 0.4, 0.3);
+    }
+    case 'robot_vacuum': {
+      const shell = makeStandard(color, 0.35, 0.1);
+      addPart(g, cyl(0.19, 0.2, 0.075, 32), shell, 0, 0.05, 0);
+      addPart(g, cyl(0.06, 0.06, 0.02, 20), chrome, 0, 0.095, 0);
+      addPart(g, rb(0.1, 0.012, 0.02, 0.005), glow('#34d399'), 0, 0.09, 0.12);
+      return [0.5, 0.3, 0.5];
+    }
     case 'ceiling_flush': {
       const metal = makeMetalMat(color, 0.3);
       addPart(g, cyl(0.25, 0.25, 0.05, 32), metal, 0, CEIL - 0.025, 0);

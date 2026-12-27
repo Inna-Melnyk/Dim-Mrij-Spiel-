@@ -2,6 +2,7 @@ import { formatDays, nextDayPhrase } from './weekdays';
 import { computeRoomIds } from './rooms';
 import { answerLetter, applyRemote, EVENT_KINDS, getContact, guestStay, neighbourSim, newsOf, visitorIdOf } from './contacts';
 import { addTally, dailyLifeStep, hasPerk, leavesWithin, perkDecay, pressingNeed } from './dailyLife';
+import { homeCareStep, usableHouse } from './homeCare';
 import { chooseSocial, defenders, friendIdea, incomingLetter, quarrelReason, TAKES_SIDES } from './autonomy';
 import {
   applySocial,
@@ -1661,7 +1662,9 @@ function awardSkillXp(
 
 export function stepSimulation(prev: GameState, realDtSec: number): SimulationStepResult {
   const res = stepWorld(prev, realDtSec);
-  return res.state === prev ? res : dailyLifeStep(prev, res, gameMinutesFor(realDtSec, prev.speed));
+  if (res.state === prev) return res;
+  const dt = gameMinutesFor(realDtSec, prev.speed);
+  return dailyLifeStep(prev, homeCareStep(prev, res, dt), dt);
 }
 
 function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
@@ -2885,9 +2888,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
                 box.lastMailDay = day;
                 const roll = Math.random();
                 if (roll < 0.3) {
-                  const bill = 40 + Math.round(Math.random() * 100);
-                  money = Math.max(0, money - bill);
-                  events.push({ title: `Рахунок: −§${bill}`, subtitle: 'Комунальні послуги оплачено', kind: 'warning' });
+                  events.push({ title: 'Реклама в скриньці', subtitle: 'Знижки на меблі, піца, йога для котів', kind: 'info' });
                 } else if (roll < 0.55) {
                   const gift = Math.round((60 + Math.random() * 160) * incomeMult);
                   money += gift;
@@ -3146,7 +3147,8 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       }
     } else if (!isWalkingNow && !currentAction && actionQueue.length > 0) {
       advanceToNextQueued();
-    } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny && !sim.isDaycareTeacher) {
+    } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny && !sim.isDaycareTeacher && !sim.isBurglar) {
+      const usable = isVisiting ? navHouse : usableHouse(prev, navHouse);
       // Emotion- & need-aware autonomy (only when completely idle with empty queue!)
       const lowestNeed = (Object.entries(needs) as Array<[keyof typeof needs, number]>).sort((a, b) => a[1] - b[1])[0];
       // Before going out they eat and freshen up even when it is not urgent yet; late at night they go to bed
@@ -3204,7 +3206,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       } else if (!sim.isVisitor && pressing && Math.random() < dt * 0.34) {
         // Hungry Sim autonomously cooks real food (fridge -> prep -> stove -> table -> eat) or eats served meal!
         if (pressing === 'hunger') {
-          const servedTable = currentFurnList.find(
+          const servedTable = usable.furniture.find(
             (f) => f.servedMeal && f.servedMeal.servingsLeft > 0 && !f.servedMeal.candlesLit
           );
           if (servedTable && servedTable.servedMeal) {
@@ -3232,7 +3234,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
               (r) => !r.isBirthdayCake && skills.cooking.level >= r.minSkill && r.cost <= money
             );
             const picked = availRecipes[Math.floor(Math.random() * availRecipes.length)] ?? MEAL_RECIPES[0];
-            const chain = buildCookAndEatActions(navHouse, picked);
+            const chain = buildCookAndEatActions(usable, picked);
             if (chain.length > 0) {
               const [first, ...rest] = chain;
               const prep = prepareActionStart({ ...sim, x, z }, first, navHouse, prev.sims);
@@ -3247,7 +3249,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         // A lonely Sim looks for company
         if (!currentAction && pressing === 'social') approachSomebody();
         if (!currentAction) {
-          const candidates = currentFurnList
+          const candidates = usable.furniture
             .map((pf) => ({ pf, item: CATALOG_MAP[pf.catalogId] }))
             .filter(
               (entry) =>

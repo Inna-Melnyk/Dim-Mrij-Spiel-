@@ -38,6 +38,7 @@ import {
   Puzzle,
   Redo2,
   Refrigerator,
+  ShieldCheck,
   RotateCcw,
   RotateCw,
   Shirt,
@@ -264,6 +265,7 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
     { id: 'storage', label: 'Стелажі', icon: Library, items: ['wall_shelf_books', 'bookshelf_tall'] },
     { id: 'light', label: 'Світло', icon: LampFloor, items: ['ceiling_chandelier', 'ceiling_pendant', 'ceiling_globes', 'ceiling_flush', 'floor_lamp', 'floor_lamp_arc', 'floor_lamp_tripod', 'lamp_globe', 'table_lamp'] },
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['rug_woven', 'art_stand', 'vase_flowers', 'plant_monstera', 'festive_tree', 'golden_trophy'] },
+    { id: 'safe', label: 'Безпека й чистота', icon: ShieldCheck, items: ['smoke_detector', 'alarm_sensor', 'robot_vacuum'] },
   ],
   kitchen: [
     { id: 'cabinets', label: 'Шафки', icon: Archive, items: ['kitchen_counter', 'kitchen_island', 'kitchen_sink', 'kitchen_tall_cabinet'] },
@@ -272,6 +274,7 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
     { id: 'chairs', label: 'Стільці', icon: Armchair, items: ['dining_chair', 'bar_stool'] },
     { id: 'light', label: 'Світло', icon: Lamp, items: ['ceiling_pendant', 'ceiling_globes', 'ceiling_flush', 'ceiling_chandelier'] },
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['fruit_bowl', 'vase_flowers', 'garden_pot_herb', 'plant_monstera', 'art_stand'] },
+    { id: 'safe', label: 'Безпека й чистота', icon: ShieldCheck, items: ['smoke_detector', 'alarm_sensor', 'robot_vacuum'] },
   ],
   bedroom: [
     { id: 'beds', label: 'Ліжка', icon: BedDouble, items: ['bed_double', 'bed_queen', 'bed_single'] },
