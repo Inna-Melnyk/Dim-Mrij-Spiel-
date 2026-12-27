@@ -1,6 +1,7 @@
 import React from 'react';
 import { Plus } from 'lucide-react';
 import { getSimEmotion } from '../../engine/gameLogic';
+import { awayPlace } from '../../engine/gameTime';
 import { SimCharacter } from '../../types/game';
 import { useT } from '../i18n';
 import { SimPortrait } from './SimPortrait';
@@ -48,6 +49,7 @@ export const HouseholdBar: React.FC<Props> = ({
             appearance={active.appearance}
             name={active.name}
             size={big}
+            away={awayPlace(active)}
             emotionId={activeEmo.id}
             emotionColor={activeEmo.color}
             active
@@ -78,13 +80,14 @@ export const HouseholdBar: React.FC<Props> = ({
                   type="button"
                   onClick={() => onSelectSim(sim.id)}
                   className="hud-press shrink-0 rounded-full p-0.5 cursor-pointer"
-                  aria-label={`${t('switchTo')}: ${sim.name} (${emoLabel(emo.id)})`}
+                  aria-label={`${t('switchTo')}: ${sim.name} (${awayPlace(sim) === 'work' ? t('atWork') : awayPlace(sim) === 'school' ? t('inClass') : emoLabel(emo.id)})`}
                   title={sim.name}
                 >
                   <SimPortrait
                     appearance={sim.appearance}
                     name={sim.name}
                     size={small}
+                    away={awayPlace(sim)}
                     emotionId={emo.id}
                     emotionColor={emo.color}
                     dimmed
@@ -119,7 +122,8 @@ export const HouseholdBar: React.FC<Props> = ({
           appearance={active.appearance}
           name={active.name}
           size={big}
-          emotionId={activeEmo.id}
+          away={awayPlace(active)}
+            emotionId={activeEmo.id}
           emotionColor={activeEmo.color}
           active
         />
@@ -150,14 +154,15 @@ export const HouseholdBar: React.FC<Props> = ({
                 type="button"
                 onClick={() => onSelectSim(sim.id)}
                 className="hud-press shrink-0 rounded-full p-1 cursor-pointer"
-                aria-label={`${t('switchTo')}: ${sim.name} (${emoLabel(emo.id)})`}
+                aria-label={`${t('switchTo')}: ${sim.name} (${awayPlace(sim) === 'work' ? t('atWork') : awayPlace(sim) === 'school' ? t('inClass') : emoLabel(emo.id)})`}
                 title={sim.name}
               >
                 <SimPortrait
                   appearance={sim.appearance}
                   name={sim.name}
                   size={small}
-                  emotionId={emo.id}
+                  away={awayPlace(sim)}
+                    emotionId={emo.id}
                   emotionColor={emo.color}
                   dimmed
                 />

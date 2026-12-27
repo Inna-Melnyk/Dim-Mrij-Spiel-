@@ -131,6 +131,10 @@ export const SimInfoPanel: React.FC<Props> = ({
   // Needs always fit the low panel and never grow; the other sections share the adjustable height
   const fixedLow = section === 'needs';
 
+  // A working adult's career card is taller than the other sections when fully open
+  const careerCard = section === 'career' && AGE_STAGE_META[getSimAgeGroup(sim)].canWorkFullTime && !sim.isRetired && !sim.isUnemployed;
+  const tallHeight = careerCard ? 316 : 240;
+
   const onGripDown = (e: React.PointerEvent) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { y: e.clientY, h: height, moved: false };
@@ -146,7 +150,7 @@ export const SimInfoPanel: React.FC<Props> = ({
     const d = drag.current;
     drag.current = null;
     // A plain tap switches between the low panel and a taller one
-    if (d && !d.moved) onResize(height > PANEL_MIN_H + 20 ? PANEL_MIN_H : 240);
+    if (d && !d.moved) onResize(height > (mobile ? 156 : PANEL_MIN_H) + 20 ? PANEL_MIN_H : tallHeight);
   };
 
   let action: { label: string; run: () => void } | null = null;
@@ -545,7 +549,7 @@ export const SimInfoPanel: React.FC<Props> = ({
         ]
       : [];
     body = (
-      <div className="space-y-2.5">
+      <div className={height <= PANEL_MIN_H + 20 ? 'space-y-1' : 'space-y-2.5'}>
         {/* Job: icon, post and pay on the left; when the next shift is on the right */}
         <div className="flex items-center gap-3">
           {/* The job icon is the "go to work" button: green when it is time, red when running late */}
@@ -1010,9 +1014,12 @@ export const SimInfoPanel: React.FC<Props> = ({
     );
   }
 
-  // A working adult's career card (week, performance, promotion checklist) needs its full height
-  const careerCard = section === 'career' && AGE_STAGE_META[getSimAgeGroup(sim)].canWorkFullTime && !sim.isRetired && !sim.isUnemployed;
-  const panelHeight = fixedLow ? (mobile ? 126 : PANEL_MIN_H) : careerCard ? Math.min(Math.max(height, 316), Math.max(150, window.innerHeight / hudScale - (mobile ? 190 : 90))) : height;
+  // Every section follows the height the player set; tall content scrolls. Never taller than the screen allows
+  const panelHeight = fixedLow
+    ? mobile
+      ? 126
+      : PANEL_MIN_H
+    : Math.min(height, Math.max(PANEL_MIN_H, window.innerHeight / hudScale - (mobile ? 190 : 90)));
 
   return (
     <section
@@ -1027,7 +1034,7 @@ export const SimInfoPanel: React.FC<Props> = ({
           onPointerMove={onGripMove}
           onPointerUp={onGripUp}
           onPointerCancel={() => (drag.current = null)}
-          className="absolute top-0 left-1/2 -translate-x-1/2 w-20 h-5 flex items-start justify-center pt-1.5 cursor-ns-resize touch-none"
+          className="absolute top-0 left-1/2 -translate-x-1/2 w-28 h-6 flex items-start justify-center pt-1.5 cursor-ns-resize touch-none"
           aria-label={`${t('panelHeight')} (${PANEL_MIN_H}–${PANEL_MAX_H})`}
           title={t('panelHeight')}
         >
