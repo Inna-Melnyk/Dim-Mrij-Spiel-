@@ -1933,7 +1933,7 @@ export interface SimRig {
   leftBrow: THREE.Mesh;
   rightBrow: THREE.Mesh;
   mouth: THREE.Mesh;
-  plumbob: THREE.Mesh;
+  marker: THREE.Mesh;
   heldIngredients: THREE.Group;
   heldPlate: THREE.Group;
   heldPlateFood: THREE.Mesh;
@@ -2592,7 +2592,7 @@ export function buildSimCharacterModel(
     headGroup.add(brim, crown);
   }
 
-  const plumbobMat = new THREE.MeshPhysicalMaterial({
+  const markerMat = new THREE.MeshPhysicalMaterial({
     color: '#10b981',
     emissive: '#059669',
     emissiveIntensity: 0.45,
@@ -2600,12 +2600,20 @@ export function buildSimCharacterModel(
     metalness: 0.1,
     clearcoat: 1.0,
   });
-  const plumbobGeo = new THREE.OctahedronGeometry(0.125, 0);
-  plumbobGeo.scale(0.7, 1.4, 0.7);
-  const plumbob = new THREE.Mesh(plumbobGeo, plumbobMat);
-  plumbob.position.set(0, 2.02 * heightScale + 0.16, 0);
-  plumbob.visible = false;
-  root.add(plumbob);
+  // The mark above the chosen one: a tiny house whose roof shows the mood
+  const markerGeo = new THREE.ConeGeometry(0.15, 0.12, 4);
+  markerGeo.rotateY(Math.PI / 4);
+  markerGeo.translate(0, 0.075, 0);
+  const marker = new THREE.Mesh(markerGeo, markerMat);
+  const markerWall = new THREE.Mesh(
+    new THREE.BoxGeometry(0.15, 0.12, 0.15),
+    new THREE.MeshStandardMaterial({ color: '#fff7ed', emissive: '#fff7ed', emissiveIntensity: 0.35, roughness: 0.6 })
+  );
+  markerWall.position.y = -0.045;
+  marker.add(markerWall);
+  marker.position.set(0, 2.02 * heightScale + 0.16, 0);
+  marker.visible = false;
+  root.add(marker);
 
   // Hand-held cooking & dining props (toggled visible while carrying groceries or food plates!)
   const heldIngredients = new THREE.Group();
@@ -2651,7 +2659,7 @@ export function buildSimCharacterModel(
     leftBrow,
     rightBrow,
     mouth,
-    plumbob,
+    marker,
     heldIngredients,
     heldPlate,
     heldPlateFood,

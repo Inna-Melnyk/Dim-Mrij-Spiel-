@@ -74,7 +74,7 @@ export class FamilyStage {
       if (old?.key === key) continue;
       if (old) this.drop(sim.id, old.root);
       const rig = buildSimCharacterModel(sim.appearance, 4);
-      rig.plumbob.visible = false;
+      rig.marker.visible = false;
       rig.root.traverse((o) => {
         if (o instanceof THREE.Mesh) o.castShadow = true;
       });

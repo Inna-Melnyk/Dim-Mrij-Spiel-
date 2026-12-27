@@ -7,7 +7,7 @@ import { SimPortrait } from '../ui/hud/SimPortrait';
 const money = (n: number) => `§${Math.round(n).toLocaleString('uk-UA')}`;
 const firstName = (s: SimCharacter) => s.name.split(' ')[0];
 
-const Frame: React.FC<{ title: string; note?: string; children: React.ReactNode }> = ({ title, note, children }) => (
+export const Frame: React.FC<{ title: string; note?: string; children: React.ReactNode }> = ({ title, note, children }) => (
   <div
     className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
     role="dialog"

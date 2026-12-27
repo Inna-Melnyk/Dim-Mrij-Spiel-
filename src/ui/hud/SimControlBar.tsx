@@ -1,11 +1,12 @@
 import React from 'react';
 import { WorkCall } from '../../engine/career';
-import { Activity, Baby, Backpack, Briefcase, HeartHandshake, LucideIcon, Smile, Sparkles, GraduationCap } from 'lucide-react';
+import { Activity, Baby, Star, Backpack, Briefcase, HeartHandshake, LucideIcon, Smile, Sparkles, GraduationCap } from 'lucide-react';
 import { HudSection } from '../uiPrefs';
 import { useT } from '../i18n';
 
 export const SECTION_ICONS: Array<{ id: HudSection; icon: LucideIcon; color: string }> = [
   { id: 'needs', icon: Activity, color: '#34d399' },
+  { id: 'wishes', icon: Star, color: '#fde047' },
   { id: 'skills', icon: Sparkles, color: '#38bdf8' },
   { id: 'career', icon: Briefcase, color: '#fbbf24' },
   { id: 'relationships', icon: HeartHandshake, color: '#f472b6' },
@@ -25,7 +26,7 @@ interface Props {
   onSelectSection: (s: HudSection) => void;
 }
 
-/** Six section icons of the active Sim as the tab row of the info card; the chosen section is shown in the info panel below. */
+/** The section icons of the active Sim as the tab row of the info card; the chosen section is shown in the info panel below. */
 export const SimControlBar: React.FC<Props> = ({
   openSection,
   panelOpen = true,
@@ -37,7 +38,7 @@ export const SimControlBar: React.FC<Props> = ({
 }) => {
   const { t } = useT();
   return (
-    <nav className={`p-1 grid grid-cols-6 gap-1 ${borderClass}`} aria-label={t('household')}>
+    <nav className={`p-1 grid grid-cols-7 gap-1 ${borderClass}`} aria-label={t('household')}>
       {SECTION_ICONS.map(({ id, icon: SectionIcon, color }) => {
         const own = id === 'career' ? young : null;
         const Icon = own === 'school' ? GraduationCap : own === 'care' ? Baby : SectionIcon;

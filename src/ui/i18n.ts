@@ -6,6 +6,7 @@ import { UiLang, useUiPrefs } from './uiPrefs';
 const STRINGS = {
   uk: {
     needs: 'Потреби',
+    wishes: 'Бажання',
     skills: 'Навички',
     career: 'Кар’єра',
     relationships: 'Стосунки',
@@ -116,6 +117,7 @@ const STRINGS = {
   },
   en: {
     needs: 'Needs',
+    wishes: 'Wishes',
     skills: 'Skills',
     career: 'Career',
     relationships: 'Relationships',
