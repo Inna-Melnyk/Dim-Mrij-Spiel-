@@ -6,7 +6,7 @@ import { Flag, Home, Settings } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { soundEngine } from './audio/soundEngine';
 import { BuildPanel } from './ui/build/BuildPanel';
-import { applyTimeRules, MAX_CATCHUP_REAL_SEC, MAX_REAL_STEP_SEC, MEAL_TOTAL_MINUTES } from './engine/gameTime';
+import { applyTimeRules, awayPlace, MAX_CATCHUP_REAL_SEC, MAX_REAL_STEP_SEC, MEAL_TOTAL_MINUTES } from './engine/gameTime';
 import PieMenu, { PieNode, PieTone } from './ui/hud/PieMenu';
 import { describeEffects, formatGameMinutes, interactionGroup, SOCIAL_CATEGORIES } from './ui/hud/interactionMenu';
 import { CasDrawer } from './components/CasDrawer';
@@ -874,6 +874,24 @@ export default function App() {
     [state.house.furniture, selectedFurnitureId]
   );
 
+  /** A Sim at work or school takes no orders: says so and returns true. */
+  const blockedWhileAway = useCallback(
+    (simId: string): boolean => {
+      const cur = stateRef.current;
+      const sim = cur.sims.find((s) => s.id === simId);
+      const place = sim ? awayPlace(sim) : null;
+      if (!sim?.currentAction || !place) return false;
+      const back = cur.timeOfDay + (sim.currentAction.durationSec - sim.currentAction.elapsedSec) / 60;
+      pushToast(
+        `${sim.name.split(' ')[0]} ${place === 'school' ? 'у школі' : 'на роботі'}`,
+        `Повернеться о ${pad2(Math.round(back * 60) / 60)}`,
+        'info'
+      );
+      return true;
+    },
+    [pushToast]
+  );
+
   // Enqueue one or more actions onto a Sim WITHOUT interrupting their current action!
   const enqueueForSim = useCallback(
     // The label is kept for callers; the queue itself is shown as pictograms, so no toast is needed.
@@ -884,7 +902,7 @@ export default function App() {
         return {
           ...prev,
           sims: prev.sims.map((s) =>
-            s.id === simId ? enqueueSimActions(s, actions, house, prev.sims) : s
+            s.id === simId && !awayPlace(s) ? enqueueSimActions(s, actions, house, prev.sims) : s
           ),
         };
       });
@@ -905,6 +923,7 @@ export default function App() {
 
   const handleCancelCurrentAction = (simId: string) => {
     soundEngine.playTap();
+    if (blockedWhileAway(simId)) return;
     setState((prev) => {
       const house = getActiveHouse(prev);
       return {
@@ -1423,6 +1442,7 @@ export default function App() {
         const clampedX = clampLotX(worldX);
         const clampedZ = clampLotZ(worldZ);
         const curState = stateRef.current;
+        if (blockedWhileAway(curState.selectedSimId)) return;
         const activeWalker = curState.sims.find((s) => s.id === curState.selectedSimId);
         if (activeWalker && !AGE_STAGE_META[getSimAgeGroup(activeWalker)].canWalkFreely) {
           pushToast(
@@ -1591,7 +1611,7 @@ export default function App() {
         }));
       }
     },
-    [mode, buildTool, pushToast, enqueueForSim, pushBuildSnapshot]
+    [mode, buildTool, pushToast, enqueueForSim, blockedWhileAway, pushBuildSnapshot]
   );
 
   // Wall face swipe painting strictly bounded to single enclosed room or exterior faces
@@ -2514,6 +2534,7 @@ export default function App() {
         setBuildTool({ kind: 'select', rotation: 0 });
         setContextMenu(null);
       } else {
+        if (blockedWhileAway(stateRef.current.selectedSimId)) return;
         setContextMenu({
           kind: 'furniture',
           title: item.name,
@@ -2525,7 +2546,7 @@ export default function App() {
         });
       }
     },
-    [mode]
+    [mode, blockedWhileAway]
   );
 
   // Click Sim in scene:
@@ -2535,6 +2556,7 @@ export default function App() {
     const target = stateRef.current.sims.find((s) => s.id === simId);
     if (!target) return;
     soundEngine.playTap();
+    if (blockedWhileAway(stateRef.current.selectedSimId)) return;
     if (simId === stateRef.current.selectedSimId) {
       setContextMenu({
         kind: 'self',
@@ -2554,7 +2576,7 @@ export default function App() {
       screenY,
       targetSimId: simId,
     });
-  }, []);
+  }, [blockedWhileAway]);
 
   const handleRunSelfInteraction = (def: SelfInteractionDef) => {
     const curSim = state.sims.find((s) => s.id === state.selectedSimId);

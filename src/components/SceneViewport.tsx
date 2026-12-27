@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { isRoofRectSupported } from '../engine/roofSupport';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { awayPlace } from '../engine/gameTime';
 import { CompanyCars } from '../three/companyCar';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -2290,7 +2291,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       // 5. Live Mode: Sim clicks
       if (p.mode === 'live') {
-        const simHits = raycaster.intersectObjects(simGroup.children, true);
+        const simHits = raycaster.intersectObjects(simGroup.children.filter((c) => c.visible), true);
         if (simHits.length > 0) {
           let cur: THREE.Object3D | null = simHits[0].object;
           while (cur && !cur.userData.simId) cur = cur.parent;
@@ -3808,11 +3809,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
         const { rig } = entry;
         // Away off-lot: Sim has left through the gate for work, school, or teen part-time shift
-        const awayOffLot =
-          (sim.currentAction?.hobbyKind === 'work_shift' ||
-            sim.currentAction?.hobbyKind === 'school_day' ||
-            sim.currentAction?.hobbyKind === 'part_time_shift') &&
-          sim.currentAction.elapsedSec > 0;
+        const awayOffLot = awayPlace(sim) !== null;
         rig.root.visible = !awayOffLot;
         const hasPath = (sim.path?.length ?? 0) > 0;
         const isMoving = hasPath || Math.hypot(sim.targetX - sim.x, sim.targetZ - sim.z) > 0.14;

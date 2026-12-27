@@ -98,7 +98,7 @@ export const LiveHud: React.FC<Props> = ({
   };
 
   if (isMobileStacked) {
-    const mobileMaxPanelH = Math.max(156, Math.min(prefs.panelHeight, Math.round(vh * 0.34)));
+    const mobileMaxPanelH = Math.max(156, Math.min(prefs.panelHeight, Math.round(vh * (section === 'career' ? 0.38 : 0.34))));
     return (
       <div className="fixed left-2 right-2 bottom-2 z-20 flex flex-col gap-1.5 pointer-events-none [&>*]:pointer-events-auto pb-[env(safe-area-inset-bottom)]">
         <div className="self-start max-w-full">

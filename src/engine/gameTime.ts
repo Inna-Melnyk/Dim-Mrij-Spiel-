@@ -282,6 +282,14 @@ export const CROP_PROGRESS_PER_MINUTE = { dry: 100 / (22 * MINUTES_PER_HOUR), wa
 /** The action is running right now (not still walking to it). */
 export const isActionRunning = (a: SimAction | null | undefined): a is SimAction => !!a && a.elapsedSec > 0;
 
+/** Where a Sim is while off the lot (out of sight and out of the player's hands), or null when at home. */
+export function awayPlace(sim: { currentAction?: SimAction | null }): 'work' | 'school' | null {
+  const a = sim.currentAction;
+  if (!isActionRunning(a)) return null;
+  if (a.hobbyKind === 'school_day') return 'school';
+  return a.hobbyKind === 'work_shift' || a.hobbyKind === 'part_time_shift' ? 'work' : null;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Skills: practice time, like in life-simulation games
 // ---------------------------------------------------------------------------------------------
