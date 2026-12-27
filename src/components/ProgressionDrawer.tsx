@@ -207,7 +207,7 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
               {(() => {
                 const sched = simStage === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
                 const gradeCol = getSchoolGradeColor(schoolProgress.grade);
-                const hwDone = schoolProgress.homeworkDoneDay === state.day;
+                const hwDone = Boolean(schoolProgress.homeworkReady);
                 return (
                   <div className="p-4 rounded-2xl bg-sky-950/40 border border-sky-400/35 space-y-3.5">
                     <div className="flex items-start justify-between gap-3">
@@ -276,12 +276,12 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
                       </button>
                       <button
                         type="button"
-                        disabled={!onDoHomework}
+                        disabled={!onDoHomework || hwDone}
                         onClick={() => onDoHomework?.(activeSim.id)}
-                        className="min-h-[40px] px-3 rounded-xl bg-white/10 hover:bg-white/18 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="disabled:opacity-50 min-h-[40px] px-3 rounded-xl bg-white/10 hover:bg-white/18 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <BookOpen className="w-4 h-4" />
-                        {hwDone ? 'Повторити ДЗ' : 'Домашнє завдання'}
+                        {hwDone ? 'Домашнє готове' : 'Домашнє завдання'}
                       </button>
                     </div>
                   </div>

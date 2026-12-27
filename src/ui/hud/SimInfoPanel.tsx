@@ -26,7 +26,6 @@ import {
   INFANT_MILESTONE_META,
   INFANT_MILESTONE_ORDER,
   SCHOOL_PROJECTS,
-  SCHOOL_SCHEDULES,
   TODDLER_MAX_LEVEL,
   TODDLER_SKILL_META,
 } from '../../engine/lifecycle';
@@ -35,6 +34,7 @@ import { FurnitureIcon } from '../../components/FurnitureIcon';
 import { HudSection, PANEL_MAX_H, PANEL_MIN_H } from '../uiPrefs';
 import { useT } from '../i18n';
 import { formatDays, getWeekday, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName, weekdayShortByIndex } from '../../engine/weekdays';
+import { getSchoolCall, GRADES, hoursToNextClasses, overallSchoolProgress, schoolSchedule } from '../../engine/school';
 import { careerTaskLabel, careerTaskProgress } from '../../data/careerTasks';
 import { careerLevelDef, dailyTask, getWorkCall, isDayOff, LEAVE_PAY, nextBookableDay, parentalLeave, vacationLeft, hoursToNextShift, isWorkDay, PERF, pad2, promotionCheck } from '../../engine/career';
 import { EMOTION_ICON, SimPortrait } from './SimPortrait';
@@ -133,7 +133,8 @@ export const SimInfoPanel: React.FC<Props> = ({
 
   // A working adult's career card is taller than the other sections when fully open
   const careerCard = section === 'career' && AGE_STAGE_META[getSimAgeGroup(sim)].canWorkFullTime && !sim.isRetired && !sim.isUnemployed;
-  const tallHeight = careerCard ? 316 : 240;
+  const pupilStage = section === 'career' ? getSimAgeGroup(sim) : null;
+  const tallHeight = careerCard ? 316 : pupilStage === 'teen' ? 290 : 240;
 
   const onGripDown = (e: React.PointerEvent) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -330,140 +331,194 @@ export const SimInfoPanel: React.FC<Props> = ({
     const atSchool = sim.currentAction?.hobbyKind === 'school_day';
     const atPartTime = sim.currentAction?.hobbyKind === 'part_time_shift';
     const wd = getWeekday(state.day);
-    const schoolDayOff = !SCHOOL_DAYS.includes(wd);
     const partTimeDayOff = !PART_TIME_DAYS.includes(wd);
     const perf = Math.round(sim.careerPerformance ?? 0);
 
     if (stage === 'child' || stage === 'teen') {
       action = { label: t('more'), run: onOpenSkillsDrawer };
       const sc = ensureSchoolProgress(sim);
-      const sched = stage === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
+      const sched = schoolSchedule(sim);
       const gradeColor = getSchoolGradeColor(sc.grade);
-      const hwDone = sc.homeworkDoneDay === state.day;
+      const gradeIdx = GRADES.indexOf(sc.grade);
+      const nextGrade = GRADES[gradeIdx + 1];
       const projDef = sc.projectKind ? SCHOOL_PROJECTS.find((p) => p.id === sc.projectKind) : undefined;
+      const projReady = Boolean(projDef) && sc.projectProgress >= 100;
       const ptJob = stage === 'teen' ? getPartTimeJobDef(sim.partTimeJobId) : undefined;
       const ptLvl = Math.min(3, Math.max(1, sim.partTimeLevel ?? 1));
+      const call = getSchoolCall(sim, state.day, state.timeOfDay);
+      const until = hoursToNextClasses(sim, state.day, state.timeOfDay);
+      const inClass = atSchool && (sim.currentAction?.elapsedSec ?? 0) > 0;
+      const status = inClass
+        ? L(`У школі до ${pad2(sched.endHour)}`, `At school until ${pad2(sched.endHour)}`)
+        : atSchool
+        ? L('Іде до школи', 'Heading to school')
+        : call === 'late'
+        ? L('Запізнюється!', 'Running late!')
+        : until < 1
+        ? L(`Уроки за ${Math.max(1, Math.round(until * 60))} хв`, `Classes in ${Math.max(1, Math.round(until * 60))} min`)
+        : until >= 48
+        ? L(`Уроки за ${Math.round(until / 24)} дн.`, `Classes in ${Math.round(until / 24)} days`)
+        : L(`Уроки за ${Math.round(until)} год`, `Classes in ${Math.round(until)} h`);
+      const smallButton = 'hud-press shrink-0 h-8 px-2.5 rounded-lg font-bold cursor-pointer disabled:opacity-45 disabled:cursor-default';
+      const Mark = ({ ok }: { ok: boolean }) => (
+        <span
+          className={`w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 ${
+            ok ? 'bg-emerald-500 text-slate-950' : 'border border-white/25'
+          }`}
+        >
+          {ok && <Check className="w-2.5 h-2.5" strokeWidth={4} />}
+        </span>
+      );
 
       body = (
-        <div className="grid grid-cols-2 gap-3">
-          {/* School column */}
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex items-center gap-2">
-              <span
-                className="w-7 h-7 rounded-lg flex items-center justify-center font-extrabold text-sm text-slate-950 shrink-0"
-                style={{ backgroundColor: gradeColor }}
-                title={getSchoolGradeLabel(sc.grade)}
-              >
-                {sc.grade}
-              </span>
-              <div className="min-w-0">
-                <div className="text-[12px] font-extrabold text-white leading-tight truncate">
-                  {sched.title}
-                </div>
-                <div className="text-[10px] text-sky-300 font-mono-num truncate">
-                  {formatDays(SCHOOL_DAYS, tr.lang)} {sched.scheduleLabel} · {Math.round(sc.performance)}%
-                </div>
+        <div className={height <= PANEL_MIN_H + 20 ? 'space-y-1' : 'space-y-2.5'}>
+          <div className="flex items-center gap-3">
+            {/* The school icon is the "go to school" button, like the job icon for adults */}
+            <button
+              type="button"
+              disabled={call === 'none' || !onGoToSchool}
+              onClick={() => onGoToSchool?.(sim.id)}
+              aria-label={call === 'none' ? sched.title : call === 'late' ? `${t('toSchool')}: ${L('запізнюється', 'running late')}` : t('toSchool')}
+              className={`w-12 h-12 rounded-2xl flex flex-col items-center justify-center gap-0.5 shrink-0 ${
+                call === 'late'
+                  ? 'hud-press cursor-pointer bg-rose-500 text-white ring-2 ring-rose-300/60 motion-safe:animate-pulse'
+                  : call === 'ready'
+                  ? 'hud-press cursor-pointer bg-emerald-500 text-slate-950 ring-2 ring-emerald-300/50'
+                  : 'bg-sky-400/15 text-sky-300'
+              }`}
+            >
+              <GraduationCap className={call === 'none' ? 'w-6 h-6' : 'w-5 h-5'} />
+              {call !== 'none' && <span className="text-[10px] leading-none font-extrabold">{L('Йти', 'Go')}</span>}
+            </button>
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="text-[13px] font-extrabold text-white truncate">{sched.title}</div>
+              <div className="mt-0.5 text-[11px] text-slate-300 truncate">
+                {L('Оцінка', 'Grade')}{' '}
+                <span className="font-extrabold" style={{ color: gradeColor }}>
+                  {tr.lang === 'en' ? sc.grade : getSchoolGradeLabel(sc.grade)}
+                </span>
               </div>
             </div>
-            <Bar value={sc.performance} color={gradeColor} />
-            <div className="flex items-center gap-1.5 pt-0.5">
-              <button
-                type="button"
-                disabled={atSchool || !onGoToSchool}
-                onClick={() => onGoToSchool?.(sim.id)}
-                className={`hud-press flex-1 min-h-[28px] px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${
-                  atSchool
-                    ? 'bg-white/8 text-slate-400 cursor-not-allowed'
-                    : schoolDayOff
-                    ? 'bg-amber-400/15 border border-amber-300/35 text-amber-200 cursor-pointer'
-                    : 'bg-sky-400 hover:bg-sky-300 text-slate-950 cursor-pointer'
-                }`}
-              >
-                <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{atSchool ? t('inClass') : schoolDayOff ? t('dayOff') : t('toSchool')}</span>
-              </button>
-              <button
-                type="button"
-                disabled={!onDoHomework}
-                onClick={() => onDoHomework?.(sim.id)}
-                title={hwDone ? t('homeworkDoneToday') : t('doHomework')}
-                className={`hud-press min-h-[28px] px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
-                  hwDone
-                    ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35'
-                    : 'bg-white/10 hover:bg-white/18 text-white'
-                }`}
-              >
-                <BookOpen className="w-3 h-3 shrink-0" />
-                {hwDone ? `${t('homeworkShort')} ✓` : t('homeworkShort')}
-              </button>
+            <div className="shrink-0 text-right leading-tight">
+              <div className={`text-[11px] font-bold ${inClass ? 'text-sky-300' : call === 'late' ? 'text-rose-300' : 'text-white'}`}>
+                {status}
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-300 font-mono-num">{sched.scheduleLabel}</div>
+              <div className="mt-0.5 flex justify-end gap-[5px] text-[10px] font-bold" title={formatDays(SCHOOL_DAYS, tr.lang)}>
+                {[0, 1, 2, 3, 4, 5, 6].map((d) => (
+                  <span
+                    key={d}
+                    className={`border-b-2 ${SCHOOL_DAYS.some((x) => x === d) ? 'text-sky-300' : 'text-slate-600'} ${
+                      d === wd ? 'border-white' : 'border-transparent'
+                    }`}
+                  >
+                    {weekdayShortByIndex(d, tr.lang).slice(0, tr.lang === 'en' ? 1 : 2)}
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
 
-          {/* Right column: Elementary projects OR Teen part-time job */}
-          {stage === 'teen' ? (
-            <div className="min-w-0 flex flex-col justify-between gap-1.5">
-              {ptJob ? (
-                <div className="min-w-0">
-                  <div className="text-[11px] font-bold text-white truncate">{ptJob.titles[ptLvl - 1]}</div>
-                  <div className="text-[10px] text-amber-300 font-mono-num">
-                    §{ptJob.salaries[ptLvl - 1]} · {formatDays(PART_TIME_DAYS, tr.lang)} {ptJob.shiftLabel}
-                  </div>
-                </div>
-              ) : (
-                <div className="text-[11px] text-slate-300 leading-snug">
-                  {t('partTimeHint')}
-                </div>
-              )}
-              <button
-                type="button"
-                disabled={atPartTime}
-                onClick={() => (ptJob && onGoToPartTimeJob ? onGoToPartTimeJob(sim.id) : onOpenSkillsDrawer())}
-                className={`hud-press w-full min-h-[28px] px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 ${
-                  atPartTime
-                    ? 'bg-white/8 text-slate-400 cursor-not-allowed'
-                    : ptJob && partTimeDayOff
-                    ? 'bg-amber-400/15 border border-amber-300/35 text-amber-200 cursor-pointer'
-                    : ptJob
-                    ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-                    : 'bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/35 text-amber-100 cursor-pointer'
-                }`}
-              >
-                <Briefcase className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">
-                  {atPartTime ? t('onShift') : ptJob ? (partTimeDayOff ? t('dayOff') : t('toPartTime')) : t('choosePartTime')}
-                </span>
-              </button>
-            </div>
-          ) : (
-            <div className="min-w-0 flex flex-col justify-between gap-1.5">
-              <div className="space-y-1">
-                <div className="text-[11px] font-semibold text-white truncate">
-                  {projDef ? `${projDef.icon} ${projDef.label}` : t('schoolProject')}
-                </div>
-                {projDef ? (
+          {/* Five grades as five bands; the marker moves inside the current one */}
+          <div>
+            <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+              <span className="min-w-0 truncate text-slate-400">
+                {nextGrade ? (
                   <>
-                    <Bar value={sc.projectProgress} color="#a78bfa" thin />
-                    <div className="text-[10px] text-violet-200">
-                      {sc.projectProgress >= 100
-                        ? t('projectReady')
-                        : `${t('projectProgress')}: ${sc.projectProgress}%`}
-                    </div>
+                    {L('До оцінки', 'To grade')} <span className="font-bold text-white">{nextGrade}</span>:{' '}
+                    <span className="font-bold text-slate-200 font-mono-num">{Math.round(sc.performance)}/100</span>
                   </>
                 ) : (
-                  <div className="text-[10px] text-slate-400 leading-snug">
-                    {hwDone ? t('homeworkReady') : t('gradeHint')}
-                  </div>
+                  <span className="font-bold text-emerald-300">{L('Найвища оцінка', 'Top grade')}</span>
                 )}
-              </div>
-              <button
-                type="button"
-                onClick={onOpenSkillsDrawer}
-                className="hud-press w-full min-h-[28px] px-2 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/35 text-violet-100 text-[11px] font-bold cursor-pointer truncate"
-              >
-                {t('projects')} ({sc.projectCompletedCount})
-              </button>
+              </span>
+              {(sc.missedInRow ?? 0) > 0 && (
+                <span className="shrink-0 text-[10px] font-bold text-rose-300">
+                  {L(`Прогулів поспіль: ${sc.missedInRow}`, `Missed in a row: ${sc.missedInRow}`)}
+                </span>
+              )}
             </div>
-          )}
+            <div className="relative pb-2" role="img" aria-label={`${L('Оцінка', 'Grade')} ${sc.grade}, ${Math.round(sc.performance)}%`}>
+              <div className="flex gap-[3px]">
+                {GRADES.map((g, i) => (
+                  <span
+                    key={g}
+                    className="flex-1 h-2 first:rounded-l-full last:rounded-r-full"
+                    style={{ backgroundColor: getSchoolGradeColor(g), opacity: i === gradeIdx ? 1 : 0.32 }}
+                  />
+                ))}
+              </div>
+              <span
+                className="absolute top-[9px] -translate-x-1/2 border-x-[5px] border-x-transparent border-b-[6px] border-b-white"
+                style={{ left: `${Math.max(1.5, Math.min(98.5, overallSchoolProgress(sim)))}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5 text-[11px]">
+            <div className="flex items-center gap-2">
+              <Mark ok={Boolean(sc.homeworkReady)} />
+              <span className="min-w-0 flex-1 truncate text-slate-200">
+                {t('doHomework')}
+                {sc.homeworkReady && <span className="text-slate-400"> · {L('здасть на уроці', 'to hand in')}</span>}
+              </span>
+              {!sc.homeworkReady && (
+                <button
+                  type="button"
+                  disabled={!onDoHomework || inClass}
+                  onClick={() => onDoHomework?.(sim.id)}
+                  className={`${smallButton} bg-sky-400/20 hover:bg-sky-400/30 text-sky-100`}
+                >
+                  {L('Зробити', 'Do it')}
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Mark ok={projReady} />
+              <span className="min-w-0 flex-1 truncate text-slate-200">
+                {projDef ? projDef.label : t('schoolProject')}
+                <span className="text-slate-400">
+                  {projReady
+                    ? ` · ${L('здасть на уроці', 'to hand in')}`
+                    : projDef
+                    ? ` · ${sc.projectProgress}%`
+                    : sc.projectCompletedCount > 0
+                    ? ` · ${L('захищено', 'done')}: ${sc.projectCompletedCount}`
+                    : ''}
+                </span>
+              </span>
+              {!projReady && (
+                <button
+                  type="button"
+                  onClick={onOpenSkillsDrawer}
+                  className={`${smallButton} bg-violet-500/20 hover:bg-violet-500/30 text-violet-100`}
+                >
+                  {projDef ? L('Далі', 'Continue') : L('Обрати', 'Choose')}
+                </button>
+              )}
+            </div>
+            {stage === 'teen' && (
+              <div className="flex items-center gap-2 pt-2 border-t border-white/10">
+                <Briefcase className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                <span className="min-w-0 flex-1 truncate text-slate-200">
+                  {ptJob ? ptJob.titles[ptLvl - 1] : L('Підробіток', 'Part-time job')}
+                  <span className="text-slate-400">
+                    {' · '}
+                    {ptJob ? `§${ptJob.salaries[ptLvl - 1]} · ` : ''}
+                    {formatDays(PART_TIME_DAYS, tr.lang)} {ptJob?.shiftLabel ?? '15:00–19:00'}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  disabled={atPartTime || inClass || (Boolean(ptJob) && (partTimeDayOff || state.timeOfDay < 14 || state.timeOfDay >= 17))}
+                  onClick={() => (ptJob && onGoToPartTimeJob ? onGoToPartTimeJob(sim.id) : onOpenSkillsDrawer())}
+                  className={`${smallButton} bg-amber-400/20 hover:bg-amber-400/30 text-amber-100`}
+                >
+                  {atPartTime ? t('onShift') : ptJob ? (partTimeDayOff ? t('dayOff') : L('Йти', 'Go')) : L('Обрати', 'Choose')}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       );
     } else if (isRetired || cannotWork) {
@@ -1044,7 +1099,7 @@ export const SimInfoPanel: React.FC<Props> = ({
       <header className={`flex items-center justify-between gap-2 ${mobile ? 'pl-3.5 pr-1.5 pt-1.5 h-7' : 'pl-4 pr-2 pt-1.5 h-6'} shrink-0`}>
         <h2 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
           {section === 'relationships' && <Heart className="w-3 h-3 text-pink-400" />}
-          {t(section)}
+          {pupilStage === 'child' || pupilStage === 'teen' ? t('school') : t(section)}
         </h2>
         <div className="flex items-center gap-1">
           {secondaryAction && (

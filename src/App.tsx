@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SCHOOL_MISSED_AFTER_H, SCHOOL_REMIND_BEFORE_H } from './engine/school';
 import { bookDayOff, cancelDayOff, careerLevelDef, hasActiveJob, isDayOff, isWorkDay, parentalLeave, PARTNER_BIRTH_DAYS, vacationLeft, MISSED_AFTER_H, pad2, PERF, REMIND_BEFORE_H, VACATION } from './engine/career';
 import { formatDays, getWeekday, nextDayPhrase, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName } from './engine/weekdays';
 import { isRoofRectSupported, postHoldsRoof } from './engine/roofSupport';
@@ -3406,8 +3407,12 @@ export default function App() {
       return;
     }
     // Classes run on schedule: you can be late, but not after the last lesson has started
-    if (cur.timeOfDay < sched.startHour - 2 || cur.timeOfDay >= sched.endHour - 1) {
-      refuse(sim, 'зараз немає уроків', `${sched.title} · ${sched.scheduleLabel}`);
+    if (cur.timeOfDay < sched.startHour - SCHOOL_REMIND_BEFORE_H || cur.timeOfDay >= sched.startHour + SCHOOL_MISSED_AFTER_H) {
+      refuse(
+        sim,
+        cur.timeOfDay < sched.startHour ? `уроки о ${pad2(sched.startHour)}` : 'уроки вже йдуть',
+        `${sched.title} · ${sched.scheduleLabel} · вихід сам за 15 хв до початку`
+      );
       return;
     }
     soundEngine.playTap();
@@ -3420,7 +3425,7 @@ export default function App() {
           label,
           targetX: LOT_GATE_CELL.x + 0.5,
           targetZ: LOT_GATE_CELL.z + 0.5,
-          durationSec: sched.durationMinutes,
+          durationSec: Math.max(30, Math.round((sched.endHour - cur.timeOfDay) * 60)),
           elapsedSec: 0,
           needEffects: { social: 14, fun: -8 },
           animation: 'idle',
@@ -3429,11 +3434,15 @@ export default function App() {
       ],
       label
     );
+    setState((prev) => ({
+      ...prev,
+      sims: prev.sims.map((s) => (s.id === simId ? { ...s, schoolDepartDay: prev.day } : s)),
+    }));
     setContextMenu(null);
     setActiveDrawer(null);
     pushToast(
       `${sim.name.split(' ')[0]} пішов(ла) до школи`,
-      `${sched.title} · ${sched.scheduleLabel} (${Math.round((sched.durationMinutes / 60) * 10) / 10} год)`,
+      `${sched.title} · уроки до ${pad2(sched.endHour)}`,
       'info'
     );
   };
@@ -3444,8 +3453,8 @@ export default function App() {
     if (!sim) return;
     const stage = getSimAgeGroup(sim);
     if (stage !== 'child' && stage !== 'teen') return;
-    if (sim.school?.homeworkDoneDay === cur.day || hasQueuedKind(sim, 'do_homework')) {
-      refuse(sim, 'домашнє завдання вже зроблено', 'Нове задають завтра');
+    if (sim.school?.homeworkReady || hasQueuedKind(sim, 'do_homework')) {
+      refuse(sim, 'домашнє завдання вже зроблено', 'Здасть на наступному уроці, тоді задають нове');
       return;
     }
     const house = getActiveHouse(cur);
@@ -3485,6 +3494,10 @@ export default function App() {
     const stage = getSimAgeGroup(sim);
     if (stage !== 'child' && stage !== 'teen') return;
     const proj = SCHOOL_PROJECTS.find((p) => p.id === projectKind) ?? SCHOOL_PROJECTS[0];
+    if (sim.school?.projectKind && sim.school.projectProgress >= 100) {
+      refuse(sim, 'проєкт уже готовий', 'Здасть його на наступному уроці');
+      return;
+    }
     const house = getActiveHouse(cur);
     const studyIds = ['school_desk', 'desk_simple', 'desk_computer', 'dining_table', 'dining_table_long', 'cafe_table'];
     const desk =
@@ -4647,7 +4660,7 @@ export default function App() {
             const activeSt = getSimAgeGroup(activeSim);
             if (activeSt === 'child' || activeSt === 'teen') {
               const sc = ensureSchoolProgress(activeSim);
-              const hwDone = sc.homeworkDoneDay === state.day;
+              const hwDone = Boolean(sc.homeworkReady);
               nodes.unshift(
                 {
                   id: 'furn_do_homework',
@@ -4757,7 +4770,7 @@ export default function App() {
             if ((selfStage === 'child' || selfStage === 'teen') && !activeSim.isVisitor) {
               const sc = ensureSchoolProgress(activeSim);
               const sched = selfStage === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
-              const hwDone = sc.homeworkDoneDay === state.day;
+              const hwDone = Boolean(sc.homeworkReady);
               nodes.push(
                 {
                   id: 'self_go_school',
@@ -4769,7 +4782,7 @@ export default function App() {
                 },
                 {
                   id: 'self_do_homework',
-                  label: hwDone ? 'Повторити ДЗ' : 'Домашнє завдання',
+                  label: 'Домашнє завдання',
                   hint: hwDone ? 'Готово ✓' : `Оцінка ${sc.grade}`,
                   icon: '📘',
                   tone: 'skill',
@@ -4997,7 +5010,7 @@ export default function App() {
               !liveTargetSim.isVisitor
             ) {
               const tSchool = ensureSchoolProgress(liveTargetSim);
-              const hwDone = tSchool.homeworkDoneDay === state.day;
+              const hwDone = Boolean(tSchool.homeworkReady);
               nodes.push({
                 id: 'quick_help_homework',
                 label: hwDone ? 'Перевірити домашнє завдання' : 'Допомогти з уроками',

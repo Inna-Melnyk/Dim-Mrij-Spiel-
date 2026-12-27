@@ -1,4 +1,16 @@
-import { formatDays, getWeekday, nextDayPhrase, SCHOOL_DAYS } from './weekdays';
+import { formatDays, nextDayPhrase } from './weekdays';
+import {
+  isPupil,
+  isSchoolDay,
+  SCHOOL_DEPART_BEFORE_H,
+  SCHOOL_LATE_AFTER_H,
+  SCHOOL_MISSED_AFTER_H,
+  SCHOOL_POINTS,
+  SCHOOL_REMIND_BEFORE_H,
+  schoolDayPoints,
+  schoolPoints,
+  schoolSchedule,
+} from './school';
 import { careerTaskLabel } from '../data/careerTasks';
 import {
   applyMissedShift,
@@ -1869,6 +1881,12 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
         currentAction = { ...currentAction, durationSec: Math.max(30, Math.round((lvl.shiftEnd - timeOfDay) * 60)) };
       }
 
+      // Classes end on schedule too, whenever the pupil arrived
+      if (currentAction.hobbyKind === 'school_day' && currentAction.elapsedSec === 0) {
+        const end = schoolSchedule(sim).endHour;
+        currentAction = { ...currentAction, durationSec: Math.max(30, Math.round((end - timeOfDay) * 60)) };
+      }
+
       const nextElapsed = currentAction.elapsedSec + dt;
       const frac = Math.min(dt, currentAction.durationSec - currentAction.elapsedSec) / currentAction.durationSec;
 
@@ -2016,20 +2034,17 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
           else if (currentAction.hobbyKind === 'school_day' && school?.attendedDay !== day) {
             const curSchool = ensureSchoolProgress({ ...sim, school });
             const schedule = simStage === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
-            const hwBonus = curSchool.homeworkDoneDay === day ? 18 : 0;
-            const moodBonus =
-              currentEmotion.id === 'happy' ||
-              currentEmotion.id === 'confident' ||
-              currentEmotion.id === 'excited'
-                ? 10
-                : 0;
-            let projBonus = 0;
+            const goodMood = ['happy', 'confident', 'excited'].includes(currentEmotion.id);
+            const badMood = ['sad', 'stressed', 'angry', 'lonely'].includes(currentEmotion.id);
+            const late =
+              currentAction.durationSec < (schedule.endHour - schedule.startHour - SCHOOL_LATE_AFTER_H) * 60 + 1;
+            const hwHandedIn = Boolean(curSchool.homeworkReady);
+            const hwMissing = !hwHandedIn && Boolean(curSchool.attendedDay);
             let workingSchool = { ...curSchool };
             let turnedInProjectLabel: string | null = null;
             if (workingSchool.projectProgress >= 100 && workingSchool.projectKind) {
               const pDef = SCHOOL_PROJECTS.find((p) => p.id === workingSchool.projectKind);
               turnedInProjectLabel = pDef?.label ?? 'Шкільний проєкт';
-              projBonus = 30;
               workingSchool = {
                 ...workingSchool,
                 projectKind: undefined,
@@ -2037,9 +2052,12 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
                 projectCompletedCount: workingSchool.projectCompletedCount + 1,
               };
             }
-            const totalGain = 28 + hwBonus + moodBonus + projBonus;
-            const res = advanceSchoolGrade(workingSchool, totalGain);
-            school = { ...res.school, attendedDay: day };
+            const points = schoolPoints(
+              schoolDayPoints(curSchool, { goodMood, badMood, late, project: turnedInProjectLabel !== null }),
+              prev.lifespan ?? DEFAULT_LIFESPAN
+            );
+            const res = advanceSchoolGrade(workingSchool, points);
+            school = { ...res.school, attendedDay: day, homeworkReady: false, missedInRow: 0 };
 
             const firstName = sim.name.split(' ')[0];
             if (turnedInProjectLabel) {
@@ -2075,8 +2093,8 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             } else {
               events.push({
                 title: `${firstName} повернувся(лась) зі школи`,
-                subtitle: `${schedule.title} · Оцінка ${school.grade} (${Math.round(school.performance)}%)${hwBonus > 0 ? ' · ДЗ зараховано' : ''}`,
-                kind: 'success',
+                subtitle: `${schedule.title} · Оцінка ${school.grade} (${points >= 0 ? '+' : '−'}${Math.abs(points)}%)${hwHandedIn ? ' · домашнє зараховано' : hwMissing ? ' · без домашнього' : ''}${late ? ' · запізнення' : ''}`,
+                kind: res.gradeDropped ? 'warning' : 'success',
               });
             }
             feedbacks.push(
@@ -2123,9 +2141,12 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
           }
 
           // 1D. Daily Homework Completion
-          else if (currentAction.hobbyKind === 'do_homework' && school?.homeworkDoneDay !== day) {
+          else if (currentAction.hobbyKind === 'do_homework' && !school?.homeworkReady) {
             const curSchool = ensureSchoolProgress({ ...sim, school });
-            const res = advanceSchoolGrade({ ...curSchool, homeworkDoneDay: day }, 20);
+            const res = advanceSchoolGrade(
+              { ...curSchool, homeworkDoneDay: day, homeworkReady: true },
+              schoolPoints(SCHOOL_POINTS.homeworkDone, prev.lifespan ?? DEFAULT_LIFESPAN)
+            );
             school = res.school;
             // Logic XP was already earned per minute of homework (practicedSkill -> 'logic').
             moodlets = appendMoodlet(moodlets, 'confident', 'Домашнє завдання виконано', currentDayTime, 5);
@@ -2134,7 +2155,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             );
             events.push({
               title: `${sim.name.split(' ')[0]} виконав(ла) домашнє завдання`,
-              subtitle: `Шкільна успішність зросла · Оцінка ${school.grade} (${Math.round(school.performance)}%)`,
+              subtitle: `Здасть на наступному уроці · Оцінка ${school.grade} (${Math.round(school.performance)}%)`,
               kind: 'success',
             });
           }
@@ -2148,7 +2169,12 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             const nextProg = Math.min(100, prevProg + 50);
             const res = advanceSchoolGrade(
               { ...curSchool, projectKind: kind, projectProgress: nextProg },
-              nextProg >= 100 ? 24 : 10
+              prevProg >= 100
+                ? 0
+                : schoolPoints(
+                    nextProg >= 100 ? SCHOOL_POINTS.projectReady : SCHOOL_POINTS.projectStep,
+                    prev.lifespan ?? DEFAULT_LIFESPAN
+                  )
             );
             school = res.school;
             // The project's skill XP was already earned per minute of work (action.skillGain).
@@ -3206,9 +3232,13 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
 
     // Apply parent/elder homework help to student Sims
     const helpedBy = homeworkHelped.get(s.id);
-    if (helpedBy) {
+    if (helpedBy && !nextSim.school?.homeworkReady) {
       const curSchool = ensureSchoolProgress(nextSim);
-      const res = advanceSchoolGrade({ ...curSchool, homeworkDoneDay: day }, 26);
+      // Learning together sticks a little better than alone
+      const res = advanceSchoolGrade(
+        { ...curSchool, homeworkDoneDay: day, homeworkReady: true },
+        schoolPoints(SCHOOL_POINTS.homeworkDone + 3, prev.lifespan ?? DEFAULT_LIFESPAN)
+      );
       nextSim = {
         ...nextSim,
         school: res.school,
@@ -3632,21 +3662,88 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     });
   }
 
-  // Gentle morning school reminder (works with aging on or off)
-  if (timeOfDay >= 7.5 && timeOfDay <= 8.25 && SCHOOL_DAYS.includes(getWeekday(day))) {
+  // School runs like work: a reminder an hour before, pupils leave on their own a quarter of an hour
+  // before classes, and not being gone two hours after the start is a missed day.
+  if (!isVisiting && isSchoolDay(day)) {
+    const schoolHouse: HouseLayout = { ...prev.house, furniture: houseFurniture };
+    const calledParents = new Set<string>();
     finalSims = finalSims.map((s) => {
-      if (s.isVisitor || s.schoolRemindedDay === day) return s;
-      const st = getSimAgeGroup(s);
-      if (st !== 'child' && st !== 'teen') return s;
-      if (s.school?.attendedDay === day || s.currentAction?.hobbyKind === 'school_day') return s;
-      const sched = st === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
-      events.push({
-        title: `Час до школи: ${s.name.split(' ')[0]}!`,
-        subtitle: `${sched.title} (${sched.scheduleLabel}) — відкрийте вкладку «Школа» або торкніться персонажа`,
-        kind: 'info',
-      });
-      return { ...s, schoolRemindedDay: day };
+      if (!isPupil(s) || s.school?.attendedDay === day) return s;
+      const sched = schoolSchedule(s);
+      const start = sched.startHour;
+      const first = s.name.split(' ')[0];
+      const onWay = s.currentAction?.hobbyKind === 'school_day';
+      const queued = (s.actionQueue ?? []).some((a) => a.hobbyKind === 'school_day');
+
+      if (timeOfDay >= start + SCHOOL_MISSED_AFTER_H) {
+        // Only announced classes count: loading a save mid-day never costs a miss
+        const announced = s.schoolRemindedDay === day || s.schoolDepartDay === day;
+        if (onWay || !announced || s.schoolMissedDay === day) return s;
+        const cur = ensureSchoolProgress(s);
+        const points = schoolPoints(SCHOOL_POINTS.missed, lifespan);
+        const res = advanceSchoolGrade(cur, points);
+        const missedInRow = (cur.missedInRow ?? 0) + 1;
+        if (missedInRow >= 2) (s.parentIds ?? []).forEach((id) => calledParents.add(id));
+        events.push({
+          title: missedInRow >= 2 ? `Дзвінок зі школи: ${first}` : `${first} пропустив(ла) школу`,
+          subtitle: `${missedInRow >= 2 ? `Прогулів поспіль: ${missedInRow} · ` : ''}Успішність −${Math.abs(points)}%${res.gradeDropped ? ` · оцінка впала до ${res.school.grade}` : ''}`,
+          kind: 'warning',
+        });
+        return {
+          ...s,
+          schoolMissedDay: day,
+          school: { ...res.school, missedInRow },
+          actionQueue: (s.actionQueue ?? []).filter((a) => a.hobbyKind !== 'school_day'),
+        };
+      }
+
+      if (timeOfDay >= start - SCHOOL_DEPART_BEFORE_H) {
+        if (s.schoolDepartDay === day || onWay || queued) return s;
+        const chain = s.currentAction?.chainId;
+        const rest = (s.actionQueue ?? []).filter((a) => !chain || a.chainId !== chain);
+        const lesson: SimAction = {
+          id: `school_${day}_${s.id}`,
+          label: sched.title,
+          targetX: LOT_GATE_CELL.x + 0.5,
+          targetZ: LOT_GATE_CELL.z + 0.5,
+          durationSec: Math.max(30, Math.round((sched.endHour - timeOfDay) * 60)),
+          elapsedSec: 0,
+          needEffects: { social: 14, fun: -8 },
+          animation: 'idle',
+          hobbyKind: 'school_day',
+        };
+        const prepared = prepareActionStart({ ...s, carryingProp: null }, lesson, schoolHouse, finalSims);
+        events.push({
+          title: `${first} вирушає до школи`,
+          subtitle: `Шкільний автобус їде до хвіртки · уроки до ${pad2(sched.endHour)}`,
+          kind: 'info',
+        });
+        return {
+          ...s,
+          carryingProp: null,
+          currentAction: prepared.action,
+          targetX: prepared.targetX,
+          targetZ: prepared.targetZ,
+          path: prepared.path,
+          actionQueue: rest,
+          schoolDepartDay: day,
+        };
+      }
+
+      if (timeOfDay >= start - SCHOOL_REMIND_BEFORE_H && s.schoolRemindedDay !== day) {
+        const homework = s.school?.homeworkReady ? 'Домашнє готове' : s.school?.attendedDay ? 'Домашнє ще не зроблено' : 'Перший шкільний день';
+        events.push({ title: `${first}: о ${pad2(start)} до школи`, subtitle: homework, kind: 'info' });
+        return { ...s, schoolRemindedDay: day };
+      }
+      return s;
     });
+    if (calledParents.size > 0) {
+      finalSims = finalSims.map((s) =>
+        calledParents.has(s.id)
+          ? { ...s, moodlets: appendMoodlet(s.moodlets, 'stressed', 'Дзвінок зі школи', currentDayTime, 6) }
+          : s
+      );
+    }
   }
 
   let nextState: GameState = {
