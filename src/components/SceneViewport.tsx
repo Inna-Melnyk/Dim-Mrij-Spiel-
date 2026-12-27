@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { followSeason, setSeason, Snowfall, underRoof } from '../three/season';
 import { HomeEffects } from '../three/homeEffects';
 import { computeRoomIds } from '../engine/rooms';
 import { isRoofRectSupported, ROOF_POST_RE, roofCoversRoom } from '../engine/roofSupport';
@@ -750,6 +751,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       roughness: 0.9,
       metalness: 0.0,
     });
+    followSeason(grassMat, 'ground');
     const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(110, 110), grassMat);
     groundMesh.rotation.x = -Math.PI / 2;
     groundMesh.position.set(6, -0.025, 6);
@@ -950,6 +952,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     scene.add(walkRipple);
     const homeEffects = new HomeEffects();
     scene.add(homeEffects.group);
+    const snowfall = new Snowfall();
+    scene.add(snowfall.points);
 
     // Translucent 3D wall/door/window placement preview on hovered grid edge
     const wallGhost = new THREE.Mesh(
@@ -2448,6 +2452,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const nightFactor = 1 - dayFactor;
       gateVehicles.update(p.sims, p.speed, nightFactor);
       const weather = p.weather ?? 'sunny';
+      setSeason(p.day ?? 1, weather === 'snow');
+      homeEffects.setSnowman(p.house.snowman);
       homeEffects.update(p.house.mess, p.fire, elapsed);
       const lampPower = p.powerOff ? 0 : Math.max(
         0,
@@ -2455,13 +2461,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         Math.min(
           1,
           nightFactor * 1.2 +
-            (weather === 'rain' ? 0.25 : weather === 'cloudy' ? 0.08 : 0) * Math.min(1, nightFactor * 3)
+            (weather === 'rain' ? 0.25 : weather === 'cloudy' || weather === 'snow' ? 0.08 : 0) * Math.min(1, nightFactor * 3)
         )
       );
 
       _curTop.copy(_skyNightTop).lerp(_skyDayTop, dayFactor).lerp(_skySunsetTop, sunsetFactor * 0.65);
       _curBot.copy(_skyNightBot).lerp(_skyDayBot, dayFactor).lerp(_skySunsetBot, sunsetFactor * 0.72);
-      if (weather === 'cloudy') {
+      if (weather === 'cloudy' || weather === 'snow') {
         _curTop.lerp(_skyCloudyTop, 0.45 * dayFactor + 0.08);
         _curBot.lerp(_skyCloudyBot, 0.42 * dayFactor + 0.06);
       } else if (weather === 'rain') {
@@ -2474,19 +2480,19 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const fog = scene.fog as THREE.FogExp2;
       fog.color.copy(_curBot);
       // Only a light haze on the far horizon; rain makes it a little thicker
-      fog.density = weather === 'rain' ? 0.012 : weather === 'cloudy' ? 0.008 : 0.005;
+      fog.density = weather === 'rain' ? 0.012 : weather === 'cloudy' || weather === 'snow' ? 0.008 : 0.005;
 
       // Twinkling stars visible on clear/partly-cloudy nights
       const starOpacity =
         weather === 'rain'
           ? 0
-          : Math.max(0, (nightFactor - 0.32) * 1.42) * (weather === 'cloudy' ? 0.35 : 1);
+          : Math.max(0, (nightFactor - 0.32) * 1.42) * (weather === 'cloudy' ? 0.35 : weather === 'snow' ? 0 : 1);
       starMat.opacity = starOpacity;
       starPoints.visible = starOpacity > 0.02;
 
       // Physically responsive environment reflections & global sky/sun/moon illumination
-      const weatherSunMult = weather === 'rain' ? 0.45 : weather === 'cloudy' ? 0.72 : 1.0;
-      const weatherEnvMult = weather === 'rain' ? 0.76 : weather === 'cloudy' ? 0.88 : 1.0;
+      const weatherSunMult = weather === 'rain' ? 0.45 : weather === 'cloudy' || weather === 'snow' ? 0.72 : 1.0;
+      const weatherEnvMult = weather === 'rain' ? 0.76 : weather === 'cloudy' || weather === 'snow' ? 0.88 : 1.0;
       scene.environmentIntensity = (0.055 + dayFactor * 0.405) * weatherEnvMult;
 
       _sunCur.copy(_sunNight).lerp(_sunDay, dayFactor).lerp(_sunSunset, sunsetFactor * 0.78);
@@ -2501,10 +2507,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       rimLight.intensity = 0.04 + dayFactor * 0.26;
 
       // Dynamically illuminate indoor window sunbeams & sunlit floor pools during daylight only
-      const beamStrength = Math.max(0, dayFactor * (weather === 'rain' ? 0.0 : weather === 'cloudy' ? 0.25 : 1.0));
+      const beamStrength = Math.max(0, dayFactor * (weather === 'rain' ? 0.0 : weather === 'cloudy' || weather === 'snow' ? 0.25 : 1.0));
       updateWindowBeams(so.windowBeams, sunLight.position, sunLight.target.position, beamStrength);
 
       // Animate falling 3D raindrops when weather === 'rain'
+      snowfall.update(weather === 'snow', dt, elapsed, p.house.floorTiles);
       rainLines.visible = weather === 'rain';
       if (weather === 'rain') {
         const dropSpeed = dt * 15.5;
@@ -2512,7 +2519,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const idx = i * 6;
           rainPositions[idx + 1] -= dropSpeed;
           rainPositions[idx + 4] -= dropSpeed;
-          if (rainPositions[idx + 1] < 0.25) {
+          const dropY = rainPositions[idx + 1];
+          if (dropY < 0.25 || (dropY < 2.6 && underRoof(p.house.floorTiles, rainPositions[idx], rainPositions[idx + 2]))) {
             const resetY = 12.8 + (i % 5) * 0.45;
             rainPositions[idx + 1] = resetY;
             rainPositions[idx + 4] = resetY - 0.55;
@@ -3358,7 +3366,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             const cz = (sec.minZ + sec.maxZ) / 2;
             const shape = sec.shape ?? globalRoofStyle;
             const roofHex = sec.color ?? defaultRoofHex;
-            const roofMat = getOpeningMat(roofHex, 1.0, 0.74);
+            const roofMat = followSeason(getOpeningMat(roofHex, 1.0, 0.74), 'roof');
             const ridgeMat = getOpeningMat(roofHex, 0.76, 0.66);
             const eaveY = 2.42;
             const overhang = 0.28;

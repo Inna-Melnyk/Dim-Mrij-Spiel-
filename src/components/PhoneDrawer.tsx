@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, House, LucideIcon, Mail, Package, PartyPopper, Receipt, Upload, Users, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, House, LucideIcon, Mail, MapPin, Package, PartyPopper, Receipt, Upload, Users, X } from 'lucide-react';
 import { CONTENT_PACKS } from '../data/catalog';
 import { GAME_EVENTS } from '../data/content';
 import { EVENT_KINDS, eventSlots, getContact, LetterKind, LETTERS, pendingVisit, visitorIdOf, waitsForReply } from '../engine/contacts';
@@ -10,9 +10,11 @@ import { FRIEND_STAGE } from '../engine/social';
 import { weekdayName } from '../engine/weekdays';
 import { pad2 } from '../engine/career';
 import { GameEvent, GameState, PlannedEventKind, SimCharacter } from '../types/game';
+import { OutingId } from '../data/outings';
+import { TripPage } from './TripPage';
 import { SimPortrait } from '../ui/hud/SimPortrait';
 
-export type PhonePage = 'home' | 'contacts' | 'organize' | 'town' | 'letters' | 'packs' | 'blueprint' | 'bills' | `chat:${string}`;
+export type PhonePage = 'home' | 'contacts' | 'organize' | 'town' | 'letters' | 'packs' | 'blueprint' | 'bills' | 'trip' | `chat:${string}`;
 
 interface Props {
   state: GameState;
@@ -25,6 +27,7 @@ interface Props {
   onAnswerVisit: (contactId: string, welcome: boolean) => void;
   onPlanEvent: (kind: PlannedEventKind, guestIds: string[], at: number) => void;
   onCancelEvent: () => void;
+  onTrip: (place: OutingId, simIds: string[], friendId?: string) => void;
   onPayBill: () => void;
   onAutopay: (on: boolean) => void;
   onClaimEvent: (event: GameEvent) => void;
@@ -56,7 +59,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
 
   const TITLE: Record<string, string> = {
     home: 'Телефон', contacts: 'Контакти', organize: 'Організувати подію', town: 'Події містечка',
-    letters: 'Повідомлення', bills: 'Рахунки', packs: 'Набори', blueprint: 'Обмін будинками',
+    letters: 'Повідомлення', bills: 'Рахунки', trip: 'Вийти в місто', packs: 'Набори', blueprint: 'Обмін будинками',
   };
   const title = chatWith ? contactOf(chatWith)?.sim.name ?? 'Повідомлення' : TITLE[page];
   const back = () => onPage(chatWith ? 'letters' : 'home');
@@ -81,6 +84,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
             {(
               [
                 { id: 'contacts', icon: Users, color: '#6ee7b7', label: 'Контакти', hint: `${state.friends.length + state.sims.filter((s) => !s.isVisitor && s.id !== activeSim.id).length} знайомих` },
+                { id: 'trip', icon: MapPin, color: '#5eead4', label: 'Вийти в місто', hint: 'Кав’ярня, кіно, озеро, спортзал' },
                 { id: 'organize', icon: PartyPopper, color: '#f472b6', label: 'Організувати подію', hint: state.plannedEvent ? `${EVENT_KINDS[state.plannedEvent.kind].label}: ${when(state.plannedEvent.at)}` : 'Вечірка, свято, побачення' },
                 { id: 'letters', icon: Mail, color: '#7dd3fc', label: 'Повідомлення', hint: unread ? `Нових: ${unread}` : 'Листування з друзями', dot: unread > 0 },
                 { id: 'bills', icon: Receipt, color: '#fdba74', label: 'Рахунки', hint: due ? `До сплати §${due}` : state.bills?.autopay ? 'Сплачуються самі' : 'Усе сплачено', dot: due > 0 },
@@ -105,6 +109,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
         )}
 
         {page === 'contacts' && <Contacts state={state} activeSim={activeSim} onOpen={props.onOpenContact} />}
+        {page === 'trip' && <TripPage key={activeSim.id} state={state} activeSim={activeSim} onGo={props.onTrip} />}
         {page === 'organize' && <Organize {...props} />}
         {page === 'bills' && (
           <div className="space-y-2.5">

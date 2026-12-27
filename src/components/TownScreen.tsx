@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { isTownSpotFree, NEW_FAMILY_MONEY, TOWN_DECOR_KINDS, TOWN_DECOR_LIMIT, TOWN_LOTS, TownLotDef } from '../data/town';
 import { familyFunds, homeOffer, householdHouse, householdSims, houseLook, isGrownUp, lotOwner, townDecor } from '../engine/town';
+import { setSeason } from '../three/season';
 import { TownMap } from '../three/townMap';
 import { TownLotView } from '../three/townScene';
 import { GameState, Household, SimCharacter, TownDecor, TownDecorKind } from '../types/game';
@@ -245,6 +246,7 @@ export const TownScreen: React.FC<Props> = ({
   const live = { mode, tool, decor, picked, undo };
   const liveRef = useRef(live);
   liveRef.current = live;
+  const dayRef = useRef(state.day);
 
   const say = useCallback((text: string) => {
     setHint(text);
@@ -273,6 +275,7 @@ export const TownScreen: React.FC<Props> = ({
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    setSeason(dayRef.current, false);
     const map = new TownMap(host, {
       onView: placePins,
       canDrag: () => liveRef.current.mode === 'build' && liveRef.current.tool === null,

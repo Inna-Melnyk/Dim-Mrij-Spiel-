@@ -2,6 +2,7 @@
  * Career rules: shift schedule per level, performance, missed shifts, warnings, demotion, dismissal
  * and promotion requirements. Pure helpers; the game tick and the UI both use them.
  */
+import { isPublicHoliday } from './seasons';
 import { CAREERS } from '../data/catalog';
 import { CareerTaskDef, CareerTaskKind, DAILY_TASKS, LEVEL_TASKS } from '../data/careerTasks';
 import { CareerDef, CareerLevelDef, LifespanMode, SimCharacter, SkillKey } from '../types/game';
@@ -59,7 +60,7 @@ export function minShiftsForPromotion(level: CareerLevelDef, lifespan: LifespanM
 }
 
 export function isWorkDay(level: CareerLevelDef, day: number): boolean {
-  return level.workDays.includes(getWeekday(day));
+  return level.workDays.includes(getWeekday(day)) && !isPublicHoliday(day);
 }
 
 export function shiftHours(level: CareerLevelDef): number {

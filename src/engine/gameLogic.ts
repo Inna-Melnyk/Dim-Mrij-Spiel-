@@ -1,6 +1,8 @@
 import { formatDays, nextDayPhrase } from './weekdays';
 import { computeRoomIds } from './rooms';
 import { answerLetter, applyRemote, EVENT_KINDS, getContact, guestStay, neighbourSim, newsOf, visitorIdOf } from './contacts';
+import { CROP_SEASON, holidayOn, rollWeather, seasonOf } from './seasons';
+import { townLifeStep } from './outings';
 import { addTally, dailyLifeStep, hasPerk, leavesWithin, perkDecay, pressingNeed } from './dailyLife';
 import { homeCareStep, usableHouse } from './homeCare';
 import { chooseSocial, defenders, friendIdea, incomingLetter, quarrelReason, TAKES_SIDES } from './autonomy';
@@ -1664,7 +1666,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
   const res = stepWorld(prev, realDtSec);
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  return dailyLifeStep(prev, homeCareStep(prev, res, dt), dt);
+  return townLifeStep(prev, dailyLifeStep(prev, homeCareStep(prev, res, dt), dt), dt);
 }
 
 function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
@@ -1690,8 +1692,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
   const minutesTicked = clock.minutesTicked;
   let weather: WeatherType = prev.weather ?? 'sunny';
   if (clock.newDay) {
-    const roll = Math.random();
-    weather = roll < 0.58 ? 'sunny' : roll < 0.84 ? 'cloudy' : 'rain';
+    weather = rollWeather(day);
   }
   const currentDayTime = day * 24 + timeOfDay;
 
@@ -1718,7 +1719,8 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
     for (const pf of houseFurniture) {
       if (pf.gardenState && pf.gardenState.progress < 100) {
         if (weather === 'rain') pf.gardenState.watered = true;
-        const rate = pf.gardenState.watered ? CROP_PROGRESS_PER_MINUTE.watered : CROP_PROGRESS_PER_MINUTE.dry;
+        const rate =
+          (pf.gardenState.watered ? CROP_PROGRESS_PER_MINUTE.watered : CROP_PROGRESS_PER_MINUTE.dry) * CROP_SEASON[seasonOf(day)];
         const prevProg = pf.gardenState.progress;
         pf.gardenState.progress = Math.min(100, pf.gardenState.progress + dt * rate);
         if (prevProg < 100 && pf.gardenState.progress >= 100) {
@@ -1823,6 +1825,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
     const running = isActionRunning(currentAction) ? currentAction : null;
     const atWork =
       running?.hobbyKind === 'work_shift' ||
+      running?.hobbyKind === 'outing' ||
       running?.hobbyKind === 'school_day' ||
       running?.hobbyKind === 'daycare' ||
       running?.hobbyKind === 'part_time_shift';
@@ -2468,7 +2471,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
             const bed = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
             if (bed && bed.gardenState) {
               const details = calculateCropDetails(bed.gardenState.crop, skills.gardening.level);
-              const salePrice = Math.round(details.value * incomeMult);
+              const salePrice = Math.round(details.value * incomeMult * (holidayOn(day)?.id === 'harvest' ? 2 : 1));
               money += salePrice;
               stats.moneyEarned += salePrice;
               stats.plantsTended += 1;

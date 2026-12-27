@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { followSeason } from './season';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { riverX, TOWN_ROAD_WIDTH, TOWN_STREETS, TownHouseLook, TownLotDef } from '../data/town';
@@ -20,7 +21,7 @@ function createKit() {
   const mat = (c: string, r = 0.88) => {
     const k = `${c}|${r}`;
     let m = cache.get(k);
-    if (!m) cache.set(k, (m = new THREE.MeshStandardMaterial({ color: c, roughness: r })));
+    if (!m) cache.set(k, (m = followSeason(new THREE.MeshStandardMaterial({ color: c, roughness: r }), 'mixed')));
     return m;
   };
   const add = (p: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, cast = true) => {
@@ -132,7 +133,7 @@ function createKit() {
       o.receiveShadow = true;
       root.add(o);
     }
-    const soft = new THREE.MeshStandardMaterial({ roughness: 0.95 }),
+    const soft = followSeason(new THREE.MeshStandardMaterial({ roughness: 0.95 }), 'mixed'),
       blob = (b: Blob, o: THREE.Object3D) => {
         o.position.set(b.x, b.y, b.z);
         o.scale.setScalar(b.s);
@@ -152,7 +153,7 @@ function createKit() {
     };
     instances(
       mergeGeometries([cone(1.1, 1.8, 1.3), cone(0.88, 1.6, 2.2), cone(0.6, 1.4, 3.05)])!,
-      soft,
+      followSeason(new THREE.MeshStandardMaterial({ roughness: 0.95 }), 'pine'),
       pines,
       (t, o) => {
         o.position.set(t.x, t.y, t.z);

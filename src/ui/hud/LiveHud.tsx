@@ -30,7 +30,6 @@ interface Props {
   onDeliverBaby?: (simId: string) => void;
   onTogglePause: () => void;
   onSetSpeed: (speed: 1 | 2 | 3) => void;
-  onCycleWeather: () => void;
   onTap?: () => void;
 }
 
@@ -76,7 +75,6 @@ export const LiveHud: React.FC<Props> = ({
   onDeliverBaby,
   onTogglePause,
   onSetSpeed,
-  onCycleWeather,
   onTap,
 }) => {
   const prefs = useUiPrefs();
@@ -183,7 +181,6 @@ export const LiveHud: React.FC<Props> = ({
             variant="mobile"
             onTogglePause={onTogglePause}
             onSetSpeed={onSetSpeed}
-            onCycleWeather={onCycleWeather}
           />
         </div>
       </div>
@@ -223,7 +220,6 @@ export const LiveHud: React.FC<Props> = ({
       variant={useCompactClock ? 'compact' : 'default'}
       onTogglePause={onTogglePause}
       onSetSpeed={onSetSpeed}
-      onCycleWeather={onCycleWeather}
     />
   );
 

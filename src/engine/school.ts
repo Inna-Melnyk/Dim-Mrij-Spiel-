@@ -2,6 +2,7 @@
  * School rules, built like the career ones: classes start on schedule, pupils leave on their own,
  * and attendance, homework and projects move the grade. Pure helpers for the game tick and the UI.
  */
+import { isPublicHoliday } from './seasons';
 import { LifespanMode, SchoolGrade, SchoolProgress, SimCharacter } from '../types/game';
 import { ensureSchoolProgress, getSimAgeGroup, SCHOOL_SCHEDULES, SchoolScheduleDef } from './lifecycle';
 import { getWeekday, SCHOOL_DAYS } from './weekdays';
@@ -47,7 +48,7 @@ export function schoolSchedule(sim: SimCharacter): SchoolScheduleDef {
 }
 
 export function isSchoolDay(day: number): boolean {
-  return SCHOOL_DAYS.includes(getWeekday(day));
+  return SCHOOL_DAYS.includes(getWeekday(day)) && !isPublicHoliday(day);
 }
 
 const headingToSchool = (sim: SimCharacter) =>

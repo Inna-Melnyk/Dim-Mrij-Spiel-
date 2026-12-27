@@ -25,7 +25,7 @@ export type SimEmotionId =
   | 'stressed'
   | 'angry';
 
-export type WeatherType = 'sunny' | 'cloudy' | 'rain';
+export type WeatherType = 'sunny' | 'cloudy' | 'rain' | 'snow';
 
 export type TraitId =
   | 'creative'
@@ -388,6 +388,7 @@ export interface SimAction {
     | 'serve_meal'
     | 'eat_meal'
     | 'work_shift'
+    | 'outing'
     | 'change_look'
     | 'blow_candles'
     | 'baby_care'
@@ -402,6 +403,8 @@ export interface SimAction {
     | 'do_homework'
     | 'school_project'
     | 'help_homework';
+  /** A trip to a place in town, with whom */
+  outing?: { place: import('../data/outings').OutingId; withIds: string[]; friendId?: string };
   paintingStyle?: PaintingStyleId;
   cropType?: CropTypeId;
   projectType?: ProgrammingProjectTypeId;
@@ -736,6 +739,8 @@ export interface HomeMess {
 export interface HouseLayout {
   /** Dirt waiting to be cleaned */
   mess?: HomeMess[];
+  /** Built in winter, melts in spring */
+  snowman?: { x: number; z: number };
   name: string;
   gridSize: number; // 12
   floorTiles: Record<string, string>; // "x,z" -> "styleId" or "styleId|#rrggbb"
