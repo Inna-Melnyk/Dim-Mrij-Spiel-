@@ -34,8 +34,9 @@ import { CareerId, GameState, NeedKey, SimCharacter, SkillKey, ToddlerSkillKey }
 import { FurnitureIcon } from '../../components/FurnitureIcon';
 import { HudSection, PANEL_MAX_H, PANEL_MIN_H } from '../uiPrefs';
 import { useT } from '../i18n';
-import { formatDays, getWeekday, PART_TIME_DAYS, SCHOOL_DAYS, weekdayShortByIndex } from '../../engine/weekdays';
-import { careerLevelDef, getWorkCall, hoursToNextShift, isWorkDay, PERF, pad2, promotionCheck } from '../../engine/career';
+import { formatDays, getWeekday, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName, weekdayShortByIndex } from '../../engine/weekdays';
+import { careerTaskLabel, careerTaskProgress } from '../../data/careerTasks';
+import { careerLevelDef, dailyTask, getWorkCall, isDayOff, nextBookableDay, vacationLeft, hoursToNextShift, isWorkDay, PERF, pad2, promotionCheck } from '../../engine/career';
 import { EMOTION_ICON, SimPortrait } from './SimPortrait';
 
 interface Props {
@@ -53,6 +54,7 @@ interface Props {
   onOpenSocialDrawer: () => void;
   onOpenFamilyTree?: () => void;
   onGoToWork: (simId: string) => void;
+  onDayOff: (simId: string, change: 'book' | 'cancel') => void;
   onGoToSchool?: (simId: string) => void;
   onDoHomework?: (simId: string) => void;
   onGoToPartTimeJob?: (simId: string) => void;
@@ -112,6 +114,7 @@ export const SimInfoPanel: React.FC<Props> = ({
   onOpenSocialDrawer,
   onOpenFamilyTree,
   onGoToWork,
+  onDayOff,
   onGoToSchool,
   onDoHomework,
   onGoToPartTimeJob,
@@ -508,6 +511,8 @@ export const SimInfoPanel: React.FC<Props> = ({
         ? L('Зміна почалася', 'Shift has started')
         : until < 1
         ? L(`Зміна за ${Math.max(1, Math.round(until * 60))} хв`, `Work in ${Math.max(1, Math.round(until * 60))} min`)
+        : until >= 48
+        ? L(`Зміна за ${Math.round(until / 24)} дн.`, `Work in ${Math.round(until / 24)} days`)
         : L(`Зміна за ${Math.round(until)} год`, `Work in ${Math.round(until)} h`);
     const status = atWork
       ? (sim.currentAction?.elapsedSec ?? 0) > 0
@@ -519,11 +524,19 @@ export const SimInfoPanel: React.FC<Props> = ({
     // Five performance bands; the word and the marker colour follow the band
     const bandIdx = Math.min(4, Math.floor(perf / 20));
     const band = PERF_BANDS[bandIdx];
+    const daysOff = [...(sim.careerDaysOff ?? [])].sort((a, b) => a.day - b.day);
+    const vacation = vacationLeft(sim);
+    const canBook = nextBookableDay(sim, state.day, now) !== null;
+    const daily = dailyTask(sim, state.day);
+    const dailyState = sim.careerDaily?.day === state.day ? sim.careerDaily : { progress: 0, done: false };
     const checks = promo
       ? [
           { ok: promo.perfOk, text: t('performance'), val: `${perf}/${PERF.promoteAt}%` },
           { ok: promo.shiftsOk, text: L('Відпрацьовані зміни', 'Shifts worked'), val: `${Math.min(promo.shiftsDone, promo.shiftsNeeded)}/${promo.shiftsNeeded}` },
           { ok: promo.skillOk, text: `${L('Навичка', 'Skill')}: ${tr.skill(career.primarySkill)}`, val: `${promo.skillNow}/${promo.next.reqSkillLevel}` },
+          ...(promo.task
+            ? [{ ok: promo.taskOk, text: careerTaskLabel(promo.task, tr.lang), val: careerTaskProgress(promo.task, promo.taskProgress, tr.lang) }]
+            : []),
         ]
       : [];
     body = (
@@ -562,16 +575,21 @@ export const SimInfoPanel: React.FC<Props> = ({
               {pad2(lvl.shiftStart)}–{pad2(lvl.shiftEnd)}
             </div>
             <div className="mt-0.5 flex justify-end gap-[5px] text-[10px] font-bold" title={formatDays(lvl.workDays, tr.lang)}>
-              {[0, 1, 2, 3, 4, 5, 6].map((d) => (
-                <span
-                  key={d}
-                  className={`border-b-2 ${lvl.workDays.includes(d) ? 'text-emerald-300' : 'text-slate-600'} ${
-                    d === wd ? 'border-white' : 'border-transparent'
-                  }`}
-                >
-                  {weekdayShortByIndex(d, tr.lang).slice(0, tr.lang === 'en' ? 1 : 2)}
-                </span>
-              ))}
+              {[0, 1, 2, 3, 4, 5, 6].map((d) => {
+                // Letters stand for the coming seven days; amber = booked off
+                const off = isDayOff(sim, state.day + ((d - wd + 7) % 7));
+                const works = lvl.workDays.includes(d);
+                return (
+                  <span
+                    key={d}
+                    className={`border-b-2 ${works ? (off ? 'text-amber-300' : 'text-emerald-300') : 'text-slate-600'} ${
+                      d === wd ? 'border-white' : 'border-transparent'
+                    }`}
+                  >
+                    {weekdayShortByIndex(d, tr.lang).slice(0, tr.lang === 'en' ? 1 : 2)}
+                  </span>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -641,6 +659,48 @@ export const SimInfoPanel: React.FC<Props> = ({
             {t('topOfCareer')}
           </div>
         )}
+
+        {/* Small daily task */}
+        <div className="flex items-center gap-2 pt-2 border-t border-white/10 text-[11px]">
+          <span className="min-w-0 flex-1 truncate text-slate-400">
+            {L('Сьогодні', 'Today')}:{' '}
+            <span className={dailyState.done ? 'text-slate-400' : 'font-bold text-white'}>{careerTaskLabel(daily, tr.lang)}</span>
+          </span>
+          <span className={`shrink-0 font-bold font-mono-num ${dailyState.done ? 'text-emerald-300' : 'text-slate-300'}`}>
+            {dailyState.done ? `✓ +${PERF.daily}%` : careerTaskProgress(daily, dailyState.progress, tr.lang)}
+          </span>
+        </div>
+
+        {/* Days off */}
+        <div className="flex items-center gap-2 text-[11px]">
+          <div className="min-w-0 flex-1 truncate text-slate-400">
+            {L('Відпустка', 'Vacation')}: <span className="font-bold text-white">{vacation} {L('дн.', 'd')}</span>
+            {daysOff.length > 0 && (
+              <span className="text-amber-300">
+                {' · '}
+                {L('вільні', 'off')}: {daysOff.map((d) => weekdayName(d.day, tr.lang, true) + (d.paid ? '' : '*')).join(', ')}
+              </span>
+            )}
+          </div>
+          {daysOff.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onDayOff(sim.id, 'cancel')}
+              className="hud-press shrink-0 h-8 px-2.5 rounded-lg bg-white/8 hover:bg-white/15 text-slate-200 font-bold cursor-pointer"
+            >
+              {L('Скасувати', 'Cancel')}
+            </button>
+          )}
+          {canBook && (
+            <button
+              type="button"
+              onClick={() => onDayOff(sim.id, 'book')}
+              className="hud-press shrink-0 h-8 px-2.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-100 font-bold cursor-pointer"
+            >
+              {vacation > 0 ? L('Взяти день', 'Take a day') : L('Без оплати', 'Unpaid day')}
+            </button>
+          )}
+        </div>
       </div>
     );
     }
@@ -918,7 +978,7 @@ export const SimInfoPanel: React.FC<Props> = ({
 
   // A working adult's career card (week, performance, promotion checklist) needs its full height
   const careerCard = section === 'career' && AGE_STAGE_META[getSimAgeGroup(sim)].canWorkFullTime && !sim.isRetired && !sim.isUnemployed;
-  const panelHeight = fixedLow ? (mobile ? 126 : PANEL_MIN_H) : careerCard ? Math.max(height, 236) : height;
+  const panelHeight = fixedLow ? (mobile ? 126 : PANEL_MIN_H) : careerCard ? Math.min(Math.max(height, 316), Math.max(150, window.innerHeight / hudScale - (mobile ? 190 : 90))) : height;
 
   return (
     <section

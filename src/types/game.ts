@@ -453,6 +453,16 @@ export interface SimCharacter {
   careerReminderDay?: number;
   careerDepartDay?: number;
   careerMissedDay?: number;
+  /** Progress of the current level's promotion task (minutes or times). */
+  careerTaskProgress?: number;
+  /** Today's small task; starts over every day. */
+  careerDaily?: { day: number; progress: number; done: boolean };
+  /** Paid days off still available (undefined = the starting allowance). */
+  careerVacationDays?: number;
+  /** Working days the player has booked off. */
+  careerDaysOff?: { day: number; paid: boolean }[];
+  /** Last day that was taken off. */
+  careerDayOffDay?: number;
   moodlets?: SimMoodlet[];
   memories?: SimMemory[];
   isVisitor?: boolean;
