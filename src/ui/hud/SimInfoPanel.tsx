@@ -1160,7 +1160,7 @@ export const SimInfoPanel: React.FC<Props> = ({
   // Every section follows the height the player set; tall content scrolls. Never taller than the screen allows
   const panelHeight = fixedLow
     ? mobile
-      ? 126
+      ? 154
       : PANEL_MIN_H
     : Math.min(section === 'wishes' ? Math.max(height, 236) : height, Math.max(PANEL_MIN_H, window.innerHeight / hudScale - (mobile ? 190 : 90)));
 

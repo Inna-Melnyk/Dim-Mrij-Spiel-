@@ -36,7 +36,7 @@ interface Props {
   onAutopay: (on: boolean) => void;
   onClaimEvent: (event: GameEvent) => void;
   onInstallPack: (packId: string) => void;
-  onImportHouseCode: (code: string) => boolean;
+  onImportHouseCode: (code: string) => string | null;
   onClose: () => void;
 }
 
@@ -482,10 +482,11 @@ const Organize: React.FC<Props> = ({ state, activeSim, onPlanEvent, onCancelEven
   );
 };
 
-const Blueprint: React.FC<{ state: GameState; onImport: (code: string) => boolean }> = ({ state, onImport }) => {
+const Blueprint: React.FC<{ state: GameState; onImport: (code: string) => string | null }> = ({ state, onImport }) => {
   const [copiedCode, setCopiedCode] = useState(false);
   const [importCode, setImportCode] = useState('');
   const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [importFailed, setImportFailed] = useState(false);
   const handleCopyBlueprint = () => {
     navigator.clipboard?.writeText(encodeHouseBlueprint(state.house)).catch(() => {});
     setCopiedCode(true);
@@ -493,25 +494,26 @@ const Blueprint: React.FC<{ state: GameState; onImport: (code: string) => boolea
   };
   const handleImport = () => {
     if (!importCode.trim()) return;
-    const ok = onImport(importCode);
-    setImportStatus(ok ? 'Будинок друга успішно завантажено!' : 'Неправильний код будинку. Він починається з DM1:');
-    if (ok) setImportCode('');
+    const problem = onImport(importCode);
+    setImportFailed(Boolean(problem));
+    setImportStatus(problem ?? 'Будинок друга вже ваш!');
+    if (!problem) setImportCode('');
   };
   return (
     <div className="space-y-3">
-      <p className="text-xs text-slate-400 leading-relaxed">Скопіюйте код свого дому для друга або вставте код, який надіслали вам. Імпорт замінить ваш теперішній будинок.</p>
+      <p className="text-xs text-slate-400 leading-relaxed">Скопіюйте код свого дому для друга або вставте код, який надіслали вам. Він стане на місце вашого теперішнього будинку; різницю в ціні треба доплатити.</p>
       <button type="button" onClick={handleCopyBlueprint} className="hud-press w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[13px] font-extrabold flex items-center justify-center gap-2 cursor-pointer">
         {copiedCode ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
         {copiedCode ? 'Код скопійовано' : 'Скопіювати код мого дому'}
       </button>
       <div className="flex gap-2">
-        <input type="text" value={importCode} onChange={(e) => setImportCode(e.target.value)} placeholder="Код друга (DM1:...)" aria-label="Код будинку друга" className="min-w-0 flex-1 min-h-[44px] px-3 rounded-xl bg-white/5 border border-white/12 text-base text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-400" />
+        <input type="text" value={importCode} onChange={(e) => setImportCode(e.target.value)} placeholder="Код друга (DM2:...)" aria-label="Код будинку друга" className="min-w-0 flex-1 min-h-[44px] px-3 rounded-xl bg-white/5 border border-white/12 text-base text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-400" />
         <button type="button" onClick={handleImport} className="hud-press min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
           <Upload className="w-4 h-4" />
           Імпорт
         </button>
       </div>
-      {importStatus && <p className="text-xs text-emerald-300">{importStatus}</p>}
+      {importStatus && <p className={`text-xs ${importFailed ? 'text-rose-300' : 'text-emerald-300'}`}>{importStatus}</p>}
     </div>
   );
 };

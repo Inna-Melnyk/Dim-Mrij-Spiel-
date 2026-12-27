@@ -64,8 +64,22 @@ export function nextAloneHour(sims: SimCharacter[], day: number, from: number): 
   return null;
 }
 
-/** What the nanny should do next, most urgent first; null when every little one is content. */
-export function nannyNextCare(sims: SimCharacter[]): { baby: SimCharacter; kind: BabyCareKind } | null {
+interface CareLimits {
+  feed: number;
+  feedAsleep: number;
+  diaper: number;
+  rock: number;
+  coo: number;
+}
+const NANNY_LIMITS: CareLimits = { feed: 60, feedAsleep: 25, diaper: 55, rock: 45, coo: 65 };
+/** The family steps in a little later than the nanny, so that the player can be first */
+export const FAMILY_LIMITS: CareLimits = { feed: 48, feedAsleep: 24, diaper: 42, rock: 32, coo: 42 };
+
+/** What a little one needs next, most urgent first (the lower the score, the more urgent); null when all are content. */
+export function nextCare(
+  sims: SimCharacter[],
+  limits: CareLimits = NANNY_LIMITS
+): { baby: SimCharacter; kind: BabyCareKind; score: number } | null {
   let best: { baby: SimCharacter; kind: BabyCareKind; score: number } | null = null;
   const consider = (baby: SimCharacter, kind: BabyCareKind, need: number, limit: number) => {
     const score = need - limit;
@@ -75,13 +89,30 @@ export function nannyNextCare(sims: SimCharacter[]): { baby: SimCharacter; kind:
     // Let them sleep unless they are really hungry
     const asleep = baby.currentAction?.animation === 'sleep' && baby.currentAction.elapsedSec > 0;
     const n = baby.needs;
-    consider(baby, 'feed', n.hunger, asleep ? 25 : 60);
+    consider(baby, 'feed', n.hunger, asleep ? limits.feedAsleep : limits.feed);
     if (asleep) continue;
-    consider(baby, 'diaper', Math.min(n.hygiene, n.bladder ?? 85), 55);
-    if (getSimAgeGroup(baby) !== 'toddler') consider(baby, 'rock', n.energy, 45);
-    consider(baby, 'coo', Math.min(n.social, n.fun), 65);
+    consider(baby, 'diaper', Math.min(n.hygiene, n.bladder ?? 85), limits.diaper);
+    if (getSimAgeGroup(baby) !== 'toddler') consider(baby, 'rock', n.energy, limits.rock);
+    consider(baby, 'coo', Math.min(n.social, n.fun), limits.coo);
   }
   return best;
+}
+
+/** Somebody at home who can see to a crying little one now; a sleeper only gets up when it is urgent. */
+export function freeCarer(sims: SimCharacter[], urgent: boolean): SimCharacter | undefined {
+  const fit = sims.filter(
+    (s) =>
+      isCarer(s) &&
+      !isLeavingOrAway(s) &&
+      !s.actionQueue?.length &&
+      (s.needs.bladder ?? 85) > 12 &&
+      s.needs.hunger > 8 &&
+      s.needs.energy > 8
+  );
+  return (
+    fit.find((s) => !s.currentAction && !(s.path?.length ?? 0)) ??
+    (urgent ? fit.find((s) => s.currentAction?.animation === 'sleep') : undefined)
+  );
 }
 
 export const CARE_LABEL: Record<BabyCareKind, string> = {
