@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Angry, Frown, Heart, LucideIcon, Meh, Smile, Sparkles, Star, UserX, Zap, Briefcase, GraduationCap } from 'lucide-react';
+import { AwayPlace } from '../../engine/gameTime';
+import { Angry, Frown, Heart, LucideIcon, Meh, Smile, Sparkles, Star, UserX, Zap, Briefcase, GraduationCap, Baby } from 'lucide-react';
 import { SimAppearance, SimEmotionId } from '../../types/game';
 import { getCachedPortrait, requestPortrait } from '../../three/portraits';
 
@@ -45,12 +46,12 @@ interface Props {
   active?: boolean;
   dimmed?: boolean;
   /** Off the lot: grey portrait with a briefcase or school badge instead of the mood */
-  away?: 'work' | 'school' | null;
+  away?: AwayPlace | null;
 }
 
 export const SimPortrait: React.FC<Props> = ({ appearance, name, size, emotionId, emotionColor, active, dimmed, away }) => {
   const url = usePortrait(appearance);
-  const EmoIcon = away ? (away === 'school' ? GraduationCap : Briefcase) : emotionId ? EMOTION_ICON[emotionId] : null;
+  const EmoIcon = away ? (away === 'school' ? GraduationCap : away === 'daycare' ? Baby : Briefcase) : emotionId ? EMOTION_ICON[emotionId] : null;
   const ring = away ? '#64748b' : emotionColor;
   const badge = Math.max(18, Math.round(size * 0.34));
   return (

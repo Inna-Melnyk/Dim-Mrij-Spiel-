@@ -884,7 +884,7 @@ export default function App() {
       if (!sim?.currentAction || !place) return false;
       const back = cur.timeOfDay + (sim.currentAction.durationSec - sim.currentAction.elapsedSec) / 60;
       pushToast(
-        `${sim.name.split(' ')[0]} ${place === 'school' ? 'у школі' : 'на роботі'}`,
+        `${sim.name.split(' ')[0]} ${place === 'school' ? 'у школі' : place === 'daycare' ? 'у садочку' : 'на роботі'}`,
         `Повернеться о ${pad2(Math.round(back * 60) / 60)}`,
         'info'
       );
@@ -2582,7 +2582,7 @@ export default function App() {
     setContextMenu({
       kind: 'sim',
       title: target.name,
-      subtitle: target.isVisitor ? 'Гість у вашому домі' : target.careerTitle,
+      subtitle: target.isNanny ? 'Доглядає малюків' : target.isVisitor ? 'Гість у вашому домі' : target.careerTitle,
       screenX,
       screenY,
       targetSimId: simId,
@@ -3366,6 +3366,19 @@ export default function App() {
     pushToast(`${sim.name.split(' ')[0]}: ${label}`, `до ${pad2(lvl.shiftEnd)} · +§${lvl.salary}`, 'info');
   };
 
+  /** Childcare switches: daycare for one toddler, the nanny for the whole household. */
+  const handleToggleDaycare = (simId: string) => {
+    soundEngine.playTap();
+    setState((prev) => ({
+      ...prev,
+      sims: prev.sims.map((s) => (s.id === simId ? { ...s, daycare: !s.daycare } : s)),
+    }));
+  };
+  const handleToggleNanny = () => {
+    soundEngine.playTap();
+    setState((prev) => ({ ...prev, childcare: { ...prev.childcare, nannyOn: !prev.childcare?.nannyOn } }));
+  };
+
   /** Back to work before the baby is a toddler. */
   const handleEndLeave = (simId: string) => {
     soundEngine.playTap();
@@ -3902,7 +3915,7 @@ export default function App() {
   const handleInviteFriend = (friend: FriendProfile) => {
     soundEngine.playTap();
     setState((prev) => {
-      const withoutOldVisitor = prev.sims.filter((s) => !s.isVisitor);
+      const withoutOldVisitor = prev.sims.filter((s) => !s.isVisitor || s.isNanny);
       const visitorSim: SimCharacter = {
         id: `visitor_${friend.id}`,
         name: friend.name,
@@ -3945,7 +3958,7 @@ export default function App() {
       friends: prev.friends.map((f) =>
         f.id === friendId ? { ...f, friendship: Math.min(100, f.friendship + 10) } : f
       ),
-      sims: prev.sims.map((s, idx) => ({
+      sims: prev.sims.filter((s) => !s.isNanny).map((s, idx) => ({
         ...s,
         x: 4 + idx * 1.1,
         z: 6.5,
@@ -5173,6 +5186,8 @@ export default function App() {
           onGoToWork={handleGoToWork}
           onDayOff={handleDayOff}
           onEndLeave={handleEndLeave}
+          onToggleDaycare={handleToggleDaycare}
+          onToggleNanny={handleToggleNanny}
           onGoToSchool={handleGoToSchool}
           onDoHomework={(id) => handleDoHomework(id)}
           onGoToPartTimeJob={handleGoToPartTimeJob}

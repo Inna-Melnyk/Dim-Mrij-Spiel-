@@ -131,7 +131,7 @@ function buildBus(): Model {
 function rideOf(sim: SimCharacter): string | null {
   const kind = sim.currentAction?.hobbyKind;
   if (sim.isVisitor) return null;
-  if (kind === 'school_day') return 'bus';
+  if (kind === 'school_day' || kind === 'daycare') return 'bus';
   return kind === 'work_shift' && careerLevelDef(sim).car ? sim.id : null;
 }
 
@@ -145,7 +145,7 @@ function needsRide(sim: SimCharacter, speed: number): boolean {
   return perSec > 0 && (a.durationSec - a.elapsedSec) / perSec < DRIVE_SEC / (HURRY[speed] ?? 1);
 }
 
-/** Company cars for senior posts and one school bus for all pupils: to the gate and back. */
+/** Company cars for senior posts and one school bus for all pupils and daycare toddlers: to the gate and back. */
 export class GateVehicles {
   private cars = new Map<string, Car>();
   private lastMs = performance.now();

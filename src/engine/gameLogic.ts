@@ -1,5 +1,15 @@
 import { formatDays, nextDayPhrase } from './weekdays';
 import {
+  carerAtHome,
+  CARE_LABEL,
+  DAYCARE,
+  littleOnesHome,
+  NANNY_ID,
+  NANNY_PER_HOUR,
+  nannyNextCare,
+  nextAloneHour,
+} from './childcare';
+import {
   isPupil,
   isSchoolDay,
   SCHOOL_DEPART_BEFORE_H,
@@ -81,6 +91,7 @@ import {
   pickCarrierForBaby,
   SCHOOL_PROJECTS,
   SCHOOL_SCHEDULES,
+  ensureToddlerSkills,
   TODDLER_SKILL_META,
   transitionSimToNextStage,
   unlockInfantMilestone,
@@ -96,7 +107,7 @@ import {
   PROGRAMMING_PROJECTS,
   TRAIT_META,
 } from '../data/catalog';
-import {
+import { createEmptySkills,
   ACHIEVEMENTS,
   BUILTIN_SCENARIOS,
   LOT_LAYOUT_VERSION,
@@ -460,6 +471,49 @@ export function getMealQualityLabel(q: 'home' | 'tasty' | 'chef'): string {
     default:
       return 'Домашня';
   }
+}
+
+/** The nanny is a friendly visitor who only looks after the little ones. */
+function createNanny(x: number, z: number, now: number): SimCharacter {
+  return {
+    id: NANNY_ID,
+    name: 'Няня Марта',
+    aspiration: 'Няня',
+    traits: ['friendly'],
+    appearance: {
+      gender: 'female',
+      ageGroup: 'adult',
+      bodyBuild: 'average',
+      faceShape: 'round',
+      eyeColor: '#6b4a2f',
+      eyebrowStyle: 'natural',
+      lipColor: '#c97a72',
+      facialHair: 'none',
+      skinTone: '#eec3a0',
+      hairStyle: 'bun',
+      hairColor: '#8a5a3a',
+      topColor: '#7fb7a6',
+      bottomColor: '#4b5563',
+      shoeColor: '#f8fafc',
+      outfitStyle: 'casual',
+      accessory: 'none',
+    },
+    needs: { energy: 90, hunger: 90, bladder: 90, fun: 90, social: 90, hygiene: 90, comfort: 90 },
+    skills: createEmptySkills(),
+    x,
+    z,
+    rotationY: Math.PI,
+    targetX: x,
+    targetZ: z,
+    path: [],
+    currentAction: null,
+    actionQueue: [],
+    careerLevel: 1,
+    careerTitle: 'Няня',
+    isVisitor: true,
+    isNanny: true,
+    nannySince: now,
+  };
 }
 
 function hydrateSim(sim: SimCharacter, fallback: SimCharacter): SimCharacter {
@@ -1676,6 +1730,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     const atWork =
       running?.hobbyKind === 'work_shift' ||
       running?.hobbyKind === 'school_day' ||
+      running?.hobbyKind === 'daycare' ||
       running?.hobbyKind === 'part_time_shift';
     const asleep = running?.animation === 'sleep';
     Object.assign(
@@ -1689,6 +1744,10 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
           hygiene: hasNeat ? 0.65 : 1,
           ...(asleep ? SLEEP_DECAY : {}),
           ...(atWork ? AT_WORK_DECAY : {}),
+          // Daycare looks after everything
+          ...(running?.hobbyKind === 'daycare'
+            ? { hunger: 0, bladder: 0, energy: 0, hygiene: 0, social: 0, fun: 0, comfort: 0 }
+            : {}),
         },
         paused: running ? needsRestoredBy(running) : undefined,
       })
@@ -1887,6 +1946,10 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
         currentAction = { ...currentAction, durationSec: Math.max(30, Math.round((end - timeOfDay) * 60)) };
       }
 
+      if (currentAction.hobbyKind === 'daycare' && currentAction.elapsedSec === 0) {
+        currentAction = { ...currentAction, durationSec: Math.max(30, Math.round((DAYCARE.end - timeOfDay) * 60)) };
+      }
+
       const nextElapsed = currentAction.elapsedSec + dt;
       const frac = Math.min(dt, currentAction.durationSec - currentAction.elapsedSec) / currentAction.durationSec;
 
@@ -1954,7 +2017,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
 
       if (nextElapsed >= currentAction.durationSec) {
         // Complete action!
-        if (!sim.isVisitor) {
+        if (!sim.isVisitor || sim.isNanny) {
           // 0. Career Work Shift completion & promotions!
           if (currentAction.hobbyKind === 'work_shift') {
             const career = getCareerDef(sim.careerId);
@@ -2100,6 +2163,29 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
             feedbacks.push(
               floatingText('school', x, 2.15, z, res.gradeImproved ? `★ Оцінка ${school.grade}!` : `🎓 Школа: ${school.grade}`, res.gradeImproved ? '#fbbf24' : '#38bdf8')
             );
+          }
+
+          // 1B2. A day at daycare: fed, washed and a little cleverer
+          else if (currentAction.hobbyKind === 'daycare') {
+            needs.hunger = Math.max(needs.hunger, 80);
+            needs.bladder = Math.max(needs.bladder, 85);
+            needs.hygiene = Math.max(needs.hygiene, 75);
+            needs.social = 95;
+            needs.fun = 90;
+            const known = ensureToddlerSkills(sim);
+            const weakest = (Object.keys(known) as ToddlerSkillKey[])
+              .sort((a, b) => known[a].level - known[b].level || known[a].xp - known[b].xp)
+              .slice(0, 2);
+            toddlerSkillXpDeltas.set(
+              sim.id,
+              weakest.map((skill) => ({ skill, xp: toddlerXpForMinutes(known[skill].level, 30) }))
+            );
+            moodlets = appendMoodlet(moodlets, 'happy', 'День у садочку', currentDayTime, 5);
+            events.push({
+              title: `${sim.name.split(' ')[0]} повернувся(лась) із садочка`,
+              subtitle: `Навчався(лась): ${weakest.map((k) => TODDLER_SKILL_META[k].label.toLowerCase()).join(', ')}`,
+              kind: 'success',
+            });
           }
 
           // 1C. Teen Part-Time Job Shift Completion (15:00–19:00)
@@ -2788,7 +2874,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
               });
               babyCareDeltas.set(currentAction.targetSimId, merged);
 
-              if (baby) {
+              if (baby && !sim.isNanny) {
                 const existingRel = getRelationship(relationships, sim.id, baby.id);
                 const updatedRel: SimRelationship = {
                   ...existingRel,
@@ -2916,7 +3002,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
       }
     } else if (!isWalkingNow && !currentAction && actionQueue.length > 0) {
       advanceToNextQueued();
-    } else if (!isWalkingNow && !currentAction && canWalkFreely) {
+    } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny) {
       // Emotion- & need-aware autonomy (only when completely idle with empty queue!)
       const lowestNeed = (Object.entries(needs) as Array<[keyof typeof needs, number]>).sort((a, b) => a[1] - b[1])[0];
       if (!sim.isVisitor && lowestNeed[1] < 32 && Math.random() < dt * 0.34) {
@@ -3746,8 +3832,160 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     }
   }
 
+  // Daycare for toddlers on weekdays, and a nanny for whoever would be left at home alone
+  let childcare = prev.childcare;
+  if (!isVisiting) {
+    const careHouse: HouseLayout = { ...prev.house, furniture: houseFurniture };
+    const gate = { x: LOT_GATE_CELL.x + 0.5, z: LOT_GATE_CELL.z + 0.5 };
+
+    if (
+      isSchoolDay(day) &&
+      timeOfDay >= DAYCARE.start - DAYCARE.departBefore &&
+      timeOfDay < DAYCARE.lastCall
+    ) {
+      finalSims = finalSims.map((s) => {
+        if (!s.daycare || s.isVisitor || s.daycareDay === day || getSimAgeGroup(s) !== 'toddler') return s;
+        const trip: SimAction = {
+          id: `daycare_${day}_${s.id}`,
+          label: 'Садочок',
+          targetX: gate.x,
+          targetZ: gate.z,
+          durationSec: Math.max(30, Math.round((DAYCARE.end - timeOfDay) * 60)),
+          elapsedSec: 0,
+          needEffects: {},
+          animation: 'idle',
+          hobbyKind: 'daycare',
+        };
+        const prepared = prepareActionStart({ ...s, carryingProp: null }, trip, careHouse, finalSims);
+        money = Math.max(0, money - DAYCARE.price);
+        events.push({
+          title: `${s.name.split(' ')[0]} їде в садочок`,
+          subtitle: `До ${pad2(DAYCARE.end)} · −§${DAYCARE.price}`,
+          kind: 'info',
+        });
+        return {
+          ...s,
+          carryingProp: null,
+          currentAction: prepared.action,
+          targetX: prepared.targetX,
+          targetZ: prepared.targetZ,
+          path: prepared.path,
+          actionQueue: [],
+          daycareDay: day,
+        };
+      });
+    }
+
+    const kidsHome = littleOnesHome(finalSims);
+    const alone = kidsHome.length > 0 && !carerAtHome(finalSims);
+    const nanny = finalSims.find((s) => s.isNanny);
+    const kidNames = kidsHome.map((s) => s.name.split(' ')[0]).join(', ');
+
+    if (alone && childcare?.nannyOn) {
+      if (!nanny) {
+        finalSims = [...finalSims, createNanny(gate.x, gate.z, currentDayTime)];
+        events.push({ title: 'Прийшла няня', subtitle: `Догляне: ${kidNames} · §${NANNY_PER_HOUR} за годину`, kind: 'info' });
+      } else {
+        finalSims = finalSims.map((s) => {
+          if (!s.isNanny) return s;
+          const rested = { ...s, needs: { ...s.needs, energy: 90, hunger: 90, bladder: 90, fun: 90, social: 90, hygiene: 90, comfort: 90 } };
+          if (s.currentAction?.isWalkOnly) return { ...rested, currentAction: null, path: [], targetX: s.x, targetZ: s.z };
+          if (s.currentAction) return rested;
+          const care = nannyNextCare(finalSims);
+          if (!care) return rested;
+          const stage = getSimAgeGroup(care.baby);
+          const crib =
+            stage === 'toddler'
+              ? undefined
+              : houseFurniture.find((f) => f.catalogId === (stage === 'newborn' ? 'baby_bassinet' : 'baby_crib')) ??
+                houseFurniture.find((f) => f.catalogId === 'baby_bassinet' || f.catalogId === 'baby_crib');
+          const dx = s.x - care.baby.x;
+          const dz = s.z - care.baby.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          const act: SimAction = {
+            id: `baby_${care.kind}_${Date.now()}`,
+            label: `${CARE_LABEL[care.kind]} (${care.baby.name.split(' ')[0]})`,
+            furnitureId: crib?.instanceId,
+            targetSimId: care.baby.id,
+            targetX: clampLotX(care.baby.x + (dx / dist) * 0.78, 0.6),
+            targetZ: clampLotZ(care.baby.z + (dz / dist) * 0.78, 0.6),
+            durationSec: 4,
+            elapsedSec: 0,
+            needEffects: {},
+            animation: care.kind === 'coo' ? 'talk' : 'hug',
+            hobbyKind: 'baby_care',
+            babyCareKind: care.kind,
+          };
+          const prepared = prepareActionStart(rested, act, careHouse, finalSims);
+          return {
+            ...rested,
+            currentAction: prepared.action,
+            targetX: prepared.targetX,
+            targetZ: prepared.targetZ,
+            path: prepared.path,
+          };
+        });
+      }
+    } else if (nanny) {
+      // Somebody is back (or the nanny was called off): she gets paid at the gate and leaves
+      const atGate = Math.hypot(nanny.x - gate.x, nanny.z - gate.z) < 0.6;
+      if (atGate) {
+        const hours = Math.max(1, Math.round(currentDayTime - (nanny.nannySince ?? currentDayTime)));
+        const fee = hours * NANNY_PER_HOUR;
+        money = Math.max(0, money - fee);
+        finalSims = finalSims.filter((s) => !s.isNanny);
+        events.push({ title: `Няня пішла: −§${fee}`, subtitle: `Доглядала ${hours} год`, kind: 'info' });
+      } else if (!nanny.currentAction?.isWalkOnly) {
+        const walk: SimAction = {
+          id: `nanny_home_${day}`,
+          label: 'Іде додому',
+          targetX: gate.x,
+          targetZ: gate.z,
+          durationSec: 0.25,
+          elapsedSec: 0,
+          needEffects: {},
+          animation: 'idle',
+          isWalkOnly: true,
+        };
+        const prepared = prepareActionStart(nanny, walk, careHouse, finalSims);
+        finalSims = finalSims.map((s) =>
+          s.isNanny
+            ? { ...s, currentAction: prepared.action, targetX: prepared.targetX, targetZ: prepared.targetZ, path: prepared.path, actionQueue: [] }
+            : s
+        );
+      }
+    } else if (alone && childcare?.aloneDay !== day) {
+      childcare = { ...childcare, aloneDay: day };
+      events.push({
+        title: `${kidNames}: удома без нагляду!`,
+        subtitle: 'Увімкніть няню у вкладці «Догляд»',
+        kind: 'warning',
+      });
+      const parents = new Set(kidsHome.flatMap((k) => k.parentIds ?? []));
+      finalSims = finalSims.map((s) =>
+        parents.has(s.id)
+          ? { ...s, moodlets: appendMoodlet(s.moodlets, 'stressed', 'Малюк удома без нагляду', currentDayTime, 4) }
+          : s
+      );
+    }
+
+    // A word of warning an hour and a half before it happens
+    if (!childcare?.nannyOn && !alone && childcare?.warnedDay !== day && kidsHome.length > 0) {
+      const hour = nextAloneHour(finalSims, day, timeOfDay);
+      if (hour !== null && hour - timeOfDay <= 1.5) {
+        childcare = { ...childcare, warnedDay: day };
+        events.push({
+          title: `О ${pad2(hour)} нікому буде доглянути: ${kidNames}`,
+          subtitle: 'Няня або садочок — у вкладці «Догляд» малюка',
+          kind: 'warning',
+        });
+      }
+    }
+  }
+
   let nextState: GameState = {
     ...prev,
+    childcare,
     money,
     day,
     timeOfDay,

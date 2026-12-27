@@ -1,5 +1,6 @@
 import React, { useState, useSyncExternalStore } from 'react';
 import { getWorkCall } from '../../engine/career';
+import { isLittleOne } from '../../engine/childcare';
 import { getSchoolCall, isPupil } from '../../engine/school';
 import { AGE_STAGE_META, getSimAgeGroup } from '../../engine/lifecycle';
 import { ActiveDrawer, GameState } from '../../types/game';
@@ -16,6 +17,8 @@ interface Props {
   onOpenDrawer: (d: ActiveDrawer) => void;
   onGoToWork: (simId: string) => void;
   onEndLeave: (simId: string) => void;
+  onToggleDaycare: (simId: string) => void;
+  onToggleNanny: () => void;
   onDayOff: (simId: string, change: 'book' | 'cancel') => void;
   onGoToSchool?: (simId: string) => void;
   onDoHomework?: (simId: string) => void;
@@ -58,6 +61,8 @@ export const LiveHud: React.FC<Props> = ({
   onGoToWork,
   onDayOff,
   onEndLeave,
+  onToggleDaycare,
+  onToggleNanny,
   onGoToSchool,
   onDoHomework,
   onGoToPartTimeJob,
@@ -138,6 +143,8 @@ export const LiveHud: React.FC<Props> = ({
               onGoToWork={onGoToWork}
             onDayOff={onDayOff}
             onEndLeave={onEndLeave}
+            onToggleDaycare={onToggleDaycare}
+            onToggleNanny={onToggleNanny}
               onGoToSchool={onGoToSchool}
               onDoHomework={onDoHomework}
               onGoToPartTimeJob={onGoToPartTimeJob}
@@ -152,7 +159,7 @@ export const LiveHud: React.FC<Props> = ({
             panelOpen={panelOpen}
             lowNeeds={lowNeeds}
             workCall={workCall}
-            pupil={isPupil(active)}
+            young={isPupil(active) ? 'school' : isLittleOne(active) ? 'care' : null}
             borderClass={panelOpen ? 'border-t border-b border-white/10' : 'border-b border-white/10'}
             onSelectSection={select}
           />
@@ -260,6 +267,8 @@ export const LiveHud: React.FC<Props> = ({
             onGoToWork={onGoToWork}
             onDayOff={onDayOff}
             onEndLeave={onEndLeave}
+            onToggleDaycare={onToggleDaycare}
+            onToggleNanny={onToggleNanny}
             onGoToSchool={onGoToSchool}
             onDoHomework={onDoHomework}
             onGoToPartTimeJob={onGoToPartTimeJob}
@@ -273,7 +282,7 @@ export const LiveHud: React.FC<Props> = ({
           panelOpen={showPanel}
           lowNeeds={lowNeeds}
           workCall={workCall}
-          pupil={isPupil(active)}
+          young={isPupil(active) ? 'school' : isLittleOne(active) ? 'care' : null}
           borderClass={showPanel ? 'border-t border-white/10' : ''}
           onSelectSection={select}
         />
