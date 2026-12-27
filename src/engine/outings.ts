@@ -23,7 +23,7 @@ export function outingProblem(state: GameState, sim: SimCharacter, place: Outing
   if (isLittleOne(sim)) return 'Ще замалий';
   if (isLeavingOrAway(sim)) return 'Не вдома';
   if (leavesWithin(sim, state.day, state.timeOfDay, place.minutes / 60 + 0.5)) return 'Скоро на роботу чи до школи';
-  if (sim.needs.energy < 15) return 'Дуже втомився(-лась)';
+  if (sim.needs.energy < 15) return 'Хоче спати';
   return null;
 }
 

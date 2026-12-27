@@ -180,7 +180,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
             })}
             {mine.length === 0 && (
               <p className="px-1 py-2 text-xs text-slate-400 leading-relaxed">
-                {activeSim.name.split(' ')[0]} ще нікому не писав(ла). Відкрийте картку в «Контактах» і натисніть «Написати».
+                Листів ще немає. Відкрийте картку в «Контактах» і натисніть «Написати».
               </p>
             )}
           </div>
@@ -232,14 +232,14 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
                   key={ev.id}
                   className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 space-y-3"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
                       <div className="text-xs text-slate-400">
-                        {ev.seasonLabel} · Залишилось {ev.daysLeft} дн.
+                        {ev.seasonLabel} · ще {ev.daysLeft} дн.
                       </div>
                       <h3 className="mt-0.5 text-base font-bold text-white">{ev.title}</h3>
                     </div>
-                    <div className="text-right">
+                    <div className="text-right shrink-0 max-w-[45%]">
                       <div className="text-sm font-mono-num font-bold text-amber-300">
                         +§{ev.rewardMoney}
                       </div>

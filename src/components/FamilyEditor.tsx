@@ -28,7 +28,7 @@ const surname = (name: string) => {
 
 /** Full-screen editor of a family: who belongs to it, how they look and what they are like */
 export const FamilyEditor: React.FC<Props> = ({ initial, note, onDone, onCancel }) => {
-  const [sims, setSims] = useState<SimCharacter[]>(() => initial?.sims ?? [createNewSim([])]);
+  const [sims, setSims] = useState<SimCharacter[]>(() => (initial?.sims.length ? initial.sims : [createNewSim([])]));
   const [bonds, setBonds] = useState<SimRelationship[]>(() => initial?.relationships ?? []);
   const [selected, setSelected] = useState(() => sims[0].id);
   // Until the player types a family name it follows the surname of the first member

@@ -31,7 +31,8 @@ export function isValidRawSave(val: unknown): val is GameState {
     candidate.house &&
       typeof candidate.house === 'object' &&
       Array.isArray(candidate.sims) &&
-      candidate.sims.length > 0
+      // A family may have died out: its home and the rest of the town are still there
+      (candidate.sims.length > 0 || Array.isArray(candidate.town?.households))
   );
 }
 
