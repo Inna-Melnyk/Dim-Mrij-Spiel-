@@ -50,17 +50,20 @@ import { WorldRail } from './ui/hud/WorldRail';
 import { buildCloudFingerprint, loadCloudSave, saveCloudGame } from './engine/cloudSave';
 import { isUntouchedFreshState } from './engine/persistence';
 import {
+  adoptNeighbour,
   clearLot,
   createFamily,
   memberRelationship,
   moveHousehold,
   removeHousehold,
   setTownDecor,
+  splitFamily,
   switchHousehold,
   townDays,
   updateFamily,
 } from './engine/town';
 import { TownScreen } from './components/TownScreen';
+import { HousingDialog } from './components/HousingDialog';
 import { auth, googleProvider, isQuotaExceededError } from './firebase';
 import {
   CATALOG_MAP,
@@ -294,6 +297,8 @@ export default function App() {
   const [mode, setMode] = useState<GameMode>('live');
   /** The game opens on the map of the town; a family's life runs only while its home is on screen */
   const [screen, setScreen] = useState<'town' | 'home'>('town');
+  /** The family the map opens with, ready to choose a home for it */
+  const [homeSeeker, setHomeSeeker] = useState<string | null>(null);
   const [entering, setEntering] = useState<string | null>(null);
   const [wallMode, setWallMode] = useState<WallDisplayMode>('cutaway');
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('isometric');
@@ -333,7 +338,7 @@ export default function App() {
   }, [manualBirthSimId, state.sims]);
 
   const birthModalOpenRef = useRef(false);
-  birthModalOpenRef.current = Boolean(activeBirthMother);
+  birthModalOpenRef.current = Boolean(activeBirthMother || state.housingChoice);
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -4153,9 +4158,30 @@ export default function App() {
       resetHomeUi();
       setMode(build ? 'build' : 'live');
       setScreen('home');
+      setHomeSeeker(null);
       then?.();
       window.setTimeout(() => setEntering(null), 500);
     }, 60);
+  };
+
+  // --- A couple decides where to live
+  const housing = state.housingChoice;
+  const housingSim = housing && state.sims.find((s) => s.id === housing.simId);
+  const housingPartner = housing && state.sims.find((s) => s.id === housing.partnerId);
+  // The neighbour of the two moves in with the other one, whoever of them proposed
+  const [hostSim, newcomer] = housingSim?.visitorFriendId ? [housingPartner, housingSim] : [housingSim, housingPartner];
+  const settleChoice = (change: (prev: GameState) => GameState) =>
+    changeTown((prev) => ({ ...change(prev), housingChoice: undefined }));
+
+  const handleMoveOut = (leaving: string[], share: number) => {
+    const friendId = newcomer?.visitorFriendId;
+    settleChoice((prev) => {
+      const all = friendId ? adoptNeighbour(prev, friendId, Infinity) : prev;
+      return splitFamily(all, all.town!.activeId, leaving, share);
+    });
+    const families = stateRef.current.town!.households;
+    handleOpenTown();
+    setHomeSeeker(families[families.length - 1].id);
   };
 
   const handleReturnHome = () => {
@@ -4382,6 +4408,8 @@ export default function App() {
           }}
           onUpdateFamily={(id, draft) => changeTown((prev) => updateFamily(prev, id, draft.name, draft.sims, draft.relationships))}
           onRemoveFamily={(id) => changeTown((prev) => removeHousehold(prev, id))}
+          seeker={homeSeeker}
+          onSplit={(id, leaving, share) => changeTown((prev) => splitFamily(prev, id, leaving, share))}
           onClearLot={(lotId) => changeTown((prev) => clearLot(prev, lotId))}
           onOpenSettings={() => setActiveDrawer(activeDrawer === 'settings' ? null : 'settings')}
         />
@@ -5697,6 +5725,10 @@ export default function App() {
             setContactId(null);
             handleInviteFriend(friend);
           }}
+          onLiveTogether={(id) => {
+            setContactId(null);
+            setState((prev) => ({ ...prev, housingChoice: { simId: prev.selectedSimId, partnerId: id, wedding: false } }));
+          }}
           onAskToLeave={(id) => {
             setContactId(null);
             handleAskToLeave(id);
@@ -5746,6 +5778,23 @@ export default function App() {
       {enteringCover}
 
       {/* Celebratory Birth & Baby Naming Modal */}
+      {hostSim && newcomer && !activeBirthMother && mode === 'live' && (
+        <HousingDialog
+          sim={hostSim}
+          partner={newcomer.visitorFriendId ? { ...newcomer, id: newcomer.visitorFriendId } : newcomer}
+          wedding={Boolean(housing?.wedding)}
+          members={state.sims.filter((s) => !s.isVisitor)}
+          partnerIsNeighbour={Boolean(newcomer.visitorFriendId)}
+          cash={state.money}
+          onMoveIn={() => {
+            soundEngine.playCelebrate();
+            settleChoice((prev) => adoptNeighbour(prev, newcomer.visitorFriendId!));
+            pushToast(`${newcomer.name.split(' ')[0]} тепер живе з вами`, 'Ласкаво просимо додому!', 'success');
+          }}
+          onMoveOut={handleMoveOut}
+          onLater={() => settleChoice((prev) => prev)}
+        />
+      )}
       {activeBirthMother && (
         <BabyBirthModal
           mother={activeBirthMother}

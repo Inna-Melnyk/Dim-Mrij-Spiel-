@@ -183,7 +183,7 @@ import {
   writeLocalSaveSync,
   keepBeforeTownCopy,
 } from './persistence';
-import { parkFamily, repairTown, unparkFamily } from './town';
+import { isGrownUp, parkFamily, repairTown, unparkFamily } from './town';
 
 export function parseFloorTileValue(val: string | undefined): {
   styleId: string;
@@ -669,7 +669,7 @@ export function hydrateGameState(parsed: GameState): GameState {
     ? parsed.selectedSimId
     : migratedSims[0].id;
 
-  const friendsList = Array.isArray(parsed.friends) && parsed.friends.length > 0
+  const friendsList = Array.isArray(parsed.friends) && (parsed.friends.length > 0 || parsed.town)
     ? parsed.friends
     : fresh.friends;
 
@@ -1661,6 +1661,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
   const events: SimulationStepResult['events'] = [];
   const feedbacks: FloatingFeedback[] = [];
   let celebrated = false;
+  let housingChoice = prev.housingChoice;
 
   // Advance clock & dynamic daily weather
   const clock = advanceClock(prev.day, prev.timeOfDay, dt);
@@ -2685,6 +2686,12 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
               // Record major relationship milestones in memories & notifications
               const partnerFirst = partner.name.split(' ')[0];
               if (setsFamilyRole === 'spouse') {
+                // Only worth asking when a neighbour is involved or other adults share the home
+                if (
+                  sim.isVisitor || partner.isVisitor ||
+                  prev.sims.some((s) => !s.isVisitor && s.id !== sim.id && s.id !== partner.id && isGrownUp(s))
+                )
+                  housingChoice = { simId: sim.id, partnerId: partner.id, wedding: true };
                 celebrated = true;
                 memories = appendMemory(memories, day, `Весілля з ${partner.name}!`, 'romantic');
                 events.push({
@@ -4335,6 +4342,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
     invitedFriendId,
     phone,
     plannedEvent,
+    housingChoice,
     money,
     day,
     timeOfDay,

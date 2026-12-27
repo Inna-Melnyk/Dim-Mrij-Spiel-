@@ -4,8 +4,8 @@ import { SOCIAL_INTERACTIONS } from '../data/catalog';
 import { CALL_HOURS, getContact, GiftDef, GIFTS, giftWait, waitsForReply } from '../engine/contacts';
 import { getRelationship, getRelationshipStatus } from '../engine/gameLogic';
 import { awayPlace } from '../engine/gameTime';
-import { canSimsRomance, getDirectionalFamilyLabel, getSimAgeGroup } from '../engine/lifecycle';
-import { COMPAT, getCompatibility, getPersonality, GUEST, knowsCompatibility, socialLock, TALKS_TO_KNOW, TOPICS } from '../engine/social';
+import { AGE_STAGE_META, canSimsRomance, getDirectionalFamilyLabel, getSimAgeGroup } from '../engine/lifecycle';
+import { COMPAT, FRIEND_STAGE, getCompatibility, getPersonality, GUEST, isCouple, knowsCompatibility, socialLock, TALKS_TO_KNOW, TOPICS } from '../engine/social';
 import { FriendProfile, GameState, SimCharacter, SocialInteractionDef } from '../types/game';
 import { SimPortrait } from '../ui/hud/SimPortrait';
 
@@ -23,6 +23,7 @@ interface Props {
   onGift: (id: string, gift: GiftDef) => void;
   onInteract: (id: string, def: SocialInteractionDef) => void;
   onControl: (id: string) => void;
+  onLiveTogether: (id: string) => void;
 }
 
 const Scale: React.FC<{ label: string; value: number; color: string }> = ({ label, value, color }) => (
@@ -37,7 +38,7 @@ const Scale: React.FC<{ label: string; value: number; color: string }> = ({ labe
 
 /** One contact: who they are to the active Sim, how well the two match, and everything one can do. */
 export const ContactCard: React.FC<Props> = ({
-  state, activeSim, contactId, onClose, onCall, onOpenLetters, onInvite, onAskToLeave, onVisit, onReturnHome, onGift, onInteract, onControl,
+  state, activeSim, contactId, onClose, onCall, onOpenLetters, onInvite, onAskToLeave, onVisit, onReturnHome, onGift, onInteract, onControl, onLiveTogether,
 }) => {
   const [choosingGift, setChoosingGift] = useState(false);
   const contact = getContact(state, activeSim, contactId, (a, b) => getRelationship(state.relationships, a, b));
@@ -108,6 +109,8 @@ export const ContactCard: React.FC<Props> = ({
       run: () => setChoosingGift(true),
     });
   if (romance) talk('date', Heart, 'Побачення', 'date_evening');
+  if (friend && here && (isCouple(rel) || rel.friendship >= FRIEND_STAGE.best) && AGE_STAGE_META[myStage].canWorkFullTime)
+    acts.push({ key: 'together', icon: Home, label: 'Жити разом', run: () => onLiveTogether(contactId) });
   if (!friend && !sim.isVisitor) acts.push({ key: 'control', icon: Gamepad2, label: 'Керувати', run: () => onControl(contactId) });
 
   return (
