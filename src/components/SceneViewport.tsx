@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { HomeEffects } from '../three/homeEffects';
 import { computeRoomIds } from '../engine/rooms';
 import { isRoofRectSupported, ROOF_POST_RE, roofCoversRoom } from '../engine/roofSupport';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -84,6 +85,7 @@ import {
 import {
   CameraPreset,
   FloatingFeedback,
+  GameState,
   GameMode,
   HouseLayout,
   RoofSection,
@@ -132,6 +134,12 @@ interface SceneViewportProps {
   buildTool: BuildToolState;
   selectedFurnitureId: string | null;
   floatingFeedbacks: FloatingFeedback[];
+  /** Something in the home is burning */
+  fire?: GameState['fire'];
+  /** Unpaid bill: no lamp shines */
+  powerOff?: boolean;
+  /** Round signs over things that need the player */
+  pins?: ScenePin[];
   onFloorClick: (gridX: number, gridZ: number, worldX: number, worldZ: number) => void;
   onFloorPaintCells: (cells: Array<{ x: number; z: number }>, isStrokeStart: boolean) => void;
   /** Tap or swipe along walls, strictly bounded to the touched room or exterior faces. */
@@ -156,6 +164,19 @@ interface SceneViewportProps {
   onRoofSectionAdd?: (rect: { minX: number; minZ: number; maxX: number; maxZ: number }) => void;
   /** Tap a roof section (or cell under it) to erase it. */
   onRoofSectionEraseAt?: (sectionId: string | null, cellX: number, cellZ: number) => void;
+}
+
+export interface ScenePin {
+  id: string;
+  icon: string;
+  label: string;
+  x: number;
+  y: number;
+  z: number;
+  urgent?: boolean;
+  /** Stays on the screen even when the thing itself is out of view */
+  sticky?: boolean;
+  onTap: (screenX: number, screenY: number) => void;
 }
 
 /** Height of the wall tops: the roof tool's grid and picking plane. */
@@ -448,6 +469,7 @@ function getCameraPresetTarget(
 
 export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
   const mountRef = useRef<HTMLDivElement>(null);
+  const pinElsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const feedbackElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const [contextLost, setContextLost] = useState(false);
 
@@ -926,6 +948,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     walkRipple.position.y = 0.055;
     walkRipple.visible = false;
     scene.add(walkRipple);
+    const homeEffects = new HomeEffects();
+    scene.add(homeEffects.group);
 
     // Translucent 3D wall/door/window placement preview on hovered grid edge
     const wallGhost = new THREE.Mesh(
@@ -2424,7 +2448,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const nightFactor = 1 - dayFactor;
       gateVehicles.update(p.sims, p.speed, nightFactor);
       const weather = p.weather ?? 'sunny';
-      const lampPower = Math.max(
+      homeEffects.update(p.house.mess, p.fire, elapsed);
+      const lampPower = p.powerOff ? 0 : Math.max(
         0,
         // Grey weather only brings lamps on a bit earlier at dusk; in daylight they are off
         Math.min(
@@ -5057,6 +5082,28 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       frameId = window.setTimeout(poll, 5);
     }
 
+    function updatePins() {
+      const pins = propsRef.current.pins;
+      if (!pins?.length) return;
+      const w = container?.clientWidth || window.innerWidth;
+      const h = container?.clientHeight || window.innerHeight;
+      for (const pin of pins) {
+        const el = pinElsRef.current.get(pin.id);
+        if (!el) continue;
+        _projVec.set(pin.x, pin.y, pin.z).project(camera);
+        const seen = pin.sticky || _projVec.z <= 1 && Math.abs(_projVec.x) < 1.02 && Math.abs(_projVec.y) < 1.02;
+        el.style.visibility = seen ? 'visible' : 'hidden';
+        let sx = (_projVec.x * 0.5 + 0.5) * w;
+        let sy = (-_projVec.y * 0.5 + 0.5) * h;
+        if (pin.sticky) {
+          // Out of view it waits at the edge of the picture, clear of the controls
+          sx = Math.max(30, Math.min(w - 30, sx));
+          sy = Math.max(150, Math.min(h - (w < 680 ? 250 : 170), sy));
+        }
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+    }
+
     function updateFloatingFeedbacks() {
       const fbs = propsRef.current.floatingFeedbacks;
       if (fbs.length === 0) return;
@@ -5102,6 +5149,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       if (wantEnhanced !== enhanced) applyGraphicsMode(wantEnhanced);
       if (composer) composer.render();
       else renderer.render(scene, camera);
+      updatePins();
       updateFloatingFeedbacks();
       if (isSoftwareGl) {
         afterDraw(tick);
@@ -5140,6 +5188,30 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#15222b]">
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+
+      {!!props.pins?.length && (
+        <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+          {props.pins.map((pin) => (
+            <button
+              key={pin.id}
+              type="button"
+              ref={(node) => {
+                if (node) pinElsRef.current.set(pin.id, node);
+                else pinElsRef.current.delete(pin.id);
+              }}
+              onClick={(e) => pin.onTap(e.clientX, e.clientY)}
+              aria-label={pin.label}
+              title={pin.label}
+              style={{ visibility: 'hidden' }}
+              className={`pointer-events-auto absolute top-0 left-0 w-11 h-11 rounded-full border-2 border-white text-lg leading-none flex items-center justify-center shadow-lg cursor-pointer ${
+                pin.urgent ? 'bg-rose-600' : 'bg-[#12211f]'
+              }`}
+            >
+              <span aria-hidden>{pin.icon}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* 3D-Projected Floating Feedback Badges (Relationship changes, § rewards, Skill-ups) */}
       {props.floatingFeedbacks.length > 0 && (

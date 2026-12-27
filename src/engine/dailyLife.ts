@@ -85,7 +85,7 @@ export function leavesWithin(s: SimCharacter, day: number, timeOfDay: number, ho
   return hoursToNextShift(s, day, timeOfDay) <= hours;
 }
 
-const mood = (s: SimCharacter, emotion: SimEmotionId, label: string, now: number, hours: number): SimCharacter => ({
+export const withMood = (s: SimCharacter, emotion: SimEmotionId, label: string, now: number, hours: number): SimCharacter => ({
   ...s,
   moodlets: [
     { id: `mood_${label}_${Math.round(now * 100)}`, emotion, label, expiresAtDayTime: now + hours },
@@ -197,7 +197,7 @@ export function decideChance(
         };
         if (outcome.vacation)
           next = { ...next, careerVacationDays: Math.min(14, (s.careerVacationDays ?? 2) + outcome.vacation) };
-        if (outcome.mood) next = mood(next, outcome.mood.id, outcome.mood.label, now, 8);
+        if (outcome.mood) next = withMood(next, outcome.mood.id, outcome.mood.label, now, 8);
         return next;
       }),
     },
@@ -282,11 +282,11 @@ export function dailyLifeStep(prev: GameState, res: SimulationStepResult, dt: nu
             comfort: Math.max(0, s.needs.comfort - 20),
           },
         };
-        s = mood(s, 'sad', 'Прикра незручність', now, 5);
+        s = withMood(s, 'sad', 'Прикра незручність', now, 5);
         events.push({ title: `${first(s)}: не встиг(ла) до туалету`, subtitle: 'Час помитися', kind: 'warning' });
       }
       if (s.needs.energy <= 0.5 && !asleep) {
-        s = mood(
+        s = withMood(
           {
             ...s,
             path: [],
@@ -315,12 +315,12 @@ export function dailyLifeStep(prev: GameState, res: SimulationStepResult, dt: nu
       if (s.needs.hunger > 0.5) {
         if (s.starvingSince !== undefined) s = { ...s, starvingSince: undefined };
       } else if (s.starvingSince === undefined) {
-        s = mood({ ...s, starvingSince: now }, 'stressed', 'Дуже голодно', now, 8);
+        s = withMood({ ...s, starvingSince: now }, 'stressed', 'Дуже голодно', now, 8);
         events.push({ title: `${first(s)} голодує`, subtitle: 'Терміново потрібна їжа', kind: 'warning' });
       } else if (now - s.starvingSince >= STARVING_H) {
         const fee = Math.min(money, DOCTOR_FEE);
         money -= fee;
-        s = mood(
+        s = withMood(
           { ...s, starvingSince: undefined, needs: { ...s.needs, hunger: 65, energy: Math.max(s.needs.energy, 45) } },
           'sad',
           'Візит лікарки',
@@ -376,7 +376,7 @@ export function dailyLifeStep(prev: GameState, res: SimulationStepResult, dt: nu
         if (progress >= w.target) {
           changed = true;
           points += d.points;
-          s = mood(s, 'happy', 'Бажання здійснилося', now, 5);
+          s = withMood(s, 'happy', 'Бажання здійснилося', now, 5);
           events.push({
             title: `${first(s)}: бажання здійснилося`,
             subtitle: `${d.icon} ${d.label(w)} · +${d.points} ★`,
@@ -411,7 +411,7 @@ export function dailyLifeStep(prev: GameState, res: SimulationStepResult, dt: nu
         const last = at + 1 === goal.stages.length;
         points += gain;
         celebrated = true;
-        s = mood(
+        s = withMood(
           { ...s, goalStages: { ...s.goalStages, [goal.id]: at + 1 } },
           'excited',
           last ? 'Мрія життя здійснилася' : 'Крок до мрії',

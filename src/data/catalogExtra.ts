@@ -202,6 +202,9 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('school_desk', 'Шкільна парта з проєктом', 'skills', 145, ['#d8b48a', '#f1f5f9', '#93c5fd', '#f9a8d4'], 'Зручна парта з лампою, підручниками та макетом для домашніх завдань і шкільних проєктів.', [
     act('study_school_desk', 'Повторити уроки', 5, { fun: 8, comfort: 6 }, 'type', { skillGain: { skill: 'logic', xp: 22 }, statKey: 'booksRead' }),
   ]),
+  item('smoke_detector', 'Датчик диму', 'kitchen', 90, ['#f8fafc', '#e2e8f0'], 'Почує дим і сам викличе пожежників.', [], [1, 1], { isCeiling: true }),
+  item('alarm_sensor', 'Сигналізація', 'living', 250, ['#f8fafc', '#1f2937'], 'Помітить непроханого гостя й викличе поліцію.', [], [1, 1], { isCeiling: true }),
+  item('robot_vacuum', 'Робот-пилосос', 'living', 420, ['#1f2937', '#f8fafc', '#b5654d'], 'Тихо їздить домом і прибирає пил та крихти.', [], [1, 1], { isWalkable: true }),
   item('memorial_urn', 'Пам’ятна урна', 'garden', 90, ['#cbd5e1', '#d4a94e', '#64748b'], 'Світла пам’ять про близьких попередніх поколінь.', [
     act('mourn_memorial', 'Вшанувати пам’ять', 6, { comfort: 8, social: 6 }, 'idle'),
     act('recall_memories', 'Згадати теплі миті', 5, { comfort: 14, fun: 4 }, 'idle'),

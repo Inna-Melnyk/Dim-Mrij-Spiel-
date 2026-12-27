@@ -1,17 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, House, LucideIcon, Mail, Package, PartyPopper, Upload, Users, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, House, LucideIcon, Mail, Package, PartyPopper, Receipt, Upload, Users, X } from 'lucide-react';
 import { CONTENT_PACKS } from '../data/catalog';
 import { GAME_EVENTS } from '../data/content';
 import { EVENT_KINDS, eventSlots, getContact, LetterKind, LETTERS, pendingVisit, visitorIdOf, waitsForReply } from '../engine/contacts';
 import { encodeHouseBlueprint, getRelationship, getRelationshipStatus } from '../engine/gameLogic';
 import { canSimsRomance, DEFAULT_LIFESPAN, getDirectionalFamilyLabel, getSimAgeGroup, isBirthdayNear } from '../engine/lifecycle';
+import { billAmount, billDue } from '../engine/homeCare';
 import { FRIEND_STAGE } from '../engine/social';
 import { weekdayName } from '../engine/weekdays';
 import { pad2 } from '../engine/career';
 import { GameEvent, GameState, PlannedEventKind, SimCharacter } from '../types/game';
 import { SimPortrait } from '../ui/hud/SimPortrait';
 
-export type PhonePage = 'home' | 'contacts' | 'organize' | 'town' | 'letters' | 'packs' | 'blueprint' | `chat:${string}`;
+export type PhonePage = 'home' | 'contacts' | 'organize' | 'town' | 'letters' | 'packs' | 'blueprint' | 'bills' | `chat:${string}`;
 
 interface Props {
   state: GameState;
@@ -24,6 +25,8 @@ interface Props {
   onAnswerVisit: (contactId: string, welcome: boolean) => void;
   onPlanEvent: (kind: PlannedEventKind, guestIds: string[], at: number) => void;
   onCancelEvent: () => void;
+  onPayBill: () => void;
+  onAutopay: (on: boolean) => void;
   onClaimEvent: (event: GameEvent) => void;
   onInstallPack: (packId: string) => void;
   onImportHouseCode: (code: string) => boolean;
@@ -39,6 +42,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
   const relOf = (a: string, b: string) => getRelationship(state.relationships, a, b);
   const contactOf = (id: string) => getContact(state, activeSim, id, relOf);
   const mine = (state.phone?.messages ?? []).filter((m) => m.simId === activeSim.id);
+  const due = billDue(state);
   const unread = mine.filter((m) => !m.read).length;
   const townReady = GAME_EVENTS.some(
     (ev) => !state.claimedEventIds.includes(ev.id) && ev.tasks.every((x) => state.stats[x.statType] >= x.target)
@@ -52,7 +56,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
 
   const TITLE: Record<string, string> = {
     home: 'Телефон', contacts: 'Контакти', organize: 'Організувати подію', town: 'Події містечка',
-    letters: 'Повідомлення', packs: 'Набори', blueprint: 'Обмін будинками',
+    letters: 'Повідомлення', bills: 'Рахунки', packs: 'Набори', blueprint: 'Обмін будинками',
   };
   const title = chatWith ? contactOf(chatWith)?.sim.name ?? 'Повідомлення' : TITLE[page];
   const back = () => onPage(chatWith ? 'letters' : 'home');
@@ -79,6 +83,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
                 { id: 'contacts', icon: Users, color: '#6ee7b7', label: 'Контакти', hint: `${state.friends.length + state.sims.filter((s) => !s.isVisitor && s.id !== activeSim.id).length} знайомих` },
                 { id: 'organize', icon: PartyPopper, color: '#f472b6', label: 'Організувати подію', hint: state.plannedEvent ? `${EVENT_KINDS[state.plannedEvent.kind].label}: ${when(state.plannedEvent.at)}` : 'Вечірка, свято, побачення' },
                 { id: 'letters', icon: Mail, color: '#7dd3fc', label: 'Повідомлення', hint: unread ? `Нових: ${unread}` : 'Листування з друзями', dot: unread > 0 },
+                { id: 'bills', icon: Receipt, color: '#fdba74', label: 'Рахунки', hint: due ? `До сплати §${due}` : state.bills?.autopay ? 'Сплачуються самі' : 'Усе сплачено', dot: due > 0 },
                 { id: 'town', icon: CalendarDays, color: '#fbbf24', label: 'Події містечка', hint: townReady ? 'Нагорода чекає!' : 'Ярмарок, вечірка під зорями', dot: townReady },
                 { id: 'packs', icon: Package, color: '#a3e635', label: 'Набори', hint: 'Нові меблі й оздоблення' },
                 { id: 'blueprint', icon: House, color: '#c4b5fd', label: 'Обмін будинками', hint: 'Код вашого дому для друзів' },
@@ -101,6 +106,48 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
 
         {page === 'contacts' && <Contacts state={state} activeSim={activeSim} onOpen={props.onOpenContact} />}
         {page === 'organize' && <Organize {...props} />}
+        {page === 'bills' && (
+          <div className="space-y-2.5">
+            <div className="rounded-xl bg-white/5 p-3.5">
+              <div className="text-[12px] text-slate-300">{due ? 'До сплати' : 'Наступний рахунок'}</div>
+              <div className={`mt-0.5 text-2xl font-extrabold font-mono-num ${due ? 'text-amber-300' : 'text-white'}`}>
+                {due ? `§${due}` : `≈ §${billAmount(state)}`}
+              </div>
+              <p className="mt-1 text-[12px] leading-snug text-slate-300">
+                {state.bills?.powerOff
+                  ? 'Світло вимкнено. Після сплати все знову запрацює.'
+                  : due
+                  ? 'Якщо не сплатити за три дні, вимкнуть світло.'
+                  : 'Приходить у понеділок і четвер. Дорожчий дім і техніка коштують більше.'}
+              </p>
+              {due > 0 && (
+                <button
+                  type="button"
+                  disabled={state.money < due}
+                  onClick={props.onPayBill}
+                  className="hud-press mt-3 w-full h-11 rounded-xl bg-emerald-500 text-slate-950 text-[14px] font-extrabold cursor-pointer disabled:bg-white/10 disabled:text-slate-400 disabled:cursor-default"
+                >
+                  {state.money < due ? 'Бракує грошей' : 'Сплатити'}
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(state.bills?.autopay)}
+              onClick={() => props.onAutopay(!state.bills?.autopay)}
+              className="hud-press w-full min-h-[52px] px-3.5 rounded-xl bg-white/5 flex items-center gap-3 text-left cursor-pointer"
+            >
+              <span className="flex-1">
+                <span className="block text-[13px] font-bold">Платити автоматично</span>
+                <span className="block text-[11px] text-slate-400">Якщо вистачає грошей</span>
+              </span>
+              <span className={`w-11 h-6 rounded-full p-0.5 transition-colors ${state.bills?.autopay ? 'bg-emerald-500' : 'bg-white/20'}`}>
+                <span className={`block w-5 h-5 rounded-full bg-white transition-transform ${state.bills?.autopay ? 'translate-x-5' : ''}`} />
+              </span>
+            </button>
+          </div>
+        )}
 
         {page === 'letters' && (
           <div className="space-y-1.5">

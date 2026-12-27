@@ -335,6 +335,8 @@ export interface FloatingFeedback {
 }
 
 export interface SimAction {
+  /** The dirt this action cleans up */
+  messId?: string;
   id: string;
   label: string;
   furnitureId?: string;
@@ -525,6 +527,8 @@ export interface SimCharacter {
   nannySince?: number;
   /** A daycare teacher who has come to fetch a toddler (a visitor as well). */
   isDaycareTeacher?: boolean;
+  /** Uninvited visitor at night */
+  isBurglar?: boolean;
   /** Toddler goes to daycare on weekdays; last day they left for it. */
   daycare?: boolean;
   daycareDay?: number;
@@ -627,6 +631,8 @@ export interface FurnitureCatalogItem {
 }
 
 export interface PlacedFurniture {
+  /** Out of order until somebody mends it */
+  broken?: boolean;
   instanceId: string;
   catalogId: string;
   gridX: number; // integer cell 0..11
@@ -720,7 +726,16 @@ export interface RoofSection {
   color?: string;
 }
 
+export interface HomeMess {
+  id: string;
+  kind: 'dirt' | 'crumbs' | 'puddle' | 'ash';
+  x: number;
+  z: number;
+}
+
 export interface HouseLayout {
+  /** Dirt waiting to be cleaned */
+  mess?: HomeMess[];
   name: string;
   gridSize: number; // 12
   floorTiles: Record<string, string>; // "x,z" -> "styleId" or "styleId|#rrggbb"
@@ -974,6 +989,10 @@ export interface GameState {
   town?: TownState;
   phone?: PhoneState;
   plannedEvent?: PlannedEvent | null;
+  bills?: { due?: { amount: number; sinceDay: number }; powerOff?: boolean; autopay?: boolean };
+  /** Something is burning */
+  fire?: { furnitureId: string; x: number; z: number; power: number; since: number; firemenAt?: number; spread?: boolean };
+  burglar?: { lastDay: number };
   /** A decision waiting for the player while somebody is at work */
   chance?: { simId: string; cardId: string };
   /** A couple that has just married, or decided to live together, is choosing where */
