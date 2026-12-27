@@ -1,4 +1,5 @@
 import React from 'react';
+import { WorkCall } from '../../engine/career';
 import { Activity, Backpack, Briefcase, HeartHandshake, LucideIcon, Smile, Sparkles } from 'lucide-react';
 import { HudSection } from '../uiPrefs';
 import { useT } from '../i18n';
@@ -17,6 +18,8 @@ interface Props {
   panelOpen?: boolean;
   lowNeeds: number;
   borderClass?: string;
+  /** Marks the career icon: green when it is time to leave for work, red when running late */
+  workCall?: WorkCall;
   onSelectSection: (s: HudSection) => void;
 }
 
@@ -26,6 +29,7 @@ export const SimControlBar: React.FC<Props> = ({
   panelOpen = true,
   lowNeeds,
   borderClass = 'border-b border-white/10',
+  workCall = 'none',
   onSelectSection,
 }) => {
   const { t } = useT();
@@ -48,6 +52,13 @@ export const SimControlBar: React.FC<Props> = ({
             style={on ? { boxShadow: `inset 0 0 0 2px ${color}` } : undefined}
           >
             <Icon className="w-[21px] h-[21px]" style={{ color: on ? color : '#cbd5e1' }} strokeWidth={2.2} />
+            {id === 'career' && workCall !== 'none' && (
+              <span
+                className={`absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full ${
+                  workCall === 'late' ? 'bg-rose-500 motion-safe:animate-pulse' : 'bg-emerald-400'
+                }`}
+              />
+            )}
             {id === 'needs' && lowNeeds > 0 && (
               <span
                 className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center"

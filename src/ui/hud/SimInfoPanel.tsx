@@ -35,7 +35,7 @@ import { FurnitureIcon } from '../../components/FurnitureIcon';
 import { HudSection, PANEL_MAX_H, PANEL_MIN_H } from '../uiPrefs';
 import { useT } from '../i18n';
 import { formatDays, getWeekday, PART_TIME_DAYS, SCHOOL_DAYS, weekdayShortByIndex } from '../../engine/weekdays';
-import { careerLevelDef, hoursToNextShift, isWorkDay, MISSED_AFTER_H, pad2, PERF, promotionCheck, REMIND_BEFORE_H } from '../../engine/career';
+import { careerLevelDef, getWorkCall, hoursToNextShift, isWorkDay, PERF, pad2, promotionCheck } from '../../engine/career';
 import { EMOTION_ICON, SimPortrait } from './SimPortrait';
 
 interface Props {
@@ -147,7 +147,6 @@ export const SimInfoPanel: React.FC<Props> = ({
   let action: { label: string; run: () => void } | null = null;
   let secondaryAction: { label: string; run: () => void } | null = null;
   let body: React.ReactNode = null;
-  let careerButtonShown = false;
 
   const simStageNow = getSimAgeGroup(sim);
   const needLabel = (key: NeedKey): string => {
@@ -500,12 +499,12 @@ export const SimInfoPanel: React.FC<Props> = ({
     const workToday = isWorkDay(lvl, state.day);
     const workedToday = sim.lastWorkedDay === state.day;
     const now = state.timeOfDay;
-    const canGoNow =
-      workToday && !workedToday && !atWork && now >= lvl.shiftStart - REMIND_BEFORE_H && now < lvl.shiftStart + MISSED_AFTER_H;
-    careerButtonShown = canGoNow;
+    const call = getWorkCall(sim, stageMeta.canWorkFullTime, state.day, now);
     const until = hoursToNextShift(sim, state.day, now);
     const untilText =
-      until <= 0
+      call === 'late'
+        ? L('Запізнюється!', 'Running late!')
+        : until <= 0
         ? L('Зміна почалася', 'Shift has started')
         : until < 1
         ? L(`Зміна за ${Math.max(1, Math.round(until * 60))} хв`, `Work in ${Math.max(1, Math.round(until * 60))} min`)
@@ -531,9 +530,23 @@ export const SimInfoPanel: React.FC<Props> = ({
       <div className="space-y-2.5">
         {/* Job: icon, post and pay on the left; when the next shift is on the right */}
         <div className="flex items-center gap-3">
-          <span className="w-11 h-11 rounded-2xl bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
-            <CareerIcon className="w-6 h-6" />
-          </span>
+          {/* The job icon is the "go to work" button: green when it is time, red when running late */}
+          <button
+            type="button"
+            disabled={call === 'none'}
+            onClick={() => onGoToWork(sim.id)}
+            aria-label={call === 'none' ? career.name : call === 'late' ? `${t('goToWork')}: ${L('запізнюється', 'running late')}` : t('goToWork')}
+            className={`w-12 h-12 rounded-2xl flex flex-col items-center justify-center gap-0.5 shrink-0 ${
+              call === 'late'
+                ? 'hud-press cursor-pointer bg-rose-500 text-white ring-2 ring-rose-300/60 motion-safe:animate-pulse'
+                : call === 'ready'
+                ? 'hud-press cursor-pointer bg-emerald-500 text-slate-950 ring-2 ring-emerald-300/50'
+                : 'bg-emerald-500/15 text-emerald-300'
+            }`}
+          >
+            <CareerIcon className={call === 'none' ? 'w-6 h-6' : 'w-5 h-5'} />
+            {call !== 'none' && <span className="text-[10px] leading-none font-extrabold">{L('Йти', 'Go')}</span>}
+          </button>
           <div className="min-w-0 flex-1 leading-tight">
             <div className="text-[13px] font-extrabold text-white truncate">{lvl.title}</div>
             <div className="mt-0.5 text-[10px] text-slate-400 truncate">
@@ -544,7 +557,7 @@ export const SimInfoPanel: React.FC<Props> = ({
             </div>
           </div>
           <div className="shrink-0 text-right leading-tight">
-            <div className={`text-[11px] font-bold ${atWork ? 'text-emerald-300' : 'text-white'}`}>{status}</div>
+            <div className={`text-[11px] font-bold ${atWork ? 'text-emerald-300' : call === 'late' ? 'text-rose-300' : 'text-white'}`}>{status}</div>
             <div className="mt-0.5 text-[11px] text-slate-300 font-mono-num">
               {pad2(lvl.shiftStart)}–{pad2(lvl.shiftEnd)}
             </div>
@@ -627,17 +640,6 @@ export const SimInfoPanel: React.FC<Props> = ({
             <Star className="w-3.5 h-3.5" />
             {t('topOfCareer')}
           </div>
-        )}
-
-        {canGoNow && (
-          <button
-            type="button"
-            onClick={() => onGoToWork(sim.id)}
-            className="hud-press w-full min-h-[34px] rounded-xl text-[12px] font-bold flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer"
-          >
-            <Briefcase className="w-3.5 h-3.5" />
-            {t('goToWork')}
-          </button>
         )}
       </div>
     );
@@ -916,7 +918,7 @@ export const SimInfoPanel: React.FC<Props> = ({
 
   // A working adult's career card (week, performance, promotion checklist) needs its full height
   const careerCard = section === 'career' && AGE_STAGE_META[getSimAgeGroup(sim)].canWorkFullTime && !sim.isRetired && !sim.isUnemployed;
-  const panelHeight = fixedLow ? (mobile ? 126 : PANEL_MIN_H) : careerCard ? Math.max(height, careerButtonShown ? 276 : 236) : height;
+  const panelHeight = fixedLow ? (mobile ? 126 : PANEL_MIN_H) : careerCard ? Math.max(height, 236) : height;
 
   return (
     <section

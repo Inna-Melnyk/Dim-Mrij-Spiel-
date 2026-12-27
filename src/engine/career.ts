@@ -153,3 +153,16 @@ export function hoursToNextShift(sim: SimCharacter, day: number, timeOfDay: numb
   }
   return 0;
 }
+
+/** none: nothing to do now · ready: may leave for work · late: the shift is running without them */
+export type WorkCall = 'none' | 'ready' | 'late';
+
+export function getWorkCall(sim: SimCharacter, canWorkFullTime: boolean, day: number, timeOfDay: number): WorkCall {
+  if (!hasActiveJob(sim, canWorkFullTime)) return 'none';
+  const lvl = careerLevelDef(sim);
+  if (!isWorkDay(lvl, day) || sim.lastWorkedDay === day) return 'none';
+  if (sim.currentAction?.hobbyKind === 'work_shift') return 'none';
+  if ((sim.actionQueue ?? []).some((a) => a.hobbyKind === 'work_shift')) return 'none';
+  if (timeOfDay < lvl.shiftStart - REMIND_BEFORE_H || timeOfDay >= lvl.shiftStart + MISSED_AFTER_H) return 'none';
+  return timeOfDay >= lvl.shiftStart ? 'late' : 'ready';
+}
