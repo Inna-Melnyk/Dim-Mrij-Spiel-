@@ -128,3 +128,6 @@
 .town-cover {
   background: linear-gradient(180deg, #4f9bcf, #2f7f6a);
 }
+.family-editor {
+  background: linear-gradient(180deg, #a9d7ec 0%, #dcecd9 62%, #a8cf86 62.2%, #8fbd6c 100%);
+}

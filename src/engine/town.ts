@@ -1,6 +1,22 @@
-import { WALL_STYLES } from '../data/catalog';
-import { DEFAULT_TOWN_DECOR, FIRST_LOT_ID, TOWN_DECOR_LIMIT, TOWN_LOTS, TOWN_NAME, TownHouseLook } from '../data/town';
-import { FriendLink, GameState, Household, HouseLayout, ParkedFamily, SimCharacter, TownDecor, TownState } from '../types/game';
+import { CATALOG_MAP, WALL_STYLES } from '../data/catalog';
+import { buildLotYard, createInitialGameState } from '../data/content';
+import { buildEmptyLot, buildReadyHome } from '../data/homes';
+import { DEFAULT_TOWN_DECOR, FIRST_LOT_ID, TOWN_DECOR_LIMIT, TOWN_LOTS, TOWN_NAME, TownHouseLook, TownLotDef, NEW_FAMILY_MONEY } from '../data/town';
+import {
+  FamilyRoleId,
+  FriendLink,
+  GameState,
+  Household,
+  HouseLayout,
+  ParkedFamily,
+  PlacedFurniture,
+  SimCharacter,
+  SimRelationship,
+  TownDecor,
+  TownState,
+} from '../types/game';
+import { awayPlace } from './gameTime';
+import { LOT_GATE_CELL } from './lot';
 
 /**
  * The town keeps every family of the player. The one being played lives in the top level of
@@ -71,7 +87,16 @@ export function repairTown(saved: TownState | undefined, sims: SimCharacter[]): 
   const decor = Array.isArray(saved.decor)
     ? saved.decor.filter((d) => d?.id && Number.isFinite(d.x) && Number.isFinite(d.z)).slice(0, TOWN_DECOR_LIMIT)
     : undefined;
-  return { name: saved.name || TOWN_NAME, activeId: current.id, households: kept, ...(decor ? { decor } : {}) };
+  const homes = Object.entries(saved.vacant ?? {}).filter(
+    ([lotId, h]) => !taken.has(lotId) && lotId !== current.lotId && TOWN_LOTS.some((l) => l.id === lotId) && Array.isArray(h?.walls)
+  );
+  return {
+    name: saved.name || TOWN_NAME,
+    activeId: current.id,
+    households: kept,
+    ...(decor ? { decor } : {}),
+    ...(homes.length ? { vacant: Object.fromEntries(homes) } : {}),
+  };
 }
 
 function newHouseholdId(existing: Household[]): string {
@@ -111,14 +136,20 @@ export function unparkFamily(shared: GameState, parked: ParkedFamily, house: Hou
 export function switchHousehold(state: GameState, householdId: string): GameState {
   const town = state.town;
   const target = town?.households.find((h) => h.id === householdId);
-  if (!town || !target?.parked || !target.parked.house || !target.lotId || state.visitingFriendId) return state;
+  if (!town || !target?.parked?.house || !target.lotId || state.visitingFriendId) return state;
+  return makeActive(state, target);
+}
+
+function makeActive(state: GameState, target: Household): GameState {
+  const town = state.town!;
+  const parked = target.parked!;
   const households = town.households.map((h) =>
-    h.id === town.activeId ? { ...h, parked: parkFamily(state) } : h.id === householdId ? { ...h, parked: null } : h
+    h.id === town.activeId ? { ...h, parked: parkFamily(state) } : h === target ? { ...h, parked: null } : h
   );
   return {
-    ...unparkFamily(state, target.parked, target.parked.house),
+    ...unparkFamily(state, parked, parked.house ?? buildEmptyLot('Без дому')),
     speed: 1,
-    town: { ...town, activeId: householdId, households },
+    town: { ...town, activeId: target.id, households },
   };
 }
 
@@ -133,14 +164,202 @@ export function lotOwner(town: TownState, lotId: string): Household | undefined 
   return town.households.find((h) => h.lotId === lotId);
 }
 
-/** Moves a family from the reserve into a free lot */
-export function settleHousehold(state: GameState, householdId: string, lotId: string, house: HouseLayout): GameState {
+// --- Homes: what they cost, moving in and out
+
+const SECOND_HAND = 0.75;
+
+const worth = (items: PlacedFurniture[]) =>
+  items.reduce((sum, f) => sum + (CATALOG_MAP[f.catalogId]?.price ?? 0) * SECOND_HAND, 0);
+
+/** What a home brings when it is sold: the ground and everything standing on it, second-hand */
+export function homeValue(lot: TownLotDef, house: HouseLayout): number {
+  // Fence, mailbox and trees come with every lot, so the ground price covers them
+  return Math.max(0, Math.round((lot.land ?? lot.price ?? 0) + worth(house.furniture) - worth(buildLotYard('lot'))));
+}
+
+export interface HomeOffer {
+  price: number;
+  /** null = bare ground */
+  house: HouseLayout | null;
+}
+
+/** What is for sale on a lot, or null when somebody lives there */
+export function homeOffer(town: TownState, lot: TownLotDef): HomeOffer | null {
+  if (lot.kind === 'neighbour' || lotOwner(town, lot.id)) return null;
+  const left = town.vacant?.[lot.id];
+  if (left) return { price: homeValue(lot, left), house: left };
+  return { price: lot.price ?? 0, house: buildReadyHome(lot.id) };
+}
+
+/** Money a family has, and gets for the home it lives in now */
+export function familyFunds(state: GameState, h: Household): { cash: number; home: number } {
+  const house = householdHouse(state, h);
+  const lot = TOWN_LOTS.find((l) => l.id === h.lotId);
+  return { cash: h.parked?.money ?? state.money, home: house && lot ? homeValue(lot, house) : 0 };
+}
+
+/** Everybody by the gate of the new home; who is at work or at school comes back there */
+function arriveAtGate(sims: SimCharacter[]): SimCharacter[] {
+  return sims
+    .filter((s) => !s.isVisitor)
+    .map((s, i) => {
+      const x = LOT_GATE_CELL.x - 0.7 + (i % 3) * 1.2;
+      const z = LOT_GATE_CELL.z - 2.4 - Math.floor(i / 3) * 1.1;
+      const away = awayPlace(s);
+      const trip = away === 'daycare' && s.daycareTrip ? { ...s.daycareTrip, homeX: x, homeZ: z } : undefined;
+      return {
+        ...s,
+        x,
+        z,
+        targetX: x,
+        targetZ: z,
+        path: undefined,
+        currentAction: away ? s.currentAction : null,
+        actionQueue: [],
+        carryingProp: null,
+        daycareTrip: trip,
+      };
+    });
+}
+
+/** Urns of family members move along; everything else is sold with the home */
+function takeKeepsakes(from: HouseLayout | null, to: HouseLayout): HouseLayout {
+  const urns = from?.furniture.filter((f) => f.memorialSimName) ?? [];
+  if (urns.length === 0) return to;
+  const used = new Set(to.furniture.map((f) => `${f.gridX},${f.gridZ}`));
+  const spots: Array<[number, number]> = [];
+  for (let z = 16; z >= 13; z--) for (let x = 8; x <= 12; x++) if (!used.has(`${x},${z}`)) spots.push([x, z]);
+  const placed = urns.slice(0, spots.length).map((u, i) => ({ ...u, gridX: spots[i][0], gridZ: spots[i][1] }));
+  return { ...to, furniture: [...to.furniture, ...placed] };
+}
+
+/**
+ * Moves a family into a free home, or to the reserve when `lotId` is null. The old home is sold on
+ * the way and stays on the map. Returns the same state when the move is not possible.
+ */
+export function moveHousehold(state: GameState, householdId: string, lotId: string | null): GameState {
   const town = state.town;
-  const family = town?.households.find((h) => h.id === householdId);
+  const h = town?.households.find((x) => x.id === householdId);
+  if (!town || !h || h.lotId === lotId || state.visitingFriendId) return state;
+  const lot = lotId ? TOWN_LOTS.find((l) => l.id === lotId) : undefined;
+  const offer = lot ? homeOffer(town, lot) : null;
+  if (lotId && !offer) return state;
+  const old = householdHouse(state, h);
+  const { cash, home } = familyFunds(state, h);
+  const money = cash + home - (offer?.price ?? 0);
+  if (money < 0) return state;
+
+  const sims = arriveAtGate(h.parked?.sims ?? state.sims);
+  // Urns wait with the family while it has no home
+  const keepsakes = old ?? h.parked?.house ?? (h.parked ? null : state.house);
+  const house = takeKeepsakes(keepsakes, structuredClone(offer?.house ?? buildEmptyLot(lot?.name ?? 'Без дому')));
+  const vacant = { ...town.vacant };
+  if (lotId) delete vacant[lotId];
+  if (h.lotId && old && old.walls.length > 0)
+    vacant[h.lotId] = { ...old, furniture: old.furniture.filter((f) => !f.memorialSimName) };
+  const moved: Household = { ...h, lotId, parked: h.parked ? { ...h.parked, sims, money, house } : null };
+  const next: GameState = {
+    ...state,
+    town: { ...town, households: town.households.map((x) => (x === h ? moved : x)), vacant },
+  };
+  return h.parked ? next : { ...next, sims, money, house };
+}
+
+/** Tears down what a family has left behind on a lot, so that the bare ground is for sale */
+export function clearLot(state: GameState, lotId: string): GameState {
+  const town = state.town;
   const lot = TOWN_LOTS.find((l) => l.id === lotId);
-  if (!town || !family?.parked || family.lotId || !lot || lot.kind === 'neighbour' || lotOwner(town, lotId)) return state;
-  const settled: Household = { ...family, lotId, parked: { ...family.parked, house } };
-  return { ...state, town: { ...town, households: town.households.map((h) => (h === family ? settled : h)) } };
+  if (!town?.vacant?.[lotId] || lot?.kind !== 'empty') return state;
+  const vacant = { ...town.vacant };
+  delete vacant[lotId];
+  return { ...state, town: { ...town, vacant } };
+}
+
+// --- Families: creating, editing, removing
+
+export const MAX_FAMILY = 6;
+
+export function memberRelationship(anchorId: string, newId: string, role: FamilyRoleId): SimRelationship {
+  const [simAId, simBId] = anchorId < newId ? [anchorId, newId] : [newId, anchorId];
+  return {
+    pairKey: `${simAId}::${simBId}`,
+    simAId,
+    simBId,
+    friendship: 65,
+    romance: role === 'spouse' ? 85 : role === 'partner' ? 65 : 0,
+    trust: 80,
+    familyRole: role,
+    updatedAt: Date.now(),
+  };
+}
+
+/** Only bonds between people who are still there */
+const bondsOf = (relationships: SimRelationship[], sims: SimCharacter[]) => {
+  const ids = new Set(sims.map((s) => s.id));
+  return relationships.filter((r) => ids.has(r.simAId) && ids.has(r.simBId));
+};
+
+/** A new family in the reserve, with its starting money and a life that begins on a Monday morning */
+export function createFamily(state: GameState, name: string, sims: SimCharacter[], relationships: SimRelationship[]): GameState {
+  const family: GameState = {
+    ...createInitialGameState(),
+    town: undefined,
+    timeOfDay: 8,
+    money: NEW_FAMILY_MONEY,
+    sims: arriveAtGate(sims),
+    relationships: bondsOf(relationships, sims),
+    selectedSimId: sims[0].id,
+  };
+  const parked = parkFamily(family);
+  for (const link of Object.values(parked.friendLinks)) link.friendship = 10;
+  return addHousehold(state, parked, name.trim() || familyNameOf(sims));
+}
+
+/** Applies the family editor to a family, wherever it is kept */
+export function updateFamily(
+  state: GameState,
+  householdId: string,
+  name: string,
+  members: SimCharacter[],
+  bonds: SimRelationship[]
+): GameState {
+  const town = state.town;
+  const h = town?.households.find((x) => x.id === householdId);
+  if (!town || !h || members.length === 0) return state;
+  const before = h.parked ?? state;
+  const known = new Set(before.sims.map((s) => s.id));
+  const joined = arriveAtGate(members.filter((s) => !known.has(s.id)));
+  const visitors = before.sims.filter((s) => s.isVisitor);
+  const sims = [...members.map((m) => joined.find((j) => j.id === m.id) ?? m), ...visitors];
+  const gone = new Set(before.sims.filter((s) => !sims.some((x) => x.id === s.id)).map((s) => s.id));
+  const own = new Set(members.map((s) => s.id));
+  // Bonds with neighbours stay; the editor only knows those inside the family
+  const relationships = [
+    ...bonds.filter((r) => own.has(r.simAId) && own.has(r.simBId)),
+    ...before.relationships.filter(
+      (r) => !(own.has(r.simAId) && own.has(r.simBId)) && !gone.has(r.simAId) && !gone.has(r.simBId)
+    ),
+  ];
+  const selectedSimId = own.has(before.selectedSimId) ? before.selectedSimId : members[0].id;
+  const changed: Household = {
+    ...h,
+    name: name.trim() || familyNameOf(members),
+    parked: h.parked ? { ...h.parked, sims, relationships, selectedSimId } : null,
+  };
+  const next = { ...state, town: { ...town, households: town.households.map((x) => (x === h ? changed : x)) } };
+  return h.parked ? next : { ...next, sims, relationships, selectedSimId };
+}
+
+/** Removes a family for good and sells its home; the last family always stays */
+export function removeHousehold(state: GameState, householdId: string): GameState {
+  const town = state.town;
+  const h = town?.households.find((x) => x.id === householdId);
+  if (!town || !h || town.households.length < 2 || state.visitingFriendId) return state;
+  // The family being played steps back first, so that there is always one in play
+  const heir = town.households.find((x) => x !== h && x.lotId) ?? town.households.find((x) => x !== h)!;
+  const ready = h.parked ? state : makeActive(state, heir);
+  const sold = h.lotId ? moveHousehold(ready, householdId, null) : ready;
+  return { ...sold, town: { ...sold.town!, households: sold.town!.households.filter((x) => x.id !== householdId) } };
 }
 
 /**
@@ -162,6 +381,7 @@ export function setTownDecor(state: GameState, decor: TownDecor[]): GameState {
 
 /** The home of a family wherever it is kept right now */
 export function householdHouse(state: GameState, h: Household): HouseLayout | null {
+  if (!h.lotId) return null;
   return h.parked ? h.parked.house : state.house;
 }
 

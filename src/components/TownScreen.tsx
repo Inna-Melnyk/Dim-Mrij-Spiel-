@@ -8,6 +8,7 @@ import {
   Lamp,
   Leaf,
   LucideIcon,
+  Pencil,
   Play,
   Plus,
   RotateCw,
@@ -17,18 +18,21 @@ import {
   Trash2,
   TreeDeciduous,
   TreePine,
+  Truck,
   Undo2,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
-import { isTownSpotFree, TOWN_DECOR_KINDS, TOWN_DECOR_LIMIT, TOWN_LOTS, TownLotDef } from '../data/town';
-import { householdHouse, householdSims, houseLook, lotOwner, townDecor } from '../engine/town';
+import { isTownSpotFree, NEW_FAMILY_MONEY, TOWN_DECOR_KINDS, TOWN_DECOR_LIMIT, TOWN_LOTS, TownLotDef } from '../data/town';
+import { familyFunds, homeOffer, householdHouse, householdSims, houseLook, lotOwner, townDecor } from '../engine/town';
 import { TownMap } from '../three/townMap';
 import { TownLotView } from '../three/townScene';
 import { GameState, Household, SimCharacter, TownDecor, TownDecorKind } from '../types/game';
+import { FamilyDraft, FamilyEditor } from './FamilyEditor';
 import { SimPortrait, usePortrait } from '../ui/hud/SimPortrait';
 
-type TownMode = 'play' | 'build';
+type TownMode = 'play' | 'build' | 'move' | 'edit';
 type Tool = TownDecorKind | 'trash' | null;
 
 interface Props {
@@ -36,6 +40,13 @@ interface Props {
   onPlay: (householdId: string, build?: boolean) => void;
   onVisit: (friendId: string) => void;
   onChangeDecor: (decor: TownDecor[]) => void;
+  /** Moves a family into a free home, or to the reserve (null) */
+  onMove: (householdId: string, lotId: string | null) => void;
+  /** A new family, moved straight into a home when one was chosen */
+  onCreate: (draft: FamilyDraft, lotId: string | null) => void;
+  onUpdateFamily: (householdId: string, draft: FamilyDraft) => void;
+  onRemoveFamily: (householdId: string) => void;
+  onClearLot: (lotId: string) => void;
   onOpenSettings: () => void;
 }
 
@@ -49,6 +60,13 @@ const DECOR_ICON: Record<TownDecorKind, LucideIcon> = {
   lamp: Lamp,
 };
 
+const MODES: Array<{ id: TownMode; icon: LucideIcon; label: string }> = [
+  { id: 'play', icon: Play, label: 'Грати' },
+  { id: 'build', icon: Hammer, label: 'Будівництво' },
+  { id: 'move', icon: Truck, label: 'Переселити' },
+  { id: 'edit', icon: Pencil, label: 'Редагувати' },
+];
+
 const PHOTO_SKIES = [
   'linear-gradient(#8fd0ea,#d7efd0)',
   'linear-gradient(#f7d9a0,#f3efe0)',
@@ -57,6 +75,13 @@ const PHOTO_SKIES = [
   'linear-gradient(#c9b8ea,#efe8f8)',
   'linear-gradient(#a8dcc4,#eaf6ee)',
 ];
+
+const SUBTITLE: Record<TownMode, string> = {
+  play: 'Місто твоїх мрій',
+  build: 'Прикрашаємо місто',
+  move: 'Оберіть родину і новий дім',
+  edit: 'Змінюємо родини',
+};
 
 const money = (n: number) => `§${Math.round(n).toLocaleString('uk-UA')}`;
 
@@ -99,8 +124,82 @@ const RoundButton: React.FC<{ label: string; icon: LucideIcon; onClick: () => vo
   </button>
 );
 
+const BigButton: React.FC<{
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+  color?: string;
+  filled?: boolean;
+  disabled?: boolean;
+}> = ({ icon: Icon, label, onClick, color = '#1d9a52', filled, disabled }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    className="hud-press flex-1 min-w-0 h-11 px-3 rounded-[14px] text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+    style={{ background: color, color: color === '#f5b301' ? '#3b2a00' : '#fff' }}
+  >
+    <Icon className="w-4 h-4 shrink-0" strokeWidth={2.4} fill={filled ? 'currentColor' : 'none'} />
+    <span className="truncate">{label}</span>
+  </button>
+);
+
+const ToolButton: React.FC<{ icon: LucideIcon; label: string; onClick: () => void }> = ({ icon: Icon, label, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    aria-label={label}
+    title={label}
+    className="town-tool hud-press shrink-0 w-11 h-11 rounded-[14px] flex items-center justify-center cursor-pointer"
+  >
+    <Icon className="w-5 h-5" strokeWidth={2.2} />
+  </button>
+);
+
+/** What moving costs a family, line by line */
+const MoveSum: React.FC<{ family: Household; funds: { cash: number; home: number }; price: number; onMove: () => void }> = ({
+  family,
+  funds,
+  price,
+  onMove,
+}) => {
+  const left = funds.cash + funds.home - price;
+  const row = (label: string, value: string, strong = false) => (
+    <p
+      className={`flex justify-between text-[13px] ${strong ? 'font-extrabold text-slate-900' : 'font-semibold text-slate-600'}`}
+    >
+      <span>{label}</span>
+      <span>{value}</span>
+    </p>
+  );
+  return (
+    <div className="mt-3">
+      <p className="mb-1.5 text-sm font-extrabold">Родина {family.name}</p>
+      {row('Має грошей', money(funds.cash))}
+      {funds.home > 0 && row('Продаж старого дому', `+ ${money(funds.home)}`)}
+      {row('Ціна', `− ${money(price)}`)}
+      <hr className="my-1.5 border-slate-300" />
+      {left >= 0 ? row('Залишиться', money(left), true) : row('Не вистачає', money(-left), true)}
+      <div className="mt-3 flex">
+        <BigButton icon={Truck} label={family.lotId ? 'Переїхати сюди' : 'Оселитися тут'} disabled={left < 0} onClick={onMove} />
+      </div>
+    </div>
+  );
+};
+
 /** The town: the first screen of the game, from which every family is played */
-export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDecor, onOpenSettings }) => {
+export const TownScreen: React.FC<Props> = ({
+  state,
+  onPlay,
+  onVisit,
+  onChangeDecor,
+  onMove,
+  onCreate,
+  onUpdateFamily,
+  onRemoveFamily,
+  onClearLot,
+  onOpenSettings,
+}) => {
   const town = state.town!;
   const hostRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<TownMap | null>(null);
@@ -110,6 +209,9 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
   const [panelOpen, setPanelOpen] = useState(true);
   const [openFamily, setOpenFamily] = useState(town.activeId);
   const [openLot, setOpenLot] = useState<string | null>(null);
+  /** Open family editor: an existing family, or a new one with the home chosen for it */
+  const [editing, setEditing] = useState<{ id?: string; lotId?: string } | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [undo, setUndo] = useState<TownDecor[][]>([]);
@@ -121,8 +223,12 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
       TOWN_LOTS.map((lot) => {
         const owner = lotOwner(town, lot.id);
         const friend = lot.friendId ? state.friends.find((f) => f.id === lot.friendId) : undefined;
-        const house = owner ? householdHouse(state, owner) : friend?.house;
-        return { lot, owner, friend, look: house ? houseLook(house) : (lot.look ?? null) };
+        const offer = homeOffer(town, lot);
+        const house = owner ? householdHouse(state, owner) : (friend?.house ?? town.vacant?.[lot.id]);
+        const own = house ? houseLook(house) : (lot.look ?? null);
+        // The wings of a house sold ready-made stay visible after somebody moves in
+        const look = own?.shape === 'gable' && lot.look?.shape === 'cross' ? { ...own, shape: lot.look.shape } : own;
+        return { lot, owner, friend, offer, look };
       }),
     [state, town]
   );
@@ -233,7 +339,7 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
     mapRef.current?.setMarker(item ?? null);
   }, [mode, picked, decor]);
 
-  const panelShown = mode === 'play' && panelOpen;
+  const panelShown = mode !== 'build' && panelOpen;
   useEffect(() => {
     mapRef.current?.setShift(panelShown && !narrow ? 165 : 0, panelShown && narrow ? 130 : 0);
     placePins();
@@ -246,17 +352,33 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
     setPicked(null);
     setUndo([]);
     setOpenLot(null);
+    setRemoving(null);
+    setPanelOpen(true);
   };
+
+  // On a phone the list is short: the open family has to be in sight
+  const openCard = useCallback((el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest' }), []);
 
   const pickedItem = decor.find((d) => d.id === picked);
   const pickedKind = pickedItem && TOWN_DECOR_KINDS.find((k) => k.id === pickedItem.kind);
+  // A family that has just been created is the one the player wants to go on with
+  const familyCount = useRef(town.households.length);
+  useEffect(() => {
+    if (town.households.length > familyCount.current) setOpenFamily(town.households[town.households.length - 1].id);
+    familyCount.current = town.households.length;
+  }, [town.households]);
+
   const lotOpen = lots.find((l) => l.lot.id === openLot);
+  const chosen = town.households.find((h) => h.id === openFamily) ?? town.households[0];
+  const homeless = town.households.filter((h) => !h.lotId);
+  const editedFamily = editing?.id ? town.households.find((h) => h.id === editing.id) : undefined;
 
   const tapLot = (lot: TownLotDef, owner?: Household) => {
     if (owner) {
       setOpenFamily(owner.id);
       setPanelOpen(true);
       setOpenLot(null);
+      setRemoving(null);
     } else setOpenLot(lot.id);
   };
 
@@ -265,11 +387,11 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
       <div ref={hostRef} className="absolute inset-0" />
 
       {/* Pins */}
-      {mode === 'play' &&
-        lots.map(({ lot, owner, friend, look }) => {
+      {mode !== 'build' &&
+        lots.map(({ lot, owner, friend, offer, look }) => {
           const people = owner ? householdSims(state, owner) : friend ? [friend] : null;
           const playing = owner?.id === town.activeId;
-          const label = owner ? (householdHouse(state, owner)?.name ?? owner.name) : lot.price ? money(lot.price) : null;
+          const label = owner ? (householdHouse(state, owner)?.name ?? owner.name) : offer ? money(offer.price) : null;
           return (
             <button
               key={lot.id}
@@ -282,7 +404,7 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
               onClick={() => tapLot(lot, owner)}
               aria-label={owner ? `Родина ${owner.name}` : lot.name}
               className="absolute left-0 top-0 z-10 flex flex-col items-center cursor-pointer"
-              style={{ visibility: 'hidden' }}
+              style={{ visibility: 'hidden', opacity: mode === 'move' && friend ? 0.55 : 1 }}
             >
               {label && (
                 <span className="mb-1 px-2 py-0.5 rounded-full bg-[#101b1a]/90 text-[11px] font-extrabold text-white whitespace-nowrap max-w-[150px] truncate">
@@ -303,13 +425,9 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
                 ) : (
                   <span
                     className="w-9 h-9 rounded-full flex items-center justify-center text-white"
-                    style={{ background: lot.kind === 'house' ? '#3f6fa8' : '#8fa9c9' }}
+                    style={{ background: offer?.house ? '#3f6fa8' : '#8fa9c9' }}
                   >
-                    {lot.kind === 'house' ? (
-                      <Home className="w-5 h-5" strokeWidth={2.5} />
-                    ) : (
-                      <Plus className="w-5 h-5" strokeWidth={3} />
-                    )}
+                    {offer?.house ? <Home className="w-5 h-5" strokeWidth={2.5} /> : <Plus className="w-5 h-5" strokeWidth={3} />}
                   </span>
                 )}
               </span>
@@ -323,11 +441,11 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
         className={`absolute top-4 z-10 text-white pointer-events-none town-title ${narrow ? 'left-4' : 'inset-x-0 text-center'}`}
       >
         <h1 className={`leading-none font-black ${narrow ? 'text-[32px]' : 'text-[44px]'}`}>{town.name}</h1>
-        <p className="mt-1.5 text-sm font-bold">{mode === 'build' ? 'Прикрашаємо місто' : 'Місто твоїх мрій'}</p>
+        <p className="mt-1.5 text-sm font-bold">{SUBTITLE[mode]}</p>
       </header>
 
       <div className="absolute top-3 right-3 z-20 flex gap-2">
-        {mode === 'play' && !panelOpen && <RoundButton label="Мої сім’ї" icon={Users} onClick={() => setPanelOpen(true)} />}
+        {mode !== 'build' && !panelOpen && <RoundButton label="Мої сім’ї" icon={Users} onClick={() => setPanelOpen(true)} />}
         <RoundButton label="Налаштування" icon={Settings} onClick={onOpenSettings} />
       </div>
 
@@ -337,7 +455,7 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
           className="town-panel hud-pop absolute z-20 flex flex-col rounded-3xl overflow-hidden"
           style={
             narrow
-              ? { left: 10, right: 10, bottom: 74, maxHeight: '46vh' }
+              ? { left: 10, right: 10, bottom: 88, maxHeight: '48vh' }
               : { right: 14, top: 72, width: 326, maxHeight: 'calc(100vh - 160px)' }
           }
         >
@@ -362,12 +480,15 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
               const sky = PHOTO_SKIES[i % PHOTO_SKIES.length];
               const cash = h.parked?.money ?? state.money;
               const where = <span className={house ? 'text-slate-600' : 'text-amber-700'}>{house?.name ?? 'Ще без дому'}</span>;
-              if (h.id !== openFamily)
+              if (h !== chosen)
                 return (
                   <button
                     key={h.id}
                     type="button"
-                    onClick={() => setOpenFamily(h.id)}
+                    onClick={() => {
+                      setOpenFamily(h.id);
+                      setRemoving(null);
+                    }}
                     className="flex items-center gap-2.5 p-1.5 rounded-2xl bg-white/70 text-left cursor-pointer"
                   >
                     <FamilyPhoto sims={sims} w={58} h={52} sky={sky} />
@@ -379,7 +500,7 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
                   </button>
                 );
               return (
-                <section key={h.id} className="rounded-[18px] bg-white p-2 shadow-[0_2px_10px_rgba(20,50,60,.14)]">
+                <section key={h.id} ref={openCard} className="rounded-[18px] bg-white p-2 shadow-[0_2px_10px_rgba(20,50,60,.14)]">
                   <div className="flex items-center gap-3">
                     <FamilyPhoto sims={sims} w={104} h={80} sky={sky} />
                     <div className="flex-1 min-w-0">
@@ -388,48 +509,97 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
                       <p className="mt-0.5 text-[15px] font-extrabold text-green-700">{money(cash)}</p>
                     </div>
                   </div>
-                  {house && (
+                  {mode === 'play' && (
                     <div className="mt-2 flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onPlay(h.id)}
-                        className="hud-press flex-1 h-11 rounded-[14px] bg-[#1d9a52] text-white text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Play className="w-4 h-4" fill="currentColor" />
-                        Грати
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onPlay(h.id, true)}
-                        aria-label="Будувати дім"
-                        title="Будувати дім"
-                        className="town-tool hud-press w-11 h-11 rounded-[14px] flex items-center justify-center cursor-pointer"
-                      >
-                        <Hammer className="w-5 h-5" strokeWidth={2.2} />
-                      </button>
+                      {house ? (
+                        <>
+                          <BigButton icon={Play} filled label="Грати" onClick={() => onPlay(h.id)} />
+                          <ToolButton icon={Hammer} label="Будувати дім" onClick={() => onPlay(h.id, true)} />
+                        </>
+                      ) : (
+                        <BigButton icon={Home} label="Обрати дім" color="#f5b301" onClick={() => switchMode('move')} />
+                      )}
+                      <ToolButton icon={Pencil} label="Редагувати родину" onClick={() => setEditing({ id: h.id })} />
+                      {house && <ToolButton icon={Truck} label="Переселити родину" onClick={() => switchMode('move')} />}
+                    </div>
+                  )}
+                  {mode === 'move' && (
+                    <>
+                      <p className="mt-2 px-1 text-[13px] font-semibold text-slate-600">
+                        Торкніться вільного дому або ділянки на карті.
+                        {house && ` За свій дім родина отримає ${money(familyFunds(state, h).home)}.`}
+                      </p>
+                      {house && (
+                        <div className="mt-2 flex">
+                          <BigButton
+                            icon={Truck}
+                            label="Виселити без нового дому"
+                            color="#c2620c"
+                            onClick={() => onMove(h.id, null)}
+                          />
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {mode === 'edit' && (
+                    <div className="mt-2 flex gap-2">
+                      {removing === h.id ? (
+                        <>
+                          <BigButton
+                            icon={Trash2}
+                            label="Видалити назавжди"
+                            color="#be123c"
+                            onClick={() => {
+                              setRemoving(null);
+                              onRemoveFamily(h.id);
+                            }}
+                          />
+                          <ToolButton icon={X} label="Не видаляти" onClick={() => setRemoving(null)} />
+                        </>
+                      ) : (
+                        <>
+                          <BigButton icon={Pencil} label="Редагувати" onClick={() => setEditing({ id: h.id })} />
+                          {town.households.length > 1 && (
+                            <ToolButton icon={Trash2} label="Видалити родину" onClick={() => setRemoving(h.id)} />
+                          )}
+                        </>
+                      )}
                     </div>
                   )}
                 </section>
               );
             })}
           </div>
+          {mode !== 'move' && (
+            <button
+              type="button"
+              onClick={() => setEditing({})}
+              className="hud-press mx-2.5 mb-2.5 h-12 shrink-0 rounded-2xl bg-white text-[#1f4f86] text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <UserPlus className="w-5 h-5" />
+              Нова сім’я
+            </button>
+          )}
         </aside>
       )}
 
       {/* A lot nobody of the player's lives on */}
-      {mode === 'play' && lotOpen && (
+      {mode !== 'build' && lotOpen && (
         <aside
           className="town-panel hud-pop absolute z-30 rounded-3xl p-4"
-          style={narrow ? { left: 10, right: 10, bottom: 74 } : { left: 14, bottom: 84, width: 320 }}
+          style={narrow ? { left: 10, right: 10, bottom: 88 } : { left: 14, bottom: 84, width: 320 }}
         >
           <div className="flex items-start gap-3">
             {lotOpen.friend && <SimPortrait appearance={lotOpen.friend.appearance} name={lotOpen.friend.name} size={56} />}
             <div className="flex-1 min-w-0">
               <h3 className="text-base font-extrabold leading-tight">{lotOpen.friend?.name ?? lotOpen.lot.name}</h3>
               <p className="mt-0.5 text-[13px] text-slate-600">
-                {lotOpen.friend?.tagline ?? lotOpen.lot.about ?? 'Порожня ділянка для власного дому'}
+                {lotOpen.friend?.tagline ??
+                  (town.vacant?.[lotOpen.lot.id]
+                    ? 'Дім стоїть порожній після переїзду, з меблями'
+                    : (lotOpen.lot.about ?? 'Порожня ділянка для власного дому'))}
               </p>
-              {lotOpen.lot.price && <p className="mt-1 text-[15px] font-extrabold text-green-700">{money(lotOpen.lot.price)}</p>}
+              {lotOpen.offer && <p className="mt-1 text-[15px] font-extrabold text-green-700">{money(lotOpen.offer.price)}</p>}
               {lotOpen.friend && (
                 <p className="mt-1 text-[13px] font-bold text-[#1f4f86]">Дружба {Math.round(lotOpen.friend.friendship)}</p>
               )}
@@ -443,7 +613,60 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
               <X className="w-5 h-5" />
             </button>
           </div>
-          {lotOpen.friend && (
+          {lotOpen.offer && mode === 'move' && (
+            <MoveSum
+              family={chosen}
+              funds={familyFunds(state, chosen)}
+              price={lotOpen.offer.price}
+              onMove={() => {
+                onMove(chosen.id, lotOpen.lot.id);
+                switchMode('play');
+              }}
+            />
+          )}
+          {lotOpen.offer && mode !== 'move' && (
+            <div className="mt-3 flex flex-col gap-2">
+              {homeless.map((h) => {
+                const short = lotOpen.offer!.price - familyFunds(state, h).cash;
+                return (
+                  <div key={h.id} className="flex">
+                    <BigButton
+                      icon={Home}
+                      label={short > 0 ? `${h.name}: не вистачає ${money(short)}` : `Оселити: ${h.name}`}
+                      color="#f5b301"
+                      disabled={short > 0}
+                      onClick={() => {
+                        onMove(h.id, lotOpen.lot.id);
+                        setOpenFamily(h.id);
+                        setOpenLot(null);
+                      }}
+                    />
+                  </div>
+                );
+              })}
+              <div className="flex gap-2">
+                <BigButton
+                  icon={UserPlus}
+                  label={
+                    lotOpen.offer.price > NEW_FAMILY_MONEY ? `Нова сім’я має лише ${money(NEW_FAMILY_MONEY)}` : 'Нова сім’я сюди'
+                  }
+                  disabled={lotOpen.offer.price > NEW_FAMILY_MONEY}
+                  onClick={() => setEditing({ lotId: lotOpen.lot.id })}
+                />
+                {lotOpen.lot.kind === 'empty' && lotOpen.offer.house && (
+                  <ToolButton
+                    icon={Trash2}
+                    label="Знести дім"
+                    onClick={() => {
+                      onClearLot(lotOpen.lot.id);
+                      setOpenLot(null);
+                    }}
+                  />
+                )}
+              </div>
+            </div>
+          )}
+          {lotOpen.friend && mode !== 'move' && (
             <button
               type="button"
               onClick={() => onVisit(lotOpen.friend!.id)}
@@ -473,26 +696,21 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
             : { flexWrap: 'nowrap', width: 'max-content' }
         }
       >
-        {mode === 'play' ? (
-          <>
+        {mode !== 'build' ? (
+          MODES.map(({ id, icon: Icon, label }) => (
             <button
+              key={id}
               type="button"
-              aria-pressed="true"
-              onClick={() => setPanelOpen((o) => !o)}
-              className="h-11 px-4 rounded-[14px] bg-[#1d9a52] text-white text-sm font-extrabold flex items-center gap-2 cursor-pointer"
+              aria-pressed={mode === id}
+              onClick={() => switchMode(id)}
+              className={`hud-press rounded-[14px] font-extrabold flex items-center justify-center cursor-pointer ${
+                narrow ? 'h-[52px] w-[84px] flex-col gap-0.5 text-[11px]' : 'h-11 px-4 gap-2 text-sm'
+              } ${mode === id ? 'bg-[#1d9a52] text-white' : 'text-[#1f4f86]'}`}
             >
-              <Play className="w-4 h-4" fill="currentColor" />
-              Грати
+              <Icon className="w-[18px] h-[18px]" strokeWidth={2.4} />
+              {label}
             </button>
-            <button
-              type="button"
-              onClick={() => switchMode('build')}
-              className="hud-press h-11 px-4 rounded-[14px] text-sm font-extrabold text-[#1f4f86] flex items-center gap-2 cursor-pointer"
-            >
-              <Hammer className="w-[18px] h-[18px]" />
-              Будівництво
-            </button>
-          </>
+          ))
         ) : (
           <>
             <div className={`flex items-center gap-1 ${narrow ? 'w-full' : ''}`}>
@@ -571,6 +789,27 @@ export const TownScreen: React.FC<Props> = ({ state, onPlay, onVisit, onChangeDe
           </>
         )}
       </nav>
+
+      {editing && (
+        <FamilyEditor
+          key={editing.id ?? 'new'}
+          initial={
+            editedFamily && {
+              name: editedFamily.name,
+              sims: householdSims(state, editedFamily),
+              relationships: editedFamily.parked?.relationships ?? state.relationships,
+            }
+          }
+          note={editing.id ? undefined : `Родина почне з ${money(NEW_FAMILY_MONEY)}`}
+          onCancel={() => setEditing(null)}
+          onDone={(draft) => {
+            if (editing.id) onUpdateFamily(editing.id, draft);
+            else onCreate(draft, editing.lotId ?? null);
+            setEditing(null);
+            setOpenLot(null);
+          }}
+        />
+      )}
     </div>
   );
 };

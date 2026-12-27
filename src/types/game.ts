@@ -954,6 +954,8 @@ export interface TownState {
   name: string;
   activeId: string;
   households: Household[];
+  /** Homes families have moved out of, by lot: they stay on the map and can be bought again */
+  vacant?: Record<string, HouseLayout>;
 }
 
 export interface GameState {
