@@ -48,7 +48,7 @@ import { LiveHud } from './ui/hud/LiveHud';
 import { TopViewControls } from './ui/hud/TopViewControls';
 import { WorldRail } from './ui/hud/WorldRail';
 import { buildCloudFingerprint, loadCloudSave, saveCloudGame } from './engine/cloudSave';
-import { isUntouchedFreshState } from './engine/persistence';
+import { isUntouchedFreshState, isValidRawSave } from './engine/persistence';
 import {
   adoptNeighbour,
   clearLot,
@@ -94,6 +94,7 @@ import {
   rehomePet,
   renamePet,
 } from './engine/pets';
+import { genderNotice } from './engine/wording';
 import { ChanceDialog } from './components/ChanceDialog';
 import { buyReward, decideChance, dropWish, pendingCard } from './engine/dailyLife';
 import { HousingDialog } from './components/HousingDialog';
@@ -436,7 +437,8 @@ export default function App() {
   }, []);
 
   const pushToast = useCallback(
-    (title: string, subtitle?: string, kind: NotificationToast['kind'] = 'info') => {
+    (rawTitle: string, rawSubtitle?: string, kind: NotificationToast['kind'] = 'info') => {
+      const [title, subtitle] = genderNotice(rawTitle, rawSubtitle, [...stateRef.current.sims, ...stateRef.current.friends]);
       const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const cur = stateRef.current;
       // Every notification goes to the board (newest first, capped)
@@ -4486,7 +4488,7 @@ export default function App() {
           onImportSaveJson={(json) => {
             try {
               const raw = JSON.parse(json) as GameState;
-              if (!raw || !raw.house || !Array.isArray(raw.sims) || raw.sims.length === 0) {
+              if (!isValidRawSave(raw)) {
                 return false;
               }
               const hydrated = hydrateGameState(raw);

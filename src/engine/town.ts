@@ -57,7 +57,7 @@ export function createTown(sims: SimCharacter[]): TownState {
 
 function isParkedFamily(p: unknown): p is ParkedFamily {
   const c = p as Partial<ParkedFamily> | null;
-  return Boolean(c && typeof c === 'object' && Array.isArray(c.sims) && c.sims.length > 0);
+  return Boolean(c && typeof c === 'object' && Array.isArray(c.sims));
 }
 
 /**
@@ -207,7 +207,7 @@ function arriveAtGate(sims: SimCharacter[]): SimCharacter[] {
     .filter((s) => !s.isVisitor)
     .map((s, i) => {
       const x = LOT_GATE_CELL.x - 0.7 + (i % 3) * 1.2;
-      const z = LOT_GATE_CELL.z - 2.4 - Math.floor(i / 3) * 1.1;
+      const z = LOT_GATE_CELL.z - 5.2 - Math.floor(i / 3) * 1.1;
       const away = awayPlace(s);
       const trip = away === 'daycare' && s.daycareTrip ? { ...s.daycareTrip, homeX: x, homeZ: z } : undefined;
       return {

@@ -247,7 +247,7 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
                           appearance: { ...activeSim.appearance, ageGroup: a.id },
                         })
                       }
-                      className={`min-h-[36px] px-1.5 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer truncate ${
+                      className={`min-h-[36px] px-0.5 rounded-lg text-[9.5px] tracking-tight font-semibold border transition-colors cursor-pointer truncate ${
                         (activeSim.appearance.ageGroup ?? 'young_adult') === a.id
                           ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
                           : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
@@ -288,7 +288,7 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
                       key={f.id}
                       type="button"
                       onClick={() => updateAppearance({ faceShape: f.id })}
-                      className={`truncate min-h-[38px] px-1 rounded-xl text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      className={`truncate min-h-[38px] px-1 rounded-xl text-[10px] tracking-tight font-semibold border transition-colors cursor-pointer ${
                         (activeSim.appearance.faceShape ?? 'oval') === f.id
                           ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
                           : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'

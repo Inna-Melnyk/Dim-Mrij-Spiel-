@@ -322,7 +322,7 @@ export function petsStep(prev: GameState, res: SimulationStepResult, dt: number)
     if (now - p.hungrySince < 20) return p;
     const fee = Math.min(money, VET_FEE);
     money -= fee;
-    events.push({ title: `${p.name}: візит ветеринарки`, subtitle: `Ослаб(ла) від голоду · −§${fee}`, kind: 'warning' });
+    events.push({ title: `${p.name}: візит ветеринарки`, subtitle: `Сили вичерпалися від голоду · −§${fee}`, kind: 'warning' });
     return { ...p, needs: { ...p.needs, food: 80 }, hungrySince: undefined };
   });
 

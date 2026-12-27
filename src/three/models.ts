@@ -2170,6 +2170,8 @@ export function buildSimCharacterModel(
       new THREE.Vector2(hipHalf * 1.28, 0.56),
       new THREE.Vector2(hipHalf * 1.38, 0.43),
     ];
+    // From the hem upwards, so that the cloth faces outwards
+    skirtProfile.sort((p, q) => p.y - q.y);
     const skirtGeo = new THREE.LatheGeometry(skirtProfile, 22);
     skirtGeo.scale(1.0, 1.0, 0.74);
     const skirt = new THREE.Mesh(skirtGeo, topMat);

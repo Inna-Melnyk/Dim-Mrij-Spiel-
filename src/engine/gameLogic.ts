@@ -2,6 +2,7 @@ import { formatDays, nextDayPhrase } from './weekdays';
 import { computeRoomIds } from './rooms';
 import { answerLetter, applyRemote, EVENT_KINDS, getContact, guestStay, neighbourSim, newsOf, visitorIdOf } from './contacts';
 import { CROP_SEASON, holidayOn, rollWeather, seasonOf } from './seasons';
+import { genderSim, moodWord } from './wording';
 import { petsStep } from './pets';
 import { townLifeStep } from './outings';
 import { addTally, dailyLifeStep, hasPerk, leavesWithin, perkDecay, pressingNeed } from './dailyLife';
@@ -655,7 +656,8 @@ export function migrateLotYard(house: HouseLayout): HouseLayout {
 
 export function hydrateGameState(parsed: GameState): GameState {
   const fresh = createInitialGameState();
-  if (!parsed || !parsed.house || !Array.isArray(parsed.sims) || parsed.sims.length === 0) {
+  const nobody = !Array.isArray(parsed?.sims) || (parsed.sims.length === 0 && !Array.isArray(parsed.town?.households));
+  if (!parsed || !parsed.house || nobody) {
     return fresh;
   }
 
@@ -672,7 +674,7 @@ export function hydrateGameState(parsed: GameState): GameState {
 
   const validSelectedSimId = migratedSims.some((s) => s.id === parsed.selectedSimId)
     ? parsed.selectedSimId
-    : migratedSims[0].id;
+    : (migratedSims[0]?.id ?? '');
 
   const friendsList = Array.isArray(parsed.friends) && (parsed.friends.length > 0 || parsed.town)
     ? parsed.friends
@@ -816,13 +818,14 @@ export function getSimEmotion(
   const n = sim.needs;
   const bladder = n.bladder ?? 85;
   const avg = (n.energy + n.hunger + bladder + n.fun + n.social + n.hygiene + n.comfort) / 7;
+  const named = (label: string) => moodWord(label, sim.appearance.gender === 'female');
   const minNeed = Math.min(n.energy, n.hunger, bladder, n.fun, n.social, n.hygiene, n.comfort);
   const score = Math.round(avg * 0.72 + minNeed * 0.28);
 
   // Urgent physiological stress overrides everything
   if (bladder < 20 || n.energy < 18 || n.hunger < 18) {
     const m = EMOTION_META.stressed;
-    return { id: 'stressed', label: m.label, color: m.color, hint: m.hint, score };
+    return { id: 'stressed', label: named(m.label), color: m.color, hint: m.hint, score };
   }
 
   // Active timed moodlets drive expressive life emotions (romance, anger, confidence, excitement, sadness)
@@ -833,7 +836,7 @@ export function getSimEmotion(
     const m = EMOTION_META[activeMoodlet.emotion];
     return {
       id: activeMoodlet.emotion,
-      label: m.label,
+      label: named(m.label),
       color: m.color,
       hint: activeMoodlet.label,
       score,
@@ -851,7 +854,7 @@ export function getSimEmotion(
   else emotionId = 'happy';
 
   const meta = EMOTION_META[emotionId];
-  return { id: emotionId, label: meta.label, color: meta.color, hint: meta.hint, score };
+  return { id: emotionId, label: named(meta.label), color: meta.color, hint: meta.hint, score };
 }
 
 export function getSimMood(
@@ -1667,7 +1670,9 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
   const res = stepWorld(prev, realDtSec);
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  return petsStep(prev, townLifeStep(prev, dailyLifeStep(prev, homeCareStep(prev, res, dt), dt), dt), dt);
+  const out = petsStep(prev, townLifeStep(prev, dailyLifeStep(prev, homeCareStep(prev, res, dt), dt), dt), dt);
+  const old = new Map(prev.sims.map((x) => [x.id, x]));
+  return { ...out, state: { ...out.state, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }
 
 function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {

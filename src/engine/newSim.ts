@@ -83,7 +83,7 @@ export function createNewSim(family: SimCharacter[], role: FamilyRoleId = 'none'
       topColor: pick(OUTFIT_COLORS),
       bottomColor: '#1e293b',
       shoeColor: '#f8fafc',
-      outfitStyle: isChild ? 'sporty' : pick(OUTFIT_STYLES).id,
+      outfitStyle: isChild ? 'sporty' : pick(OUTFIT_STYLES.filter((o) => o.id !== 'dress' || gender === 'female')).id,
       accessory: 'none',
     },
     needs: { energy: 85, hunger: 82, bladder: 88, fun: 80, social: 80, hygiene: 90, comfort: 85 },

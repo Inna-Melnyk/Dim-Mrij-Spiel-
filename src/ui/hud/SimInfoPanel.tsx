@@ -634,7 +634,9 @@ export const SimInfoPanel: React.FC<Props> = ({
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-extrabold text-white leading-tight">{L('Без роботи', 'Unemployed')}</div>
           <div className="text-[10px] text-rose-200 leading-snug">
-            {L(`Звільнено з посади «${tier.title}» · оберіть нову професію`, `Dismissed as ${tier.title} · pick a new career`)}
+            {sim.careerTitle === 'Без роботи'
+              ? L('Оберіть першу професію', 'Pick a first career')
+              : L(`Звільнено з посади «${tier.title}» · оберіть нову професію`, `Dismissed as ${tier.title} · pick a new career`)}
           </div>
         </div>
         <button
@@ -1031,7 +1033,7 @@ export const SimInfoPanel: React.FC<Props> = ({
               <EmoIcon className="w-4 h-4 text-white" />
             </span>
             <div className="min-w-0">
-              <div className="text-[13px] font-extrabold text-white leading-tight">{tr.emotion(emo.id)}</div>
+              <div className="text-[13px] font-extrabold text-white leading-tight">{L(emo.label, tr.emotion(emo.id))}</div>
               <div className="text-[10px] text-slate-400 leading-tight truncate">{emo.hint}</div>
             </div>
           </div>
