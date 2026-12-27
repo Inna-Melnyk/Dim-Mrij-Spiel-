@@ -115,6 +115,34 @@ export function buildExtraFurniture(g: THREE.Group, id: string, color: string, m
       setLampGlow(g, flame, 1.9);
       return ceilingHit(g, 0.75, 0.6);
     }
+    case 'pet_bowl': {
+      const shell = makeStandard(color, 0.35);
+      const food = makeStandard('#8a5a34', 0.95);
+      for (const x of [-0.14, 0.14]) {
+        addPart(g, cyl(0.105, 0.13, 0.07, 24), shell, x, 0.035, 0);
+        addPart(g, cyl(0.088, 0.088, 0.012, 20), x < 0 ? food : makeStandard('#9bd3ea', 0.15), x, 0.068, 0);
+      }
+      for (let i = 0; i < 7; i++) addPart(g, new THREE.IcosahedronGeometry(0.02, 0), food, -0.14 + Math.cos(i * 2.2) * 0.045, 0.08, Math.sin(i * 2.2) * 0.045);
+      return [0.7, 0.3, 0.5];
+    }
+    case 'pet_bed': {
+      addContactShadow(g, 0.8, 0.8);
+      addPart(g, new THREE.TorusGeometry(0.3, 0.085, 12, 30).rotateX(Math.PI / 2), fabric, 0, 0.085, 0);
+      addPart(g, cyl(0.3, 0.3, 0.06, 28), makeFabricMat('#f3ead9', maxAniso), 0, 0.045, 0);
+      return [0.8, 0.3, 0.8];
+    }
+    case 'cat_tree': {
+      addContactShadow(g, 0.7, 0.7);
+      const rope = makeStandard('#d8c39a', 0.95);
+      addPart(g, rb(0.62, 0.06, 0.62), fabric, 0, 0.03, 0);
+      addPart(g, cyl(0.055, 0.055, 0.62, 14), rope, -0.15, 0.36, -0.12);
+      addPart(g, cyl(0.055, 0.055, 1.12, 14), rope, 0.15, 0.6, 0.1);
+      addPart(g, rb(0.42, 0.06, 0.38), fabric, -0.12, 0.69, -0.1);
+      addPart(g, rb(0.44, 0.06, 0.4), fabric, 0.12, 1.18, 0.08);
+      addPart(g, cyl(0.004, 0.004, 0.2, 6), cord, -0.26, 0.56, 0.05);
+      addPart(g, new THREE.SphereGeometry(0.035, 12, 10), makeStandard('#e2725b', 0.9), -0.26, 0.45, 0.05);
+      return [0.65, 1.25, 0.65];
+    }
     case 'smoke_detector': {
       const shell = makeStandard(color, 0.5);
       addPart(g, cyl(0.11, 0.13, 0.05, 24), shell, 0, CEIL - 0.025, 0);

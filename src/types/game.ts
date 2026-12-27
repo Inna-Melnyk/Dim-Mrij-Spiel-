@@ -403,6 +403,8 @@ export interface SimAction {
     | 'do_homework'
     | 'school_project'
     | 'help_homework';
+  /** Something done with a pet */
+  pet?: { id: string; care: 'stroke' | 'play' | 'feed' | 'train' | 'show' | 'walk' };
   /** A trip to a place in town, with whom */
   outing?: { place: import('../data/outings').OutingId; withIds: string[]; friendId?: string };
   paintingStyle?: PaintingStyleId;
@@ -633,7 +635,33 @@ export interface FurnitureCatalogItem {
   isMailbox?: boolean;
 }
 
+export type PetKind = 'cat' | 'dog';
+
+export interface Pet {
+  id: string;
+  kind: PetKind;
+  name: string;
+  coat: string;
+  mark: string;
+  needs: { food: number; fun: number; love: number; rest: number };
+  /** How attached it is to each Sim, 0–100 */
+  bond: Record<string, number>;
+  /** Tricks learnt; the fraction is progress to the next one */
+  tricks: number;
+  x: number;
+  z: number;
+  rot: number;
+  path: Array<{ x: number; z: number }>;
+  /** `until` in absolute game hours */
+  act: { id: 'sit' | 'sleep' | 'eat' | 'play' | 'trick'; until: number; furnitureId?: string } | null;
+  /** Out for a walk */
+  away?: boolean;
+  hungrySince?: number;
+}
+
 export interface PlacedFurniture {
+  /** Portions left in a pet's bowl */
+  petFood?: number;
   /** Out of order until somebody mends it */
   broken?: boolean;
   instanceId: string;
@@ -1008,6 +1036,8 @@ export interface GameState {
   day: number;
   timeOfDay: number; // 0..24 hours
   weather?: WeatherType;
+  /** Animals of the played family */
+  pets?: Pet[];
   speed: 0 | 1 | 2 | 3;
   sims: SimCharacter[];
   selectedSimId: string;

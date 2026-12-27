@@ -38,6 +38,7 @@ import {
   Puzzle,
   Redo2,
   Refrigerator,
+  PawPrint,
   ShieldCheck,
   RotateCcw,
   RotateCw,
@@ -265,6 +266,7 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
     { id: 'storage', label: 'Стелажі', icon: Library, items: ['wall_shelf_books', 'bookshelf_tall'] },
     { id: 'light', label: 'Світло', icon: LampFloor, items: ['ceiling_chandelier', 'ceiling_pendant', 'ceiling_globes', 'ceiling_flush', 'floor_lamp', 'floor_lamp_arc', 'floor_lamp_tripod', 'lamp_globe', 'table_lamp'] },
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['rug_woven', 'art_stand', 'vase_flowers', 'plant_monstera', 'festive_tree', 'golden_trophy'] },
+    { id: 'pets', label: 'Для тварин', icon: PawPrint, items: ['pet_bowl', 'pet_bed', 'cat_tree'] },
     { id: 'safe', label: 'Безпека й чистота', icon: ShieldCheck, items: ['smoke_detector', 'alarm_sensor', 'robot_vacuum'] },
   ],
   kitchen: [
