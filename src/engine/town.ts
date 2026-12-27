@@ -268,6 +268,20 @@ export function moveHousehold(state: GameState, householdId: string, lotId: stri
   return h.parked ? next : { ...next, sims, money, house };
 }
 
+/** Puts another house on the family's own lot; what it is worth more has to be paid. Null when there is not enough money. */
+export function rebuildHome(state: GameState, house: HouseLayout): GameState | null {
+  const lot = TOWN_LOTS.find((l) => l.id === state.town?.households.find((h) => h.id === state.town!.activeId)?.lotId);
+  const money = lot ? state.money + homeValue(lot, state.house) - homeValue(lot, house) : state.money;
+  if (money < 0) return null;
+  return {
+    ...state,
+    money,
+    house: takeKeepsakes(state.house, house),
+    sims: [...arriveAtGate(state.sims), ...state.sims.filter((s) => s.isVisitor)],
+    visitingFriendId: null,
+  };
+}
+
 /** Tears down what a family has left behind on a lot, so that the bare ground is for sale */
 export function clearLot(state: GameState, lotId: string): GameState {
   const town = state.town;

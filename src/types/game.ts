@@ -1053,6 +1053,8 @@ export interface GameState {
   customScenarios: GameScenario[];
   activeScenarioId: string | null;
   activeScenarioStartDay: number;
+  /** Kept aside while a scenario is played, with the counters its goals start from */
+  scenarioPurse?: { savings: number; budget: number; meals: number; paintings: number };
   completedScenarioIds: string[];
   stats: GameStats;
   /** Lifecycle & aging preferences (defaults: agingEnabled = true, lifespan = 'normal'). */

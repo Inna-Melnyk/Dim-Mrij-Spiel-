@@ -55,6 +55,7 @@ import {
   createFamily,
   memberRelationship,
   moveHousehold,
+  rebuildHome,
   removeHousehold,
   setTownDecor,
   splitFamily,
@@ -94,6 +95,7 @@ import {
   rehomePet,
   renamePet,
 } from './engine/pets';
+import { endScenario, startScenario } from './engine/scenarios';
 import { genderNotice } from './engine/wording';
 import { ChanceDialog } from './components/ChanceDialog';
 import { buyReward, decideChance, dropWish, pendingCard } from './engine/dailyLife';
@@ -443,7 +445,11 @@ export default function App() {
       const cur = stateRef.current;
       // Every notification goes to the board (newest first, capped)
       setNotifLog((prev) =>
-        [{ id, title, subtitle, kind, day: cur.day, clock: formatClock(cur.timeOfDay) }, ...prev].slice(0, 80)
+        [
+          { id, title, subtitle, kind, day: cur.day, clock: formatClock(cur.timeOfDay) },
+          // The same notice again only moves up
+          ...prev.filter((n, i) => i > 0 || n.title !== title || n.subtitle !== subtitle),
+        ].slice(0, 80)
       );
       if (notifOpenRef.current) return; // the board is open: no pop-up needed
       setNotifUnread((n) => n + 1);
@@ -4408,29 +4414,23 @@ export default function App() {
     );
   };
 
-  const handleImportHouseCode = (code: string): boolean => {
+  /** Returns what went wrong, or null */
+  const handleImportHouseCode = (code: string): string | null => {
     const decoded = decodeHouseBlueprint(code);
-    if (!decoded) return false;
+    if (!decoded) return 'Неправильний код будинку. Він починається з DM1: або DM2:';
+    const next = rebuildHome(stateRef.current, decoded);
+    if (!next) return 'Цей будинок дорожчий, ніж ваш: бракує грошей на різницю';
     soundEngine.playCelebrate();
-    setState((prev) => ({
-      ...prev,
-      visitingFriendId: null,
-      house: decoded,
-    }));
-    return true;
+    stateRef.current = next;
+    setState(next);
+    return null;
   };
 
   // Scenarios handlers
   const handleStartScenario = (scenario: GameScenario) => {
     soundEngine.playCelebrate();
-    setState((prev) => ({
-      ...prev,
-      money: scenario.startingMoney,
-      activeScenarioId: scenario.id,
-      activeScenarioStartDay: prev.day,
-      visitingFriendId: null,
-    }));
-    pushToast(`Сценарій активовано: ${scenario.title}`, `Бюджет §${scenario.startingMoney}`, 'info');
+    setState((prev) => startScenario(prev, scenario));
+    pushToast(`Сценарій активовано: ${scenario.title}`, `Бюджет §${scenario.startingMoney} · заощадження чекають`, 'info');
   };
 
   const settingsDrawer = activeDrawer === 'settings' && (
@@ -5826,6 +5826,7 @@ export default function App() {
           }}
           onSelectSim={handleSelectSim}
           onOpenDrawer={handleOpenDrawer}
+          pageOpen={Boolean(activeDrawer)}
           onGoToWork={handleGoToWork}
           onDayOff={handleDayOff}
           onDropWish={(simId, wishId) => {
@@ -6032,7 +6033,7 @@ export default function App() {
         <ScenariosDrawer
           state={state}
           onStartScenario={handleStartScenario}
-          onStopScenario={() => setState((p) => ({ ...p, activeScenarioId: null }))}
+          onStopScenario={() => setState(endScenario)}
           onSaveCustomScenario={(sc) => {
             soundEngine.playCelebrate();
             setState((p) => ({ ...p, customScenarios: [sc, ...p.customScenarios] }));

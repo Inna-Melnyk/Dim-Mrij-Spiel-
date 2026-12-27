@@ -2,6 +2,7 @@ import { formatDays, nextDayPhrase } from './weekdays';
 import { computeRoomIds } from './rooms';
 import { answerLetter, applyRemote, EVENT_KINDS, getContact, guestStay, neighbourSim, newsOf, visitorIdOf } from './contacts';
 import { CROP_SEASON, holidayOn, rollWeather, seasonOf } from './seasons';
+import { endScenario, SCENARIO_BONUS, scenarioExpired } from './scenarios';
 import { genderSim, moodWord } from './wording';
 import { petsStep } from './pets';
 import { townLifeStep } from './outings';
@@ -26,7 +27,9 @@ import {
   littleOnesHome,
   NANNY_ID,
   NANNY_PER_HOUR,
-  nannyNextCare,
+  FAMILY_LIMITS,
+  freeCarer,
+  nextCare,
   nextAloneHour,
 } from './childcare';
 import {
@@ -172,6 +175,7 @@ import {
   SkillKey,
   ToddlerSkillKey,
   WeatherType,
+  BabyCareKind,
 } from '../types/game';
 import {
   findPathWorld,
@@ -532,6 +536,38 @@ export function welcomeGuest(friend: FriendProfile, until: number, house: HouseL
     house,
     sims
   );
+}
+
+/** Walking up to a little one, or to the crib they lie in, and looking after them */
+function careAction(
+  carer: SimCharacter,
+  care: { baby: SimCharacter; kind: BabyCareKind },
+  furniture: PlacedFurniture[]
+): SimAction {
+  const { baby, kind } = care;
+  const stage = getSimAgeGroup(baby);
+  const crib =
+    stage === 'toddler'
+      ? undefined
+      : furniture.find((f) => f.catalogId === (stage === 'newborn' ? 'baby_bassinet' : 'baby_crib')) ??
+        furniture.find((f) => f.catalogId === 'baby_bassinet' || f.catalogId === 'baby_crib');
+  const dx = carer.x - baby.x;
+  const dz = carer.z - baby.z;
+  const dist = Math.hypot(dx, dz) || 1;
+  return {
+    id: `baby_${kind}_${Date.now()}`,
+    label: `${CARE_LABEL[kind]} (${baby.name.split(' ')[0]})`,
+    furnitureId: crib?.instanceId,
+    targetSimId: baby.id,
+    targetX: clampLotX(baby.x + (dx / dist) * 0.78, 0.6),
+    targetZ: clampLotZ(baby.z + (dz / dist) * 0.78, 0.6),
+    durationSec: 4,
+    elapsedSec: 0,
+    needEffects: carer.isNanny ? {} : { social: 14, fun: 8 },
+    animation: kind === 'coo' ? 'talk' : 'hug',
+    hobbyKind: 'baby_care',
+    babyCareKind: kind,
+  };
 }
 
 /** The nanny and the daycare teacher: friendly visitors who only look after the little ones. */
@@ -1545,9 +1581,9 @@ export function getScenarioGoalProgress(state: GameState, goal: ScenarioGoal): n
     case 'furnitureCount':
       return countInteriorFurniture(state.house);
     case 'mealsCooked':
-      return state.stats.mealsCooked;
+      return state.stats.mealsCooked - (state.scenarioPurse?.meals ?? 0);
     case 'paintingsCreated':
-      return state.stats.paintingsCreated;
+      return state.stats.paintingsCreated - (state.scenarioPurse?.paintings ?? 0);
     case 'friendshipCount':
       return state.friends.filter((f) => f.friendship >= 70).length;
     case 'skillLevel': {
@@ -4301,31 +4337,9 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
           const rested = { ...s, needs: { ...s.needs, energy: 90, hunger: 90, bladder: 90, fun: 90, social: 90, hygiene: 90, comfort: 90 } };
           if (s.currentAction?.isWalkOnly) return { ...rested, currentAction: null, path: [], targetX: s.x, targetZ: s.z };
           if (s.currentAction) return rested;
-          const care = nannyNextCare(finalSims);
+          const care = nextCare(finalSims);
           if (!care) return rested;
-          const stage = getSimAgeGroup(care.baby);
-          const crib =
-            stage === 'toddler'
-              ? undefined
-              : houseFurniture.find((f) => f.catalogId === (stage === 'newborn' ? 'baby_bassinet' : 'baby_crib')) ??
-                houseFurniture.find((f) => f.catalogId === 'baby_bassinet' || f.catalogId === 'baby_crib');
-          const dx = s.x - care.baby.x;
-          const dz = s.z - care.baby.z;
-          const dist = Math.hypot(dx, dz) || 1;
-          const act: SimAction = {
-            id: `baby_${care.kind}_${Date.now()}`,
-            label: `${CARE_LABEL[care.kind]} (${care.baby.name.split(' ')[0]})`,
-            furnitureId: crib?.instanceId,
-            targetSimId: care.baby.id,
-            targetX: clampLotX(care.baby.x + (dx / dist) * 0.78, 0.6),
-            targetZ: clampLotZ(care.baby.z + (dz / dist) * 0.78, 0.6),
-            durationSec: 4,
-            elapsedSec: 0,
-            needEffects: {},
-            animation: care.kind === 'coo' ? 'talk' : 'hug',
-            hobbyKind: 'baby_care',
-            babyCareKind: care.kind,
-          };
+          const act = careAction(s, care, houseFurniture);
           const prepared = prepareActionStart(rested, act, careHouse, finalSims);
           return {
             ...rested,
@@ -4377,6 +4391,26 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
           ? { ...s, moodlets: appendMoodlet(s.moodlets, 'stressed', 'Малюк удома без нагляду', currentDayTime, 4) }
           : s
       );
+    }
+
+    // The family hears a crying little one without being told
+    if (!nanny && kidsHome.length > 0) {
+      const looked = new Set(
+        finalSims.flatMap((s) =>
+          [s.currentAction, ...(s.actionQueue ?? [])].flatMap((a) => (a?.hobbyKind === 'baby_care' && a.targetSimId ? [a.targetSimId] : []))
+        )
+      );
+      const care = nextCare(
+        finalSims.filter((s) => !looked.has(s.id)),
+        FAMILY_LIMITS
+      );
+      const carer = care && freeCarer(finalSims, care.score < -22);
+      if (care && carer) {
+        const awake = { ...carer, currentAction: null };
+        finalSims = finalSims.map((s) =>
+          s.id === carer.id ? enqueueSimActions(awake, [careAction(carer, care, houseFurniture)], careHouse, finalSims) : s
+        );
+      }
     }
 
     // A word of warning an hour and a half before it happens
@@ -4435,26 +4469,35 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
   }
 
   // Check active scenario completion
-  if (activeScenario && !nextState.completedScenarioIds.includes(activeScenario.id)) {
+  if (activeScenario && nextState.activeScenarioId === activeScenario.id) {
     const allMet = activeScenario.goals.every(
       (g) => getScenarioGoalProgress(nextState, g) >= g.target
     );
     if (allMet) {
+      // The bonus is paid once; after that a scenario can be replayed for fun
+      const first = !nextState.completedScenarioIds.includes(activeScenario.id);
+      const settled = endScenario(nextState);
       nextState = {
-        ...nextState,
-        completedScenarioIds: [...nextState.completedScenarioIds, activeScenario.id],
+        ...settled,
+        completedScenarioIds: first ? [...settled.completedScenarioIds, activeScenario.id] : settled.completedScenarioIds,
         stats: {
-          ...nextState.stats,
-          scenariosCompleted: nextState.stats.scenariosCompleted + 1,
+          ...settled.stats,
+          scenariosCompleted: settled.stats.scenariosCompleted + (first ? 1 : 0),
         },
-        money: nextState.money + 1000,
-        activeScenarioId: null,
+        money: settled.money + (first ? SCENARIO_BONUS : 0),
       };
       celebrated = true;
       events.push({
         title: `Сценарій завершено: ${activeScenario.title}!`,
-        subtitle: 'Бонус +§1 000 за перемогу',
+        subtitle: first ? 'Бонус +§1 000 · заощадження повернулися' : 'Заощадження повернулися',
         kind: 'reward',
+      });
+    } else if (scenarioExpired(nextState, activeScenario)) {
+      nextState = endScenario(nextState);
+      events.push({
+        title: `Час вийшов: ${activeScenario.title}`,
+        subtitle: 'Заощадження повернулися. Можна спробувати ще раз',
+        kind: 'warning',
       });
     }
   }
@@ -4462,52 +4505,73 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
   return { state: nextState, events, feedbacks, celebrated };
 }
 
+/** What a house code holds: everything built, but nothing that happens to the things in it */
 export function encodeHouseBlueprint(house: HouseLayout): string {
+  const { walls, floorTiles, wallStyleId, wallColor, doorColor, windowColor, roofStyle, roofColor, roofSections } = house;
   const payload = {
     n: house.name,
-    w: house.wallStyleId,
-    wc: house.wallColor,
-    f: house.furniture.map((x) => [
-      x.catalogId,
-      x.gridX,
-      x.gridZ,
-      x.rotation,
-      x.color,
-      x.materialFinish ?? 'default',
-    ]),
+    h: { walls, floorTiles, wallStyleId, wallColor, doorColor, windowColor, roofStyle, roofColor, roofSections },
+    f: house.furniture
+      .filter((x) => !x.memorialSimName)
+      .map((x) => [x.catalogId, x.gridX, x.gridZ, x.rotation, x.color, x.materialFinish ?? 'default']),
   };
-  return 'DM1:' + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+  return 'DM2:' + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
 }
 
+type BlueprintItem = [string, number, number, 0 | 1 | 2 | 3, string, MaterialFinishId?];
+
+/** Codes come from other people: anything that does not look like a house is refused */
 export function decodeHouseBlueprint(code: string): HouseLayout | null {
   try {
     const trimmed = code.trim();
-    if (!trimmed.startsWith('DM1:')) return null;
-    const json = decodeURIComponent(escape(atob(trimmed.slice(4))));
-    const data = JSON.parse(json) as {
+    if (!/^DM[12]:/.test(trimmed) || trimmed.length > 400_000) return null;
+    const data = JSON.parse(decodeURIComponent(escape(atob(trimmed.slice(4))))) as {
       n: string;
-      w: string;
+      w?: string;
       wc?: string;
-      f: Array<[string, number, number, 0 | 1 | 2 | 3, string, MaterialFinishId?]>;
+      h?: Partial<HouseLayout>;
+      f: BlueprintItem[];
     };
+    const cell = (v: unknown) => Number.isInteger(v) && Math.abs(v as number) <= 64;
+    const colour = (v: unknown, fallback?: string) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : fallback);
+    if (!Array.isArray(data.f) || data.f.length > 600) return null;
     const base = createInitialGameState().house;
     const furniture: PlacedFurniture[] = data.f
-      .filter(([cid]) => Boolean(CATALOG_MAP[cid]))
+      .filter((it) => Array.isArray(it) && Boolean(CATALOG_MAP[it[0]]) && cell(it[1]) && cell(it[2]) && it[0] !== 'memorial_urn')
       .map(([cid, gx, gz, rot, col, mf], i) => ({
         instanceId: `imp_${Date.now()}_${i}`,
         catalogId: cid,
         gridX: Math.max(LOT.minX, Math.min(LOT.maxX - 1, gx)),
         gridZ: Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, gz)),
-        rotation: rot,
-        color: col,
+        rotation: ([0, 1, 2, 3] as const).find((r) => r === rot) ?? 0,
+        color: colour(col, CATALOG_MAP[cid].defaultColor)!,
         materialFinish: mf && mf !== 'default' ? mf : undefined,
       }));
+    const name = String(data.n || 'Імпортований дім').slice(0, 40);
+    const h = data.h;
+    // The first codes had furniture only; it was made for the starter home
+    if (!h) return { ...base, name, wallStyleId: data.w || 'cream', wallColor: colour(data.wc), furniture };
+    if (!Array.isArray(h.walls) || h.walls.length > 2000) return null;
+    const walls = h.walls.filter((w) => w && cell(w.x) && cell(w.z) && (w.orientation === 'h' || w.orientation === 'v'));
+    const floorTiles = Object.fromEntries(
+      Object.entries(h.floorTiles ?? {}).filter(([k, v]) => /^-?\d+,-?\d+$/.test(k) && typeof v === 'string')
+    );
+    const roofSections = Array.isArray(h.roofSections)
+      ? h.roofSections.filter((r) => r && [r.minX, r.minZ, r.maxX, r.maxZ].every(cell)).slice(0, 60)
+      : undefined;
     return {
       ...base,
-      name: data.n || 'Імпортований дім',
-      wallStyleId: data.w || 'cream',
-      wallColor: data.wc,
+      name,
+      walls,
+      floorTiles,
       furniture,
+      wallStyleId: String(h.wallStyleId || 'cream'),
+      wallColor: colour(h.wallColor),
+      doorColor: colour(h.doorColor),
+      windowColor: colour(h.windowColor),
+      roofStyle: (['gable', 'hip', 'flat', 'none'] as const).find((r) => r === h.roofStyle),
+      roofColor: colour(h.roofColor),
+      roofSections,
     };
   } catch {
     return null;

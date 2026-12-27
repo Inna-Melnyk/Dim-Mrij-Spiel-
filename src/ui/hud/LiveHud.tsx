@@ -15,6 +15,8 @@ interface Props {
   clock: string;
   onSelectSim: (id: string) => void;
   onOpenDrawer: (d: ActiveDrawer) => void;
+  /** On a phone an open page covers the panel, so the panel steps aside */
+  pageOpen?: boolean;
   onGoToWork: (simId: string) => void;
   onEndLeave: (simId: string) => void;
   onToggleDaycare: (simId: string) => void;
@@ -60,6 +62,7 @@ export const LiveHud: React.FC<Props> = ({
   clock,
   onSelectSim,
   onOpenDrawer,
+  pageOpen,
   onGoToWork,
   onDayOff,
   onDropWish,
@@ -126,7 +129,7 @@ export const LiveHud: React.FC<Props> = ({
         </div>
 
         <div className="hud-panel w-full rounded-[20px] overflow-hidden flex flex-col">
-          {panelOpen && (
+          {panelOpen && !pageOpen && (
             <SimInfoPanel
               section={section}
               sim={active}

@@ -142,6 +142,9 @@ export const ScenariosDrawer: React.FC<ScenariosDrawerProps> = ({
       <div className="flex-1 overflow-y-auto thin-scroll p-4">
           {tab === 'list' ? (
             <div className="space-y-4">
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Сценарій має власний бюджет. Заощадження родини чекають і повернуться, коли він закінчиться.
+              </p>
               {allScenarios.map((sc) => {
                 const isActive = state.activeScenarioId === sc.id;
                 const isCompleted = state.completedScenarioIds.includes(sc.id);
