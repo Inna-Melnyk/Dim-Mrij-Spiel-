@@ -3,7 +3,7 @@ import type { HouseLayout } from '../types/game';
 import { LOT } from './lot';
 
 /** Furniture that can hold up a roof corner (garden pavilions and the like) */
-const ROOF_POST_RE = /column|pillar|post|pergola/;
+export const ROOF_POST_RE = /column|pillar|post|pergola/;
 
 /**
  * A roof section must stand on something: every cell is inside the house or right next to a wall
@@ -43,4 +43,33 @@ export function isRoofRectSupported(
     [rect.maxX - 1, rect.maxZ - 1],
   ];
   return corners.every(([x, z]) => touchesWall(x, z) || posts.has(`${x},${z}`));
+}
+
+/**
+ * Would taking this post away (or moving it to `to`) leave a roof section hanging in the air?
+ * Only sections that stand properly now are checked, so older saves are never locked.
+ */
+export function postHoldsRoof(house: HouseLayout, instanceId: string, to?: { gridX: number; gridZ: number }): boolean {
+  const post = house.furniture.find((f) => f.instanceId === instanceId);
+  if (!post || !ROOF_POST_RE.test(post.catalogId) || house.roofStyle === 'none') return false;
+  const after = {
+    ...house,
+    furniture: to
+      ? house.furniture.map((f) => (f.instanceId === instanceId ? { ...f, ...to } : f))
+      : house.furniture.filter((f) => f.instanceId !== instanceId),
+  };
+  return (house.roofSections ?? []).some((s) => isRoofRectSupported(house, s) && !isRoofRectSupported(after, s));
+}
+
+/** True when at least one room lies under the section (a pavilion on posts has none). */
+export function roofCoversRoom(
+  house: Pick<HouseLayout, 'walls' | 'floorTiles'>,
+  rect: { minX: number; minZ: number; maxX: number; maxZ: number },
+  ids = computeRoomIds(house.walls, house.floorTiles)
+): boolean {
+  const W = LOT.maxX - LOT.minX;
+  for (let x = Math.max(rect.minX, LOT.minX); x < Math.min(rect.maxX, LOT.maxX); x++)
+    for (let z = Math.max(rect.minZ, LOT.minZ); z < Math.min(rect.maxZ, LOT.maxZ); z++)
+      if (ids[(z - LOT.minZ) * W + (x - LOT.minX)] !== 0) return true;
+  return false;
 }

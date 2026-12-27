@@ -44,6 +44,7 @@ import {
   ShowerHead,
   Sofa,
   Sparkles,
+  Columns3,
   Sprout,
   Sun,
   Toilet,
@@ -118,7 +119,7 @@ const BUILD_CATS: { id: Cat; label: string; icon: LucideIcon }[] = [
   { id: 'floors', label: 'Підлога', icon: Grid2x2 },
   { id: 'paint', label: 'Покриття стін', icon: PaintRoller },
   { id: 'roof', label: 'Дах', icon: Home },
-  { id: 'fence', label: 'Паркан', icon: Fence },
+  { id: 'fence', label: 'Паркан і колони', icon: Fence },
 ];
 
 const CAT_LABEL = Object.fromEntries([...ROOM_CATS, ...BUILD_CATS].map((c) => [c.id, c.label])) as Record<Cat, string>;
@@ -306,6 +307,7 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
   garden: [
     { id: 'plants', label: 'Рослини', icon: Sprout, items: ['garden_tree', 'garden_hedge', 'flower_bed', 'garden_planter', 'garden_pot_herb'] },
     { id: 'relax', label: 'Відпочинок', icon: Sun, items: ['outdoor_bench', 'sun_lounger', 'garden_swing', 'picnic_table', 'patio_table', 'bbq_grill', 'outdoor_pool'] },
+    { id: 'columns', label: 'Колони для альтанки', icon: Columns3, items: ['column_wood', 'column_brick', 'column_classic'] },
     { id: 'light', label: 'Світло', icon: Lamp, items: ['garden_lamp'] },
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['garden_gnome', 'birdhouse', 'garden_arch', 'garden_fountain', 'memorial_urn'] },
     { id: 'useful', label: 'Корисне', icon: Mailbox, items: ['mailbox', 'trash_container'] },
@@ -313,7 +315,7 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
 };
 
 
-const FENCE_IDS = ['fence_wood', 'fence_corner', 'fence_gate'];
+const FENCE_IDS = ['fence_wood', 'fence_corner', 'fence_gate', 'column_wood', 'column_brick', 'column_classic'];
 const MAPPED_IDS = new Set(Object.values(ROOM_SUBS).flatMap((subs) => subs.flatMap((sb) => sb.items)));
 
 const byPrice = <T extends { price: number }>(list: T[]): T[] => [...list].sort((a, b) => a.price - b.price);

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { isRoofRectSupported } from '../engine/roofSupport';
+import { computeRoomIds } from '../engine/rooms';
+import { isRoofRectSupported, ROOF_POST_RE, roofCoversRoom } from '../engine/roofSupport';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { awayPlace } from '../engine/gameTime';
 import { CompanyCars } from '../three/companyCar';
@@ -2538,7 +2539,18 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               maxZ: Math.min(LOT.maxZ, maxZ + 1),
             }
           : LOT;
-        const sig = `${area.minX},${area.minZ},${area.maxX},${area.maxZ}`;
+        // Columns in the garden get their own grid, so a pavilion roof is just as easy to aim
+        const posts = p.house.furniture.filter((f) => ROOF_POST_RE.test(f.catalogId));
+        const postArea =
+          posts.length >= 2
+            ? {
+                minX: Math.min(...posts.map((f) => f.gridX)),
+                minZ: Math.min(...posts.map((f) => f.gridZ)),
+                maxX: Math.max(...posts.map((f) => f.gridX)) + 1,
+                maxZ: Math.max(...posts.map((f) => f.gridZ)) + 1,
+              }
+            : null;
+        const sig = JSON.stringify([area, postArea]);
         if (sig !== so.roofGridSig) {
           if (so.roofGrid) {
             scene.remove(so.roofGrid);
@@ -2550,6 +2562,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             });
           }
           so.roofGrid = buildLotGrid(area);
+          if (postArea) so.roofGrid.add(buildLotGrid(postArea));
           so.roofGrid.position.y = ROOF_GRID_Y;
           scene.add(so.roofGrid);
           so.roofGridSig = sig;
@@ -3300,9 +3313,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           };
 
           // Find largest roof section to anchor the architectural chimney cleanly
-          let largestIdx = 0;
+          // (a garden pavilion on columns never gets a chimney)
+          let largestIdx = -1;
           let largestArea = 0;
+          const roomIds = computeRoomIds(p.house.walls, p.house.floorTiles);
           activeRoofSections.forEach((sec, idx) => {
+            if (!roofCoversRoom(p.house, sec, roomIds)) return;
             const area = Math.max(1, sec.maxX - sec.minX) * Math.max(1, sec.maxZ - sec.minZ);
             if (area > largestArea) {
               largestArea = area;

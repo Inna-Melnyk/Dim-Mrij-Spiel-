@@ -549,6 +549,16 @@ export const FurnitureIcon: React.FC<FurnitureIconProps> = ({
             <rect x="17" y="38" width="14" height="2.5" rx="1" fill={dark} />
           </>
         );
+      case 'column_wood':
+      case 'column_brick':
+      case 'column_classic':
+        return (
+          <>
+            <rect x="14" y="7" width="20" height="5" rx="1" fill={c} filter="brightness(0.85)" />
+            <rect x="19" y="12" width="10" height="24" fill={c} />
+            <rect x="14" y="36" width="20" height="5" rx="1" fill={c} filter="brightness(0.85)" />
+          </>
+        );
       case 'fence_wood':
       case 'fence_corner':
         return (

@@ -1728,6 +1728,60 @@ export function buildFurnitureModel(
       break;
     }
 
+    // Columns reach exactly up to the roof (eaves at 2.42), so a pavilion roof rests on them
+    case 'column_wood': {
+      hitW = 0.4;
+      hitH = 2.44;
+      hitD = 0.4;
+      addContactShadow(g, 0.6, 0.6);
+      const beam = makeWoodMat(primaryColor, maxAniso, 0.12);
+      const foot = makeStandard('#9aa0a6', 0.85, 0.02);
+      addPart(g, new RoundedBoxGeometry(0.32, 0.12, 0.32, 2, 0.02), foot, 0, 0.06, 0);
+      addPart(g, new RoundedBoxGeometry(0.19, 2.3, 0.19, 2, 0.02), beam, 0, 1.27, 0);
+      addPart(g, new THREE.BoxGeometry(0.62, 0.12, 0.17), beam, 0, 2.38, 0);
+      addPart(g, new THREE.BoxGeometry(0.17, 0.12, 0.62), beam, 0, 2.38, 0);
+      for (const s of [-1, 1]) {
+        addPart(g, new THREE.BoxGeometry(0.07, 0.4, 0.07), beam, s * 0.17, 2.19, 0).rotation.z = -s * 0.78;
+        addPart(g, new THREE.BoxGeometry(0.07, 0.4, 0.07), beam, 0, 2.19, s * 0.17).rotation.x = s * 0.78;
+      }
+      break;
+    }
+    case 'column_brick': {
+      hitW = 0.5;
+      hitH = 2.44;
+      hitD = 0.5;
+      addContactShadow(g, 0.75, 0.75);
+      const brick = makeStandard(primaryColor, 0.88, 0.02);
+      const mortar = makeStandard('#d6cfc4', 0.92, 0.01);
+      const cap = makeStandard('#cfc8bc', 0.8, 0.02);
+      addPart(g, new RoundedBoxGeometry(0.52, 0.14, 0.52, 2, 0.02), cap, 0, 0.07, 0);
+      addPart(g, new THREE.BoxGeometry(0.38, 2.14, 0.38), mortar, 0, 1.21, 0);
+      // Courses of bricks standing slightly proud of the mortar
+      for (let i = 0; i < 12; i++) {
+        addPart(g, new THREE.BoxGeometry(0.4, 0.155, 0.4), brick, 0, 0.23 + i * 0.177, 0);
+      }
+      addPart(g, new RoundedBoxGeometry(0.52, 0.16, 0.52, 2, 0.02), cap, 0, 2.36, 0);
+      break;
+    }
+    case 'column_classic': {
+      hitW = 0.5;
+      hitH = 2.44;
+      hitD = 0.5;
+      addContactShadow(g, 0.72, 0.72);
+      const stone = makeStandard(primaryColor, 0.72, 0.01);
+      addPart(g, new RoundedBoxGeometry(0.48, 0.12, 0.48, 2, 0.015), stone, 0, 0.06, 0);
+      addPart(g, new THREE.CylinderGeometry(0.19, 0.22, 0.1, 28), stone, 0, 0.17, 0);
+      addPart(g, new THREE.CylinderGeometry(0.135, 0.165, 1.98, 28), stone, 0, 1.21, 0);
+      // Shallow flutes around the shaft
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        addPart(g, new THREE.CylinderGeometry(0.016, 0.02, 1.9, 6), stone, Math.cos(a) * 0.148, 1.2, Math.sin(a) * 0.148, false);
+      }
+      addPart(g, new THREE.CylinderGeometry(0.21, 0.145, 0.12, 28), stone, 0, 2.25, 0);
+      addPart(g, new RoundedBoxGeometry(0.48, 0.13, 0.48, 2, 0.015), stone, 0, 2.375, 0);
+      break;
+    }
+
     case 'fence_wood':
     case 'fence_corner': {
       // Fence runs along the back edge (local -z); the corner adds the left edge (local -x).
