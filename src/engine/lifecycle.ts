@@ -1198,6 +1198,8 @@ export function ensureSchoolProgress(sim: SimCharacter): SchoolProgress {
     performance: sim.school.performance ?? 30,
     homeworkDoneDay: sim.school.homeworkDoneDay,
     attendedDay: sim.school.attendedDay,
+    homeworkReady: sim.school.homeworkReady,
+    missedInRow: sim.school.missedInRow,
     projectKind: sim.school.projectKind,
     projectProgress: sim.school.projectProgress ?? 0,
     projectCompletedCount: sim.school.projectCompletedCount ?? 0,

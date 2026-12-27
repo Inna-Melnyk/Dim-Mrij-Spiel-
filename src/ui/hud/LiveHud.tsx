@@ -1,5 +1,6 @@
 import React, { useState, useSyncExternalStore } from 'react';
 import { getWorkCall } from '../../engine/career';
+import { getSchoolCall, isPupil } from '../../engine/school';
 import { AGE_STAGE_META, getSimAgeGroup } from '../../engine/lifecycle';
 import { ActiveDrawer, GameState } from '../../types/game';
 import { HudSection, setUiPrefs, useUiPrefs } from '../uiPrefs';
@@ -79,7 +80,9 @@ export const LiveHud: React.FC<Props> = ({
 
   const dayTime = state.day * 24 + state.timeOfDay;
   const lowNeeds = Object.values(active.needs).filter((v) => v < 30).length;
-  const workCall = getWorkCall(active, AGE_STAGE_META[getSimAgeGroup(active)].canWorkFullTime, state.day, state.timeOfDay);
+  const workCall = isPupil(active)
+    ? getSchoolCall(active, state.day, state.timeOfDay)
+    : getWorkCall(active, AGE_STAGE_META[getSimAgeGroup(active)].canWorkFullTime, state.day, state.timeOfDay);
   const scale = prefs.hudScale;
   const section = prefs.openSection;
 
@@ -149,6 +152,7 @@ export const LiveHud: React.FC<Props> = ({
             panelOpen={panelOpen}
             lowNeeds={lowNeeds}
             workCall={workCall}
+            pupil={isPupil(active)}
             borderClass={panelOpen ? 'border-t border-b border-white/10' : 'border-b border-white/10'}
             onSelectSection={select}
           />
@@ -269,6 +273,7 @@ export const LiveHud: React.FC<Props> = ({
           panelOpen={showPanel}
           lowNeeds={lowNeeds}
           workCall={workCall}
+          pupil={isPupil(active)}
           borderClass={showPanel ? 'border-t border-white/10' : ''}
           onSelectSection={select}
         />

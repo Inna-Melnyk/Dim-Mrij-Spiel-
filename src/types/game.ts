@@ -168,6 +168,10 @@ export interface SchoolProgress {
   performance: number; // 0..100
   homeworkDoneDay?: number;
   attendedDay?: number;
+  /** Homework is done and waits to be handed in at the next class. */
+  homeworkReady?: boolean;
+  /** School days missed in a row. */
+  missedInRow?: number;
   projectKind?: SchoolProjectKind;
   projectProgress: number; // 0..100
   projectCompletedCount: number;
@@ -507,6 +511,9 @@ export interface SimCharacter {
   lastPartTimeDay?: number;
   /** Last in-game day morning school reminder was sent. */
   schoolRemindedDay?: number;
+  /** Days the pupil left for school / the missed classes were noted. */
+  schoolDepartDay?: number;
+  schoolMissedDay?: number;
   /** Generational rank within the household dynasty (1 = founder, 2 = child, 3 = grandchild...). */
   generation?: number;
 }
