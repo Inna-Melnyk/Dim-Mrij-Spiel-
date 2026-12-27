@@ -3,9 +3,24 @@ import { doc, getDoc, serverTimestamp, setDoc, Timestamp, updateDoc } from 'fire
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { GameState } from '../types/game';
 import { hydrateGameState } from './gameLogic';
-import { hasMeaningfulProgress, isUntouchedFreshState, isValidRawSave } from './persistence';
+import { hasMeaningfulProgress, isUntouchedFreshState, isValidRawSave, keepBeforeTownCopy } from './persistence';
 
 const PRIMARY_SLOT_ID = 'primary';
+
+/** The town travels as one string: as nested maps its homes would use up the document's index limit */
+type CloudGameState = GameState & { townJson?: string };
+
+function packTown(state: GameState): CloudGameState {
+  const { town, ...rest } = state;
+  return town ? { ...rest, townJson: JSON.stringify(town) } : rest;
+}
+
+export function unpackTown(raw: CloudGameState): GameState {
+  const { townJson, ...rest } = raw;
+  if (!townJson) return rest;
+  // A town that can't be read must not pass as a save without one: that would drop the other families
+  return { ...rest, town: JSON.parse(townJson) as GameState['town'] };
+}
 
 /**
  * Recursively strips undefined values and non-finite numbers so native Firestore writes never fail.
@@ -71,7 +86,7 @@ export function sanitizeGameStateForCloud(state: GameState): GameState {
     },
   };
 
-  return stripUndefinedDeep(cleaned);
+  return stripUndefinedDeep(packTown(cleaned));
 }
 
 export function buildCloudFingerprint(state: GameState): string {
@@ -106,6 +121,9 @@ export function buildCloudFingerprint(state: GameState): string {
     ua: state.unlockedAchievementIds,
     cs: state.completedScenarioIds,
     ac: state.activeScenarioId,
+    tw: state.town?.activeId,
+    // Parked families stand still: who they are and where they live is all that can change
+    hh: state.town?.households.map((h) => [h.id, h.name, h.lotId, h.parked?.day, h.parked?.timeOfDay, h.parked?.money]),
     cus: state.customScenarios,
   });
 }
@@ -172,10 +190,11 @@ export async function loadCloudSave(user: User): Promise<CloudSaveResult | null>
   }
 
   const data = snap.data();
-  const rawState = data?.gameState;
-  if (!isValidRawSave(rawState)) {
+  if (!isValidRawSave(data?.gameState)) {
     return null;
   }
+  const rawState = unpackTown(data.gameState);
+  void keepBeforeTownCopy(rawState);
 
   const updatedAtTs = data?.updatedAt instanceof Timestamp ? data.updatedAt.toMillis() : 0;
   const clientSavedAt =
@@ -217,7 +236,7 @@ export async function saveCloudGame(
         const existingState = existingSnap.data()?.gameState;
         if (
           isValidRawSave(existingState) &&
-          hasMeaningfulProgress(existingState) &&
+          hasMeaningfulProgress(unpackTown(existingState)) &&
           isUntouchedFreshState(sanitized)
         ) {
           return { savedAt, docExists: true, skipped: true };

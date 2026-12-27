@@ -900,7 +900,51 @@ export interface PlannedEvent {
   at: number;
 }
 
+/** How close one family is to a neighbour; the neighbours themselves are shared by the whole town */
+export interface FriendLink {
+  friendship: number;
+  giftsSent: number;
+  lastVisitDay?: number;
+}
+
+/** Everything that belongs to one family, kept while another family is played */
+export type ParkedFamily = Omit<
+  GameState,
+  | 'version'
+  | 'speed'
+  | 'house'
+  | 'friends'
+  | 'town'
+  | 'installedPackIds'
+  | 'customScenarios'
+  | 'agingEnabled'
+  | 'lifespan'
+  | 'visitingFriendId'
+  | 'lastSavedAt'
+> & {
+  /** null = in the reserve, without a home */
+  house: HouseLayout | null;
+  friendLinks: Record<string, FriendLink>;
+};
+
+export interface Household {
+  id: string;
+  name: string;
+  /** Where the family lives; null = in the reserve */
+  lotId: string | null;
+  /** null = the family being played, whose life is in GameState itself */
+  parked: ParkedFamily | null;
+}
+
+export interface TownState {
+  name: string;
+  activeId: string;
+  households: Household[];
+}
+
 export interface GameState {
+  /** All families of the player and where they live */
+  town?: TownState;
   phone?: PhoneState;
   plannedEvent?: PlannedEvent | null;
   childcare?: ChildcareState;

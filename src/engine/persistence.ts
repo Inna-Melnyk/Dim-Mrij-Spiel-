@@ -6,6 +6,7 @@ const IDB_NAME = 'dim_mriy_persistent_db';
 const IDB_STORE = 'saves';
 const IDB_KEY = 'primary_save';
 const IDB_HISTORY_KEY = 'save_history';
+const IDB_BEFORE_TOWN_KEY = 'before_town_save';
 const CACHE_NAME = 'dim-mriy-save-cache-v1';
 const CACHE_URL = '/__dim_mriy_save_snapshot__.json';
 
@@ -60,10 +61,11 @@ function totalStatsProgress(state: GameState): number {
 export function isUntouchedFreshState(state: GameState): boolean {
   return (
     state.day <= 1 &&
-    state.timeOfDay < 9.15 &&
+    state.timeOfDay < 11 &&
     totalStatsProgress(state) === 0 &&
-    state.money === 4800 &&
-    state.sims.length === 2
+    state.money === 4200 &&
+    state.sims.length === 2 &&
+    (state.town?.households.length ?? 1) <= 1
   );
 }
 
@@ -229,6 +231,46 @@ export async function readSaveFromIndexedDB(): Promise<GameState | null> {
         // ignore
       }
       resolve(null);
+    }
+  });
+}
+
+/**
+ * Keeps the last save from before the town existed, so the player can always go back to it.
+ * Only saves without a town get here; of several, the one that got furthest is kept.
+ */
+export async function keepBeforeTownCopy(raw: GameState): Promise<void> {
+  if (raw.town || !isValidRawSave(raw) || isUntouchedFreshState(raw)) return;
+  const db = await openSaveDB();
+  if (!db) return;
+  try {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    const store = tx.objectStore(IDB_STORE);
+    const req = store.get(IDB_BEFORE_TOWN_KEY);
+    req.onsuccess = () => {
+      const kept = isValidRawSave(req.result) ? req.result : null;
+      if (!kept || raw.day >= kept.day) store.put(raw, IDB_BEFORE_TOWN_KEY);
+    };
+    tx.oncomplete = tx.onerror = tx.onabort = () => db.close();
+  } catch {
+    db.close();
+  }
+}
+
+export async function readBeforeTownCopy(): Promise<GameState | null> {
+  const db = await openSaveDB();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    const done = (copy: GameState | null) => {
+      db.close();
+      resolve(copy);
+    };
+    try {
+      const req = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(IDB_BEFORE_TOWN_KEY);
+      req.onsuccess = () => done(isValidRawSave(req.result) ? req.result : null);
+      req.onerror = () => done(null);
+    } catch {
+      done(null);
     }
   });
 }

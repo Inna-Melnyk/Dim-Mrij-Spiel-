@@ -1,5 +1,5 @@
 import { weekdayName } from '../engine/weekdays';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   Cloud,
@@ -26,6 +26,7 @@ import {
   DEFAULT_LIFESPAN,
   LIFESPAN_PRESETS,
 } from '../engine/lifecycle';
+import { readBeforeTownCopy } from '../engine/persistence';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { GameState, LifespanMode } from '../types/game';
 import { PWAInstallButton } from './PWAControls';
@@ -81,6 +82,15 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const isOnline = useOnlineStatus();
   const [savedFeedback, setSavedFeedback] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [beforeTown, setBeforeTown] = useState<GameState | null>(null);
+  const [confirmBeforeTown, setConfirmBeforeTown] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void readBeforeTownCopy().then((copy) => alive && setBeforeTown(copy));
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [importText, setImportText] = useState('');
   const [importMsg, setImportMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -454,11 +464,56 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           )}
         </div>
 
+        {/* The game as it was before the town */}
+        {beforeTown && (
+          <div className="p-4 rounded-xl bg-white/[0.04] border border-white/10 space-y-2.5">
+            <div>
+              <h3 className="text-sm font-semibold text-white">Копія гри до появи міста</h3>
+              <p className="text-[11px] text-slate-400">
+                День {beforeTown.day} · Дім «{beforeTown.house.name}» · §{beforeTown.money.toLocaleString('uk-UA')}
+              </p>
+            </div>
+            {confirmBeforeTown ? (
+              <>
+                <p className="text-xs text-amber-200">Усе, що сталося після цієї копії, зникне. Повернути?</p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmBeforeTown(false)}
+                    className="min-h-[42px] px-4 rounded-xl bg-white/10 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    Скасувати
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onImportSaveJson(JSON.stringify(beforeTown))) onClose();
+                    }}
+                    className="min-h-[42px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-semibold text-slate-950 cursor-pointer"
+                  >
+                    Так, повернути
+                  </button>
+                </div>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmBeforeTown(true)}
+                className="min-h-[42px] px-4 rounded-xl bg-white/8 hover:bg-white/14 text-xs font-semibold text-slate-100 cursor-pointer"
+              >
+                Повернути цю копію
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Reset Game */}
         <div className="pt-2 flex items-center justify-between gap-3">
           {confirmReset ? (
             <div className="w-full flex items-center justify-between gap-2 p-3 rounded-xl bg-rose-950/50 border border-rose-500/40">
-              <span className="text-xs text-rose-200">Почати нову гру з нуля?</span>
+              <span className="text-xs text-rose-200">{(state.town?.households.length ?? 1) > 1
+                  ? 'Почати з нуля? Зникнуть усі ваші сім’ї та їхні домівки.'
+                  : 'Почати нову гру з нуля?'}</span>
               <div className="flex gap-2">
                 <button
                   type="button"
