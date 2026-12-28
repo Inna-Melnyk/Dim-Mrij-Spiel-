@@ -319,6 +319,7 @@ export const HATS: { id: HatId; label: string }[] = [
   { id: 'hat', label: 'Капелюх' },
   { id: 'cap', label: 'Кепка' },
   { id: 'beanie', label: 'Зимова шапка' },
+  { id: 'veil', label: 'Фата' },
 ];
 
 export const GLASSES: { id: GlassesId; label: string }[] = [

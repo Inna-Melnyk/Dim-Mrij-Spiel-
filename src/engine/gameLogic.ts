@@ -4,6 +4,7 @@ import { venueHouse, venueOf } from '../data/venues';
 import { gaitOf, gaitPlace, gatherToddlers, LEVEL_NOTE, toddlerMay, toddlerPace, toddlersSpeak, waitsForOther } from './toddler';
 import { ageAllows } from './ageRules';
 import { exchangeNumbers, leaveVenue, onlineFriends, venueStep } from './venue';
+import { partyStep } from './party';
 import { answerLetter, applyRemote, EVENT_KINDS, getContact, guestStay, neighbourSim, newsOf, visitorIdOf } from './contacts';
 import { CROP_SEASON, holidayOn, rollWeather, seasonOf } from './seasons';
 import { endScenario, SCENARIO_BONUS, scenarioExpired } from './scenarios';
@@ -1892,7 +1893,7 @@ function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   const res = toddlersSpeak(prev, stepWorld(prev, realDtSec));
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  const out = petsStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt);
+  const out = petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt);
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   return { ...out, state: { ...out.state, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }
@@ -2997,7 +2998,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
                 memories = appendMemory(memories, day, `Заручини з ${partner.name}`, 'romantic');
                 events.push({
                   title: `Заручини: ${sim.name.split(' ')[0]} і ${partnerFirst}!`,
-                  subtitle: 'Весілля можна зіграти вже завтра',
+                  subtitle: 'Весілля з гостями плануйте в телефоні: «Організувати подію»',
                   kind: 'reward',
                 });
               } else if (setsFamilyRole === 'partner') {

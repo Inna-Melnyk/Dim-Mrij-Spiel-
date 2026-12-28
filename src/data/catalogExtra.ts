@@ -254,6 +254,13 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
     act('feed_ducks', 'Годувати качок', 6, { fun: 34, comfort: 10, social: 6 }, 'idle'),
     act('watch_pond', 'Дивитися на воду', 5, { comfort: 22, fun: 12 }, 'idle'),
   ], [6, 4], TOWN_ONLY),
+  // Hired for a celebration at home (engine/party.ts)
+  item('party_buffet', 'Святковий стіл', 'garden', 0, ['#f8fafc'], 'Канапки, фрукти й пунш для гостей.', [], [2, 1], TOWN_ONLY),
+  item('party_speaker', 'Музика для свята', 'garden', 0, ['#1e293b'], 'Під неї танцюють гості.', [], [1, 1], TOWN_ONLY),
+  item('party_balloons', 'Повітряні кульки', 'garden', 0, ['#f472b6'], 'Свято видно здалеку.', [], [1, 1], TOWN_ONLY),
+  item('party_cake', 'Торт зі свічками', 'garden', 0, ['#f9a8d4'], 'Загадай бажання!', [], [1, 1], TOWN_ONLY),
+  item('wedding_cake', 'Весільний торт', 'garden', 0, ['#fdf6ec'], 'Чотири яруси й живі квіти.', [], [1, 1], TOWN_ONLY),
+  item('wedding_arch', 'Весільна арка', 'garden', 0, ['#f8fafc'], 'Тут кажуть «так».', [], [2, 1], TOWN_ONLY),
   item('memorial_urn', 'Пам’ятна урна', 'garden', 90, ['#cbd5e1', '#d4a94e', '#64748b'], 'Світла пам’ять про близьких попередніх поколінь.', [
     act('mourn_memorial', 'Вшанувати пам’ять', 6, { comfort: 8, social: 6 }, 'idle'),
     act('recall_memories', 'Згадати теплі миті', 5, { comfort: 14, fun: 4 }, 'idle'),

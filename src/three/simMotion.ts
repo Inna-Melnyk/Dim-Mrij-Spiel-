@@ -210,6 +210,18 @@ export const workSpot = (cid: string) => {
 export type Kind = string;
 
 const BY_ID: Array<[RegExp, Kind]> = [
+  [/^party_dance/, 'dance'],
+  [/^party_waltz/, 'slowdance'],
+  [/^party_kiss/, 'kiss'],
+  [/^party_(vow|ring)/, 'vows'],
+  [/^party_clap/, 'clap'],
+  [/^party_cheer/, 'cheers'],
+  [/^party_toast/, 'toast'],
+  [/^party_punch/, 'punch'],
+  [/^party_(snack|slice)/, 'snack'],
+  [/^party_watch/, 'listen'],
+  [/^party_cut/, 'cutcake'],
+  [/^party_blow/, 'candles'],
   [/^wave_/, 'wave'],
   [/^teach_walking/, 'cheeron'],
   [/^(teach_talking|soc_tod)/, 'teachtalk'],
@@ -370,7 +382,7 @@ export const sitsDown = (kind: Kind, cid: string): boolean => {
 };
 /** These do not come closer to the furniture than where they stand */
 export const keepsPlace = (kind: Kind) =>
-  /^(stumble|spy|vent|cry|jump|giggle|strut|dream|fidget|idle|floor|talk|speech|mourn|sing|dance|stargaze|listen|teach|toss|breathe|puzzled|exercise|weights|eat|drink|read|phone|snack|cone|candles|extinguish|warmhands)$/.test(
+  /^(stumble|spy|vent|cry|jump|giggle|strut|dream|fidget|idle|floor|talk|speech|mourn|sing|dance|stargaze|listen|teach|toss|breathe|puzzled|exercise|weights|clap|cutcake|cheers|toast|punch|eat|drink|read|phone|snack|cone|candles|extinguish|warmhands)$/.test(
     kind
   );
 export const onFloor = (kind: Kind) => /^(teachtalk|storytime|prattle)$/.test(kind) || kind === 'floor' || kind === 'blocks' || kind === 'meditate';
@@ -1831,6 +1843,51 @@ const MOVES: Record<Kind, Move> = {
     gestures(p, m, 1.25);
     p.headPitch -= 0.06;
     p.lean -= 0.03;
+  },
+  /** Hand in hand, eye to eye */
+  vows(p, m) {
+    stand(p, m, true);
+    const s = 0.012 * sin(m.t * 1.3);
+    hand(p, 0, -0.13, 0.98 + s, 0.33);
+    hand(p, 1, 0.13, 0.98 - s, 0.33);
+    p.headPitch = 0.05 + 0.04 * sin(m.t * 1.1 + m.seed);
+    p.headRoll = 0.06 * sin(m.t * 0.7 + m.seed);
+  },
+  clap(p, m) {
+    stand(p, m);
+    const g = 0.015 + 0.1 * abs(sin(m.t * (7.5 + (m.seed % 1))));
+    sides.forEach((k, i) => hand(p, i as 0 | 1, k * g, 1.22, 0.27, true));
+    p.headRoll = 0.05 * sin(m.t * 2 + m.seed);
+    p.rate = 18;
+  },
+  /** One hand on the knife, the other steadies the plate */
+  cutcake(p, m) {
+    stand(p, m, true);
+    p.prop = 'knife';
+    const s = sin(m.t * 2.6);
+    hand(p, 1, 0.1, 1.0 + 0.05 * s, 0.33 + 0.02 * s, true);
+    hand(p, 0, -0.14, 0.94, 0.3, true);
+    p.headPitch = 0.22;
+  },
+  /** Glass up, then a sip */
+  cheers(p, m) {
+    stand(p, m);
+    p.prop = 'glass';
+    const u = smooth(0, 0.6, m.since) * (1 - smooth(2.4, 3, m.since));
+    const d = sip(m, 4.5, 1.8) * smooth(3, 3.6, m.since);
+    hand(p, 1, mix(mix(0.16, 0.24, u), 0.04, d), mix(mix(1.02, 1.62, u), 1.32, d), mix(mix(0.26, 0.24, u), 0.19, d), true);
+    p.headPitch = -0.1 * u - 0.12 * d;
+  },
+  toast(p, m) {
+    stand(p, m);
+    gestures(p, m, 0.9);
+    p.prop = 'glass';
+    hand(p, 1, 0.2, 1.24 + 0.05 * sin(m.t * 1.6), 0.3, true);
+    p.headPitch -= 0.05;
+  },
+  punch(p, m) {
+    MOVES.drink(p, m);
+    p.prop = 'glass';
   },
   slowdance(p, m) {
     // Step to the side, step back, close together

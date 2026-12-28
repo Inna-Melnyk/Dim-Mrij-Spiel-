@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { followSeason, setSeason, Snowfall, underRoof } from '../three/season';
 import { PetActors } from '../three/pets';
 import { HomeEffects } from '../three/homeEffects';
+import { Confetti } from '../three/partyModels';
+import { musicAt } from '../engine/party';
 import { computeRoomIds } from '../engine/rooms';
 import { isRoofRectSupported, ROOF_POST_RE, roofCoversRoom } from '../engine/roofSupport';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -177,6 +179,9 @@ interface SceneViewportProps {
   floatingFeedbacks: FloatingFeedback[];
   /** Something in the home is burning */
   fire?: GameState['fire'];
+  party?: GameState['party'];
+  /** The camera glides here whenever `n` changes */
+  lookHere?: { x: number; z: number; n: number };
   /** Unpaid bill: no lamp shines */
   powerOff?: boolean;
   pets?: Pet[];
@@ -1109,6 +1114,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     scene.add(walkRipple);
     const homeEffects = new HomeEffects();
     scene.add(homeEffects.group);
+    const confetti = new Confetti();
+    const glide = { n: 0, until: 0 };
+    scene.add(confetti.mesh);
     const snowfall = new Snowfall();
     scene.add(snowfall.points);
     const petActors = new PetActors();
@@ -2815,6 +2823,22 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       petActors.climb = (x, z) => climbedTo(p.house, x, z);
       petActors.update(p.pets, p.speed === 0 ? 0 : dt, elapsed);
       setSeason(p.day ?? 1, weather === 'snow');
+      if (p.lookHere && p.lookHere.n !== glide.n) Object.assign(glide, { n: p.lookHere.n, until: elapsed + 1.4 });
+      if (p.lookHere && elapsed < glide.until) {
+        const k = 1 - Math.exp(-dt * 5);
+        const [dx, dz] = [(p.lookHere.x - controls.target.x) * k, (p.lookHere.z - controls.target.z) * k];
+        controls.target.x += dx;
+        controls.target.z += dz;
+        camera.position.x += dx;
+        camera.position.z += dz;
+      }
+      {
+        const at = p.party?.altar && !(p.party.done.ceremony ?? 0) ? p.party.altar : p.party?.floor;
+        confetti.update(p.party?.confetti, at?.x ?? 0, at?.z ?? 0, elapsed);
+        // Music plays the whole evening, and falls silent for the vows
+        const music = p.party && !/^(ceremony|toast)$/.test(p.party.scene?.id ?? '') ? musicAt(p.house) : null;
+        if (music) sceneSound.radio('party', music);
+      }
       homeEffects.setSnowman(p.house.snowman);
       homeEffects.update(p.house.mess, p.fire, elapsed, upper.visible);
       const lampPower = p.powerOff ? 0 : Math.max(
@@ -4434,7 +4458,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         let curlLegsInCrib = false;
         let headYawTarget = 0;
         const reaction = !isMoving && !sim.currentAction ? reactions.get(sim.id) : undefined;
-        const partnerId = reaction?.from ?? sim.currentAction?.socialPayload?.targetSimId;
+        const together = /^party_(vow|ring|kiss|waltz)_/.test(sim.currentAction?.id ?? '');
+        const partnerId = reaction?.from ?? sim.currentAction?.socialPayload?.targetSimId ?? (together ? sim.currentAction?.targetSimId : undefined);
         let kind: Kind = isMoving
           ? 'walk'
           : reaction
@@ -4849,19 +4874,26 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
 
         // Friends come close for a hug or a kiss
-        const partner = !isMoving && /^(hug|kiss|backrub|slowdance)$/.test(kind) ? p.sims.find((o) => o.id === partnerId) : undefined;
+        const partner = !isMoving && /^(hug|kiss|backrub|slowdance|vows)$/.test(kind) ? p.sims.find((o) => o.id === partnerId) : undefined;
         if (partner) {
           const dx = partner.x - sim.x;
           const dz = partner.z - sim.z;
           const d = Math.hypot(dx, dz);
           if (d > 0.05 && d < 2) {
             const small = partner.appearance.ageGroup === 'toddler' || partner.appearance.ageGroup === 'child';
-            const want = kind === 'hug' ? (small ? 0.36 : 0.3) : 0.38;
+            const want = kind === 'hug' ? (small ? 0.36 : 0.3) : kind === 'vows' ? 0.66 : 0.38;
             // The one who does it walks up; two of them share the way
-            const step = Math.max(0, d - want) * (reaction ? 0 : 1);
+            const step = Math.max(0, d - want) * (reaction ? 0 : together ? 0.5 : 1);
             posX += (dx / d) * step;
             posZ += (dz / d) * step;
             rotY = Math.atan2(dx, dz);
+            if (together && kind === 'slowdance') {
+              // Round and round each other
+              const turn = elapsed * 0.55 + (sim.id < partner.id ? 0 : Math.PI);
+              posX = (sim.x + partner.x) / 2 + Math.sin(turn) * want * 0.5;
+              posZ = (sim.z + partner.z) / 2 + Math.cos(turn) * want * 0.5;
+              rotY = turn + Math.PI;
+            }
           }
         }
 

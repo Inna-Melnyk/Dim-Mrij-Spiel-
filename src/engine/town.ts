@@ -541,6 +541,7 @@ export function splitFamily(state: GameState, householdId: string, leaving: stri
     ),
     phone: undefined,
     plannedEvent: null,
+    party: undefined,
     housingChoice: undefined,
     childcare: undefined,
     invitedFriendId: null,

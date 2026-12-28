@@ -435,6 +435,17 @@ export function addHat(head: THREE.Group, hat: HatId, color: string, cloth: (c: 
     visor.scale.z = 1.05;
     visor.rotation.x = 0.16;
     put(new THREE.SphereGeometry(0.011, 8, 6), main, 0, 0.19, -0.02);
+  } else if (hat === 'veil') {
+    // A light veil down the back, held by a wreath of small flowers
+    const tulle = new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, roughness: 0.9, side: THREE.DoubleSide, depthWrite: false });
+    const fall = put(new THREE.CylinderGeometry(0.15, 0.3, 0.62, 26, 5, true, Math.PI * 0.62, Math.PI * 0.76), tulle, 0, -0.17, -0.02);
+    fall.castShadow = false;
+    const top = put(new THREE.SphereGeometry(0.175, 24, 10, Math.PI, Math.PI, 0, Math.PI * 0.46), tulle, 0, 0.075, -0.02);
+    top.castShadow = false;
+    for (let i = 0; i < 11; i++) {
+      const a = (i / 10 - 0.5) * Math.PI * 1.15;
+      put(new THREE.IcosahedronGeometry(i % 2 ? 0.02 : 0.026, 1), cloth(i % 2 ? '#fbcfe8' : '#ffffff'), Math.sin(a) * 0.155, 0.15 - Math.abs(Math.sin(a)) * 0.03, Math.cos(a) * 0.11 - 0.02);
+    }
   } else if (hat === 'beanie') {
     const wool = cloth(color);
     const dome = put(new THREE.SphereGeometry(0.163, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), wool, 0, 0.062, -0.012);
