@@ -507,6 +507,19 @@ export function exchangeNumbers(state: GameState, events: SimulationStepResult['
   return next;
 }
 
+/** Somebody of this age gets into the address book, or null when it is full */
+export function newFriend(state: GameState, age: 'child' | 'teen', tagline: string): { state: GameState; friend: FriendProfile } | null {
+  if (state.friends.length >= MAX_FRIENDS) return null;
+  const base = createNewSim([], 'none');
+  const peer: Townie = state.townsfolk?.find((t) => t.appearance.ageGroup === age) ?? {
+    id: `town_${stamp()}_o`,
+    name: base.name,
+    appearance: randomLook({ ...base.appearance, ageGroup: age }),
+  };
+  const friend = asFriend(peer, state.friends.length, tagline);
+  return { friend, state: { ...state, friends: [...state.friends, friend], townsfolk: state.townsfolk?.filter((t) => t.id !== peer.id) } };
+}
+
 /** New friends found and kept through the computer: pupils write to others of their own age */
 export function onlineFriends(before: GameState, state: GameState, dt: number, events: SimulationStepResult['events']): GameState {
   let next = state;
@@ -529,18 +542,13 @@ export function onlineFriends(before: GameState, state: GameState, dt: number, e
       if (pal && had! >= 0 && had! < 60) bond(pal.id, Math.min(60, had! + 3));
       continue;
     }
-    if (next.friends.length >= MAX_FRIENDS) {
+    const made = newFriend(next, age, 'Знайомство в мережі');
+    if (!made) {
       events.push({ title: 'Записник повний', subtitle: `${first(s)}: немає місця для нового контакту`, kind: 'warning' });
       continue;
     }
-    const found = next.townsfolk?.find((t) => t.appearance.ageGroup === age);
-    const base = createNewSim([], 'none');
-    const peer: Townie = found ?? { id: `town_${stamp()}_o`, name: base.name, appearance: randomLook({ ...base.appearance, ageGroup: age }) };
-    next = {
-      ...next,
-      friends: [...next.friends, asFriend(peer, next.friends.length, 'Знайомство в мережі')],
-      townsfolk: next.townsfolk?.filter((t) => t.id !== peer.id),
-    };
+    const peer = made.friend;
+    next = made.state;
     bond(peer.id, FRIEND_STAGE.acquaintance + 3);
     events.push({ title: `Нове знайомство: ${peer.name}`, subtitle: `${first(s)} має нового друга в чаті`, kind: 'reward' });
   }

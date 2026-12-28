@@ -348,6 +348,7 @@ export function transitionSimToNextStage(
   let nextPartTimeLevel = sim.partTimeLevel;
   let toddlerMasteryBonus = false;
   let honorGradBonus = false;
+  let dream: (typeof CAREERS)[number] | undefined;
 
   if (toStage === 'infant') {
     nextInfantMilestones = sim.infantMilestones ? [...sim.infantMilestones] : [];
@@ -399,6 +400,11 @@ export function transitionSimToNextStage(
       honorGradBonus = true;
       nextCareerLevel = Math.max(sim.careerLevel, 2);
     }
+    // Straight into the profession chosen at school; who has already learnt for it starts higher
+    if (fromStage === 'teen' && sim.teen?.dream) {
+      dream = CAREERS.find((c) => c.id === sim.teen!.dream);
+      if (dream && sim.skills[dream.primarySkill].level >= 4) nextCareerLevel = Math.min(3, Math.max(1, nextCareerLevel) + 1);
+    }
     nextPartTimeJobId = undefined;
     nextPartTimeLevel = undefined;
   }
@@ -407,13 +413,15 @@ export function transitionSimToNextStage(
     ...sim,
     ageDays: 0,
     birthdayWarnedStage: undefined,
+    teen: toStage === 'teen' ? sim.teen : undefined,
+    ...(dream ? { careerId: dream.id, isUnemployed: false } : {}),
     naturalHairColor,
     elderExtraDays,
     careerLevel: nextCareerLevel,
     // A graduate gets the title of their career level instead of the old school title
     careerTitle:
       toStage === 'young_adult' && (fromStage === 'teen' || fromStage === 'child')
-        ? CAREERS.find((c) => c.id === sim.careerId)?.levels[Math.max(1, nextCareerLevel ?? 1) - 1]?.title ??
+        ? (dream ?? CAREERS.find((c) => c.id === sim.careerId))?.levels[Math.max(1, nextCareerLevel ?? 1) - 1]?.title ??
           'Початківець'
         : nextCareerTitle,
     skills: nextSkills,
@@ -439,7 +447,9 @@ export function transitionSimToNextStage(
     detail = 'Тепер доступна пенсія та передача досвіду молодшому поколінню.';
   } else if (toStage === 'young_adult') {
     detail = honorGradBonus
-      ? 'Відмінник старшої школи! Кар’єра стартує одразу з 2-го рівня, відкрито шлюб і сім’ю.'
+      ? `Атестат ${sim.school?.grade ?? 'A'}. ${dream ? `Перша робота: ${dream.name.toLowerCase()}, рівень ${nextCareerLevel}` : 'Кар’єра стартує одразу з 2-го рівня'}, відкрито шлюб і сім’ю.`
+      : dream
+      ? `Атестат ${sim.school?.grade ?? 'C'}. Перша робота: ${dream.name.toLowerCase()}, рівень ${nextCareerLevel}.`
       : 'Відкрито всі дорослі кар’єри, шлюб і створення сім’ї.';
   } else if (toStage === 'adult') {
     detail = 'Зрілий вік: розквіт кар’єри й сімейного життя.';

@@ -1,3 +1,4 @@
+import { clockText, clubOf, homeBy, isGrounded, trustIn } from '../../engine/teen';
 import React, { useRef, useState } from 'react';
 import { TRAITS } from '../../data/traits';
 import type { TraitId } from '../../types/game';
@@ -5,7 +6,7 @@ import { LEVEL_NOW } from '../../engine/toddler';
 import { SkillBar, SkillDetails } from '../SkillCard';
 import { SKILL_KEYS } from '../../engine/skills';
 import { WishesPanel } from './WishesPanel';
-import { Baby, BookOpen, Briefcase, Cake, Check, ChefHat, ChevronDown, ChevronLeft, ChevronRight, Code2, FlaskConical, Gift, GraduationCap, Hand, Heart, LucideIcon, Music, Palette, Ruler, Sparkles, Star, Stethoscope } from 'lucide-react';
+import { Baby, BookOpen, Briefcase, Cake, Check, ChefHat, ChevronDown, ChevronLeft, ChevronRight, Code2, FlaskConical, Gift, GraduationCap, Hand, Heart, Home, LucideIcon, Music, Palette, Ruler, Sparkles, Star, Stethoscope } from 'lucide-react';
 import { CATALOG_MAP, NEED_META } from '../../data/catalog';
 import {
   getCareerDef,
@@ -156,7 +157,7 @@ export const SimInfoPanel: React.FC<Props> = ({
   // A working adult's career card is taller than the other sections when fully open
   const careerCard = section === 'career' && AGE_STAGE_META[getSimAgeGroup(sim)].canWorkFullTime && !sim.isRetired && !sim.isUnemployed;
   const pupilStage = section === 'career' ? getSimAgeGroup(sim) : null;
-  const tallHeight = careerCard ? 316 : pupilStage === 'teen' ? 290 : 240;
+  const tallHeight = careerCard ? 316 : pupilStage === 'teen' ? 326 : 240;
 
   const onGripDown = (e: React.PointerEvent) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -534,6 +535,20 @@ export const SimInfoPanel: React.FC<Props> = ({
                 </button>
               )}
             </div>
+            {stage === 'teen' && (
+              <div className="flex items-center gap-2 pt-2 border-t border-white/10">
+                <Home className="w-3.5 h-3.5 shrink-0 text-violet-300" />
+                <span className={`min-w-0 flex-1 truncate ${isGrounded(sim, state.day * 24 + state.timeOfDay) ? 'text-rose-300' : 'text-slate-200'}`}>
+                  {isGrounded(sim, state.day * 24 + state.timeOfDay)
+                    ? L('Домашній арешт до 20:00', 'Grounded until 20:00')
+                    : L(`Вдома о ${clockText(homeBy(state, sim))}`, `Home by ${clockText(homeBy(state, sim))}`)}
+                  <span className="text-slate-400">
+                    {` · ${L('довіра', 'trust')} ${trustIn(state, sim)}`}
+                    {clubOf(sim) ? ` · ${clubOf(sim)!.icon} ${clubOf(sim)!.label}` : ''}
+                  </span>
+                </span>
+              </div>
+            )}
             {stage === 'teen' && (
               <div className="flex items-center gap-2 pt-2 border-t border-white/10">
                 <Briefcase className="w-3.5 h-3.5 shrink-0 text-amber-300" />

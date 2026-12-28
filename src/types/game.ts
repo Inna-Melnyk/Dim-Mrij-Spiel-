@@ -554,6 +554,8 @@ export interface SimAction {
   /** Something done with a pet */
   pet?: { id: string; care: 'stroke' | 'play' | 'feed' | 'train' | 'show' | 'walk' };
   /** A trip to a place in town, with whom */
+  /** A teenager out with friends */
+  teenTrip?: { id: import('../data/teen').TeenTripId; sneaky?: boolean; friendId?: string };
   outing?: { place: import('../data/outings').OutingId; withIds: string[]; friendId?: string };
   paintingStyle?: PaintingStyleId;
   paintingTechnique?: PaintingTechniqueId;
@@ -609,6 +611,25 @@ export interface PregnancyState {
   durationDays: number;
   trimesterNotified: 1 | 2 | 3;
   readyForBirth?: boolean;
+}
+
+/** A teenager's own affairs */
+export interface TeenLife {
+  /** Hour to be home by */
+  curfew?: number;
+  /** Day-times: allowed out until, not allowed out until */
+  lateUntil?: number;
+  groundedUntil?: number;
+  club?: { id: import('../data/teen').TeenClubId; visits: number };
+  /** The profession after school */
+  dream?: CareerId;
+  /** Days: asked for something, asked to stay out late, was not let out */
+  askDay?: number;
+  askedDay?: number;
+  deniedDay?: number;
+  lastAsk?: import('../data/teen').TeenAskId;
+  /** Was asked to the leavers' ball */
+  prom?: boolean;
 }
 
 export interface SimCharacter {
@@ -729,6 +750,7 @@ export interface SimCharacter {
   infantMilestones?: InfantMilestoneId[];
   /** Elementary / High School attendance, grades, daily homework & school projects. */
   school?: SchoolProgress;
+  teen?: TeenLife;
   /** Teen part-time job id (available during Teen stage). */
   partTimeJobId?: PartTimeJobId;
   /** Teen part-time job level (1..3). */
@@ -1217,6 +1239,8 @@ export interface GameState {
   burglar?: { lastDay: number };
   /** A decision waiting for the player while somebody is at work */
   chance?: { simId: string; cardId: string };
+  /** A teenager waits for a yes or a no */
+  teenAsk?: { simId: string; id: import('../data/teen').TeenAskId; at: number; arg?: number };
   /** A couple that has just married, or decided to live together, is choosing where */
   housingChoice?: { simId: string; partnerId: string; wedding: boolean };
   childcare?: ChildcareState;

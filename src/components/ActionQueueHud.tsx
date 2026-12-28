@@ -124,7 +124,7 @@ export function getActionIcon(action: SimAction, house: HouseLayout): LucideIcon
     return GraduationCap;
   }
   if (action.hobbyKind === 'work_shift' || action.hobbyKind === 'part_time_shift') return Briefcase;
-  if (action.isWalkOnly) return Footprints;
+  if (action.isWalkOnly || action.teenTrip) return Footprints;
   if (action.hobbyKind === 'eat_meal' || action.hobbyKind === 'serve_meal') return Utensils;
   if (action.hobbyKind?.startsWith('cook')) return ChefHat;
   if (action.craft || action.id.startsWith('repair_')) return Wrench;
