@@ -187,6 +187,7 @@ import {
 import {
   findPathWorld,
   findWalkableInteractionSpot,
+  getRoomCells,
   pickRandomWalkablePoint,
 } from './pathfinding';
 
@@ -1235,26 +1236,48 @@ export function getFurnitureCenterWorld(placed: PlacedFurniture): { x: number; z
   };
 }
 
-export function findBestSeatForTv(
-  house: HouseLayout,
-  tv: PlacedFurniture
-): PlacedFurniture | undefined {
-  const tvCenter = getFurnitureCenterWorld(tv);
-  const seats = house.furniture.filter(
-    (f) =>
-      f.catalogId === 'sofa_modern' ||
-      f.catalogId === 'sofa_lshape' ||
-      f.catalogId === 'armchair_fjord'
-  );
-  if (seats.length === 0) return undefined;
-  let best = seats[0];
+/** How many people fit on each seat that somebody can watch TV from or drink tea on */
+const COMFY_SEATS: Record<string, number> = {
+  sofa_modern: 2,
+  sofa_lshape: 3,
+  loveseat: 2,
+  armchair_fjord: 1,
+  armchair_classic: 1,
+  pouf_round: 1,
+};
+
+/**
+ * A free sofa or armchair for a screen (in front of it, in the same room) or for a coffee table (next to it).
+ * Nothing suitable: undefined, and the Sim makes do without.
+ */
+export function findBestSeatFor(house: HouseLayout, thing: PlacedFurniture, sims: SimCharacter[] = [], simId?: string): PlacedFurniture | undefined {
+  const screen = thing.catalogId === 'tv_console';
+  if (!screen && thing.catalogId !== 'coffee_table') return undefined;
+  const at = getFurnitureCenterWorld(thing);
+  const angle = (thing.rotation * Math.PI) / 2;
+  let room: Set<string> | undefined;
+  let best: PlacedFurniture | undefined;
   let bestScore = Infinity;
-  for (const seat of seats) {
-    const sc = getFurnitureCenterWorld(seat);
-    const dist = Math.hypot(sc.x - tvCenter.x, sc.z - tvCenter.z);
-    // Slightly prefer sofas over single armchairs when equally close
-    const sofaBonus = seat.catalogId === 'armchair_fjord' ? 0.8 : 0;
-    const score = dist + sofaBonus;
+  for (const seat of house.furniture) {
+    const places = COMFY_SEATS[seat.catalogId];
+    if (!places) continue;
+    const c = getFurnitureCenterWorld(seat);
+    const dx = c.x - at.x;
+    const dz = c.z - at.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > (screen ? 9 : 2.7)) continue;
+    // Nobody sees the picture from behind the set
+    if (screen && (dx * Math.sin(angle) + dz * Math.cos(angle)) / (dist || 1) < 0.3) continue;
+    const taken = sims.filter(
+      (o) => o.id !== simId && (o.currentAction?.furnitureId === seat.instanceId || o.actionQueue?.some((a) => a.furnitureId === seat.instanceId))
+    ).length;
+    if (taken >= places) continue;
+    if (!room) room = getRoomCells(house, Math.floor(at.x), Math.floor(at.z));
+    if (!room.has(`${Math.floor(c.x)},${Math.floor(c.z)}`)) continue;
+    // A seat that looks the other way is second best, and so is one that is not a sofa
+    const sa = (seat.rotation * Math.PI) / 2;
+    const facing = -(dx * Math.sin(sa) + dz * Math.cos(sa)) / (dist || 1);
+    const score = dist + (places === 1 ? 0.8 : 0) + (facing < 0.3 ? 4 : 0);
     if (score < bestScore) {
       bestScore = score;
       best = seat;
@@ -1313,6 +1336,25 @@ function prepareActionStart(
 
   const path = findPathWorld(house, sim.x, sim.z, tx, tz);
   const finalPt = path.length > 0 ? path[path.length - 1] : { x: tx, z: tz };
+  // Behind solid walls: better to give up than to do it from the wrong side of the wall
+  const outOfReach = !!action.furnitureId && Math.hypot(finalPt.x - tx, finalPt.z - tz) > 1.2;
+  if (outOfReach) {
+    return {
+      action: {
+        id: `unreachable_${Date.now()}`,
+        label: 'Туди не дістатися: немає дверей',
+        targetX: sim.x,
+        targetZ: sim.z,
+        durationSec: 1.5,
+        elapsedSec: 0,
+        needEffects: {},
+        animation: 'idle',
+      },
+      targetX: sim.x,
+      targetZ: sim.z,
+      path: [],
+    };
+  }
   return {
     action: { ...applyTimeRules(action, house), targetX: finalPt.x, targetZ: finalPt.z },
     targetX: finalPt.x,
@@ -1955,10 +1997,10 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       const simWalkStage = getSimAgeGroup(sim);
       const walkSpeed =
         simWalkStage === 'toddler'
-          ? 1.55 + (getToddlerSkillLevel(sim, 'walking') - 1) * 0.22
+          ? 1.15 + (getToddlerSkillLevel(sim, 'walking') - 1) * 0.16
           : simWalkStage === 'elder'
-          ? 2.25
-          : 2.75;
+          ? 1.6
+          : 1.95;
       let remainingStep = walkSpeed * dt;
       while (path.length > 0 && remainingStep > 0.0001) {
         const wp = path[0];
@@ -3316,10 +3358,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
           if (candidates.length > 0) {
             const chosen = candidates[Math.floor(Math.random() * candidates.length)];
             const interaction = chosen.item!.interactions.find((ia) => (ia.needEffects[pressing] ?? 0) > 15)!;
-            const tvSeat =
-              chosen.pf.catalogId === 'tv_console'
-                ? findBestSeatForTv(navHouse, chosen.pf)
-                : undefined;
+            const tvSeat = findBestSeatFor(navHouse, chosen.pf, prev.sims, sim.id);
             const mountFurn = tvSeat ?? chosen.pf;
             const spot = findWalkableInteractionSpot(navHouse, mountFurn, x, z);
             const autoAct: SimAction = {

@@ -1572,7 +1572,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
   // BATHROOM
   {
     id: 'bathtub_spa',
-    name: 'Спа-ванна з душем',
+    name: 'Спа-ванна',
     category: 'bath',
     price: 540,
     width: 2,
@@ -1581,13 +1581,6 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     swatches: ['#f8fafc', '#e2e8f0', '#ccfbf1', '#fef3c7'],
     description: 'Глибока ванна з піною для повного релаксу.',
     interactions: [
-      {
-        id: 'quick_shower',
-        label: 'Душ',
-        durationSec: 5,
-        needEffects: { hygiene: 70, energy: 12 },
-        animation: 'wash',
-      },
       {
         id: 'bubble_bath',
         label: 'Ванна з піною',

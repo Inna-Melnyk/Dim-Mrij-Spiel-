@@ -15,6 +15,8 @@ export interface NavGrid {
   blocked: boolean[]; // [(z - minZ) * w + (x - minX)]
   hWalls: Set<string>; // solid horizontal wall at "x,z" (blocks (x,z-1) <-> (x,z))
   vWalls: Set<string>; // solid vertical wall at "x,z" (blocks (x-1,z) <-> (x,z))
+  hDoors: Set<string>; // doorways in the same places as the walls above
+  vDoors: Set<string>;
 }
 
 function getFootprint(placed: PlacedFurniture): { w: number; d: number } {
@@ -51,8 +53,14 @@ export function buildNavGrid(house: HouseLayout, ignoreFurnitureId?: string): Na
 
   const hWalls = new Set<string>();
   const vWalls = new Set<string>();
+  const hDoors = new Set<string>();
+  const vDoors = new Set<string>();
   for (const seg of house.walls) {
-    if (seg.opening === 'door') continue; // Doors are passable!
+    if (seg.opening === 'door') {
+      // Doors are passable!
+      (seg.orientation === 'h' ? hDoors : vDoors).add(`${seg.x},${seg.z}`);
+      continue;
+    }
     if (seg.orientation === 'h') {
       hWalls.add(`${seg.x},${seg.z}`);
     } else {
@@ -60,7 +68,7 @@ export function buildNavGrid(house: HouseLayout, ignoreFurnitureId?: string): Na
     }
   }
 
-  return { minX, minZ, w, d, blocked, hWalls, vWalls };
+  return { minX, minZ, w, d, blocked, hWalls, vWalls, hDoors, vDoors };
 }
 
 function inNav(nav: NavGrid, cx: number, cz: number): boolean {
@@ -128,6 +136,40 @@ function canStep(nav: NavGrid, x1: number, z1: number, x2: number, z2: number): 
   return false;
 }
 
+/** The nearest free cell that can be reached from `from` without crossing a wall or leaving through a door. */
+function nearestInRoom(nav: NavGrid, from: Array<[number, number]>, x: number, z: number): { x: number; z: number } | null {
+  const seen = new Set(from.map(([cx, cz]) => navIdx(nav, cx, cz)));
+  let ring = from;
+  for (let step = 0; step < 6 && ring.length > 0; step++) {
+    const next: Array<[number, number]> = [];
+    let best: { x: number; z: number } | null = null;
+    let bestDist = Infinity;
+    for (const [cx, cz] of ring) {
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx;
+        const nz = cz + dz;
+        if (!inNav(nav, nx, nz) || seen.has(navIdx(nav, nx, nz))) continue;
+        if (!canCrossOrthogonal(nav, cx, cz, nx, nz) || crossesDoor(nav, cx, cz, nx, nz)) continue;
+        seen.add(navIdx(nav, nx, nz));
+        next.push([nx, nz]);
+        const dist = Math.hypot(nx + 0.5 - x, nz + 0.5 - z);
+        if (isCellWalkable(nav, nx, nz) && dist < bestDist) {
+          bestDist = dist;
+          best = { x: nx, z: nz };
+        }
+      }
+    }
+    if (best) return best;
+    ring = next;
+  }
+  return null;
+}
+
+/** Is there a doorway between two neighbouring cells? */
+function crossesDoor(nav: NavGrid, x1: number, z1: number, x2: number, z2: number): boolean {
+  return x1 === x2 ? nav.hDoors.has(`${x1},${Math.max(z1, z2)}`) : nav.vDoors.has(`${Math.max(x1, x2)},${z1}`);
+}
+
 export function findNearestWalkableCell(
   nav: NavGrid,
   startX: number,
@@ -136,6 +178,10 @@ export function findNearestWalkableCell(
   const sx = Math.max(nav.minX, Math.min(nav.minX + nav.w - 1, Math.floor(startX)));
   const sz = Math.max(nav.minZ, Math.min(nav.minZ + nav.d - 1, Math.floor(startZ)));
   if (isCellWalkable(nav, sx, sz)) return { x: sx, z: sz };
+
+  // Look around without passing a wall first, so nobody ends up on the other side of the house
+  const inRoom = nearestInRoom(nav, [[sx, sz]], startX, startZ);
+  if (inRoom) return inRoom;
 
   let best: { x: number; z: number } | null = null;
   let bestDist = Infinity;
@@ -178,7 +224,9 @@ export function findPathWorld(
   fromZ: number,
   toX: number,
   toZ: number,
-  ignoreFurnitureId?: string
+  ignoreFurnitureId?: string,
+  /** Only a free way counts; otherwise somebody walled in by furniture squeezes past it */
+  strict = false
 ): GridPoint[] {
   const nav = buildNavGrid(house, ignoreFurnitureId);
   const startCell = findNearestWalkableCell(nav, fromX, fromZ);
@@ -197,10 +245,14 @@ export function findPathWorld(
   const total = nav.w * nav.d;
   const startIdx = navIdx(nav, startCell.x, startCell.z);
   const goalIdx = navIdx(nav, goalCell.x, goalCell.z);
+  let found = false;
+  let closestIdx = startIdx;
+  let cameFrom = new Int32Array(0);
 
+  for (const squeeze of strict ? [false] : [false, true]) {
   const gScore = new Float32Array(total).fill(Infinity);
   const fScore = new Float32Array(total).fill(Infinity);
-  const cameFrom = new Int32Array(total).fill(-1);
+  cameFrom = new Int32Array(total).fill(-1);
   const closed = new Uint8Array(total);
   const inOpen = new Uint8Array(total);
   const openList: number[] = [startIdx];
@@ -209,8 +261,7 @@ export function findPathWorld(
   fScore[startIdx] = Math.hypot(goalCell.x - startCell.x, goalCell.z - startCell.z);
   inOpen[startIdx] = 1;
 
-  let found = false;
-  let closestIdx = startIdx;
+  closestIdx = startIdx;
   let closestH = fScore[startIdx];
 
   while (openList.length > 0) {
@@ -250,9 +301,10 @@ export function findPathWorld(
       if (!inNav(nav, nx, nz)) continue;
       const nIdx = navIdx(nav, nx, nz);
       if (closed[nIdx]) continue;
-      if (!canStep(nav, cx, cz, nx, nz)) continue;
+      const free = canStep(nav, cx, cz, nx, nz);
+      if (!free && !(squeeze && cost === 1 && canCrossOrthogonal(nav, cx, cz, nx, nz))) continue;
 
-      const tentativeG = gScore[cur] + cost;
+      const tentativeG = gScore[cur] + (free ? cost : cost + 9);
       if (tentativeG < gScore[nIdx]) {
         cameFrom[nIdx] = cur;
         gScore[nIdx] = tentativeG;
@@ -263,6 +315,9 @@ export function findPathWorld(
         }
       }
     }
+  }
+
+    if (found) break;
   }
 
   const endIdx = found ? goalIdx : closestIdx;
@@ -287,7 +342,7 @@ export function findPathWorld(
       else doorV.add(`${w.x},${w.z}`);
     }
   }
-  const crossesDoor = (a: { x: number; z: number }, b: { x: number; z: number }): boolean => {
+  const throughDoor = (a: { x: number; z: number }, b: { x: number; z: number }): boolean => {
     if (a.x === b.x && b.z === a.z + 1) return doorH.has(`${a.x},${b.z}`);
     if (a.x === b.x && b.z === a.z - 1) return doorH.has(`${a.x},${a.z}`);
     if (a.z === b.z && b.x === a.x + 1) return doorV.has(`${b.x},${a.z}`);
@@ -312,7 +367,7 @@ export function findPathWorld(
       continue;
     }
     const nearDoor =
-      crossesDoor(cells[i - 1], cells[i]) || crossesDoor(cells[i], cells[i + 1]);
+      throughDoor(cells[i - 1], cells[i]) || throughDoor(cells[i], cells[i + 1]);
     if (nearDoor) {
       simplified.push(rawPts[i]);
       continue;
@@ -368,6 +423,8 @@ export function findWalkableInteractionSpot(
     fx: number; // adjacent furniture cell x
     fz: number; // adjacent furniture cell z
     isFront: boolean;
+    /** Behind a doorway: outside the room the furniture stands in */
+    away: boolean;
     dist: number;
   }
 
@@ -397,14 +454,15 @@ export function findWalkableInteractionSpot(
         const refX = fromX ?? placed.gridX + w / 2;
         const refZ = fromZ ?? placed.gridZ + d / 2;
         const dist = Math.hypot(cx + 0.5 - refX, cz + 0.5 - refZ);
-        candidates.push({ cx, cz, fx, fz, isFront, dist });
+        candidates.push({ cx, cz, fx, fz, isFront, away: crossesDoor(nav, fx, fz, cx, cz), dist });
       }
     }
   }
 
   if (candidates.length > 0) {
-    // Prefer front-facing walkable cells first, then nearest to the Sim
+    // Stay in the room first, then prefer front-facing walkable cells, then the nearest to the Sim
     candidates.sort((a, b) => {
+      if (a.away !== b.away) return a.away ? 1 : -1;
       if (a.isFront !== b.isFront) return a.isFront ? -1 : 1;
       return a.dist - b.dist;
     });
@@ -413,12 +471,21 @@ export function findWalkableInteractionSpot(
     let chosen = candidates[0];
     if (fromX !== undefined && fromZ !== undefined) {
       for (const cand of candidates.slice(0, 6)) {
-        const path = findPathWorld(house, fromX, fromZ, cand.cx + 0.5, cand.cz + 0.5);
+        const path = findPathWorld(house, fromX, fromZ, cand.cx + 0.5, cand.cz + 0.5, undefined, true);
         const last = path[path.length - 1];
         if (last && Math.hypot(last.x - (cand.cx + 0.5), last.z - (cand.cz + 0.5)) < 0.9) {
           chosen = cand;
           break;
         }
+      }
+    }
+
+    // Nobody watches TV with the nose at the screen: a step back if there is room
+    if (placed.catalogId === 'tv_console') {
+      const bx = chosen.cx + (chosen.cx - chosen.fx);
+      const bz = chosen.cz + (chosen.cz - chosen.fz);
+      if (isCellWalkable(nav, bx, bz) && canCrossOrthogonal(nav, chosen.cx, chosen.cz, bx, bz) && !crossesDoor(nav, chosen.cx, chosen.cz, bx, bz)) {
+        return { x: bx + 0.5, z: bz + 0.5 };
       }
     }
 
@@ -431,10 +498,12 @@ export function findWalkableInteractionSpot(
     };
   }
 
-  // Fallback: nearest walkable cell anywhere around center
+  // Fallback: the nearest free cell of the same room, only then anywhere around
   const centerX = placed.gridX + w / 2;
   const centerZ = placed.gridZ + d / 2;
-  const near = findNearestWalkableCell(nav, centerX, centerZ);
+  const own: Array<[number, number]> = [];
+  for (let dx = 0; dx < w; dx++) for (let dz = 0; dz < d; dz++) own.push([placed.gridX + dx, placed.gridZ + dz]);
+  const near = nearestInRoom(nav, own.filter(([x, z]) => inNav(nav, x, z)), centerX, centerZ) ?? findNearestWalkableCell(nav, centerX, centerZ);
   return { x: near.x + 0.5, z: near.z + 0.5 };
 }
 

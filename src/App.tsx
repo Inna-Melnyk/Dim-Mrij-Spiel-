@@ -192,7 +192,7 @@ import {
   decodeHouseBlueprint,
   encodeFloorTileValue,
   enqueueSimActions,
-  findBestSeatForTv,
+  findBestSeatFor,
   findSmartRotatedPlacement,
   getActiveHouse,
   syncFriend,
@@ -1082,9 +1082,8 @@ export default function App() {
     const furn = activeHouse.furniture.find((f) => f.instanceId === furnitureId);
     if (!furn || !activeSim) return;
 
-    // Watching TV: walk to the nearest sofa/armchair, sit on it, and face the TV
-    const tvSeat =
-      furn.catalogId === 'tv_console' ? findBestSeatForTv(activeHouse, furn) : undefined;
+    // TV or a coffee table: walk to a sofa or armchair, sit on it, and face that thing
+    const tvSeat = findBestSeatFor(activeHouse, furn, state.sims, activeSim.id);
     const mountFurn = tvSeat ?? furn;
     const spot = getInteractionSpot(mountFurn, activeHouse, activeSim.x, activeSim.z);
 

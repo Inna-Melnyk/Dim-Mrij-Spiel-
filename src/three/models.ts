@@ -452,18 +452,18 @@ export function buildFurnitureModel(
       hitH = 0.95;
       hitD = 0.9;
       addContactShadow(g, 2.05, 1.08);
-      addPart(g, new RoundedBoxGeometry(1.78, 0.12, 0.78, 3, 0.03), woodDark, 0, 0.2, 0);
-      [[-0.78, -0.3], [0.78, -0.3], [-0.78, 0.3], [0.78, 0.3]].forEach(([lx, lz]) => {
+      addPart(g, new RoundedBoxGeometry(1.78, 0.12, 0.7, 3, 0.03), woodDark, 0, 0.2, -0.05);
+      [[-0.78, -0.3], [0.78, -0.3], [-0.78, 0.24], [0.78, 0.24]].forEach(([lx, lz]) => {
         const leg = addPart(g, new THREE.CylinderGeometry(0.036, 0.022, 0.17, 10), woodDark, lx, 0.085, lz);
         leg.rotation.z = lx > 0 ? 0.08 : -0.08;
       });
-      addPart(g, new RoundedBoxGeometry(0.79, 0.22, 0.72, 4, 0.06), fabricMain, -0.41, 0.36, 0.04);
-      addPart(g, new RoundedBoxGeometry(0.79, 0.22, 0.72, 4, 0.06), fabricMain, 0.41, 0.36, 0.04);
+      addPart(g, new RoundedBoxGeometry(0.79, 0.22, 0.64, 4, 0.06), fabricMain, -0.41, 0.36, -0.01);
+      addPart(g, new RoundedBoxGeometry(0.79, 0.22, 0.64, 4, 0.06), fabricMain, 0.41, 0.36, -0.01);
       addPart(g, new RoundedBoxGeometry(1.82, 0.52, 0.18, 4, 0.05), fabricMain, 0, 0.62, -0.31);
       addPart(g, new RoundedBoxGeometry(0.76, 0.36, 0.16, 4, 0.06), fabricMain, -0.4, 0.64, -0.18);
       addPart(g, new RoundedBoxGeometry(0.76, 0.36, 0.16, 4, 0.06), fabricMain, 0.4, 0.64, -0.18);
-      addPart(g, new RoundedBoxGeometry(0.18, 0.4, 0.82, 4, 0.06), fabricMain, -0.84, 0.48, 0);
-      addPart(g, new RoundedBoxGeometry(0.18, 0.4, 0.82, 4, 0.06), fabricMain, 0.84, 0.48, 0);
+      addPart(g, new RoundedBoxGeometry(0.18, 0.4, 0.76, 4, 0.06), fabricMain, -0.84, 0.48, -0.03);
+      addPart(g, new RoundedBoxGeometry(0.18, 0.4, 0.76, 4, 0.06), fabricMain, 0.84, 0.48, -0.03);
       const pillowMat = makeFabricMat('#f3ead8', maxAniso);
       const p1 = addPart(g, new RoundedBoxGeometry(0.32, 0.3, 0.13, 4, 0.05), pillowMat, -0.58, 0.6, -0.08);
       p1.rotation.set(-0.15, 0.22, 0.18);
@@ -479,7 +479,7 @@ export function buildFurnitureModel(
       addContactShadow(g, 2.05, 2.05);
       // Main back section along Z = -0.5
       addPart(g, new RoundedBoxGeometry(1.82, 0.14, 0.82, 3, 0.03), woodDark, 0, 0.16, -0.48);
-      addPart(g, new RoundedBoxGeometry(1.8, 0.24, 0.78, 4, 0.06), fabricMain, 0, 0.35, -0.46);
+      addPart(g, new RoundedBoxGeometry(1.8, 0.24, 0.74, 4, 0.06), fabricMain, 0, 0.35, -0.5);
       addPart(g, new RoundedBoxGeometry(1.84, 0.52, 0.18, 4, 0.05), fabricMain, 0, 0.62, -0.8);
       // Chaise lounge wing along X = -0.48
       addPart(g, new RoundedBoxGeometry(0.84, 0.14, 1.05, 3, 0.03), woodDark, -0.48, 0.16, 0.35);
@@ -551,11 +551,11 @@ export function buildFurnitureModel(
         const leg = addPart(g, new THREE.CylinderGeometry(0.032, 0.02, 0.25, 10), woodWarm, lx, 0.125, lz);
         leg.rotation.z = lx > 0 ? 0.1 : -0.1;
       });
-      addPart(g, new RoundedBoxGeometry(0.76, 0.22, 0.72, 4, 0.06), fabricMain, 0, 0.34, 0.03);
+      addPart(g, new RoundedBoxGeometry(0.76, 0.22, 0.64, 4, 0.06), fabricMain, 0, 0.34, -0.02);
       const back = addPart(g, new RoundedBoxGeometry(0.74, 0.56, 0.17, 4, 0.06), fabricMain, 0, 0.68, -0.27);
       back.rotation.x = -0.12;
-      addPart(g, new RoundedBoxGeometry(0.13, 0.32, 0.7, 4, 0.05), fabricMain, -0.35, 0.48, 0.02);
-      addPart(g, new RoundedBoxGeometry(0.13, 0.32, 0.7, 4, 0.05), fabricMain, 0.35, 0.48, 0.02);
+      addPart(g, new RoundedBoxGeometry(0.13, 0.32, 0.64, 4, 0.05), fabricMain, -0.35, 0.48, -0.02);
+      addPart(g, new RoundedBoxGeometry(0.13, 0.32, 0.64, 4, 0.05), fabricMain, 0.35, 0.48, -0.02);
       break;
     }
 
@@ -921,9 +921,9 @@ export function buildFurnitureModel(
       }
       // 2 Bar stools
       [-0.45, 0.45].forEach((sx) => {
-        addPart(g, new THREE.CylinderGeometry(0.17, 0.16, 0.06, 18), makeFabricMat('#e9e2d6', maxAniso), sx, 0.62, 0.36);
-        addPart(g, new THREE.CylinderGeometry(0.025, 0.025, 0.6, 10), chromeMat, sx, 0.3, 0.36);
-        addPart(g, new THREE.CylinderGeometry(0.14, 0.16, 0.03, 16), chromeMat, sx, 0.02, 0.36);
+        addPart(g, new THREE.CylinderGeometry(0.17, 0.16, 0.06, 18), makeFabricMat('#e9e2d6', maxAniso), sx, 0.62, 0.55);
+        addPart(g, new THREE.CylinderGeometry(0.025, 0.025, 0.6, 10), chromeMat, sx, 0.3, 0.55);
+        addPart(g, new THREE.CylinderGeometry(0.14, 0.16, 0.03, 16), chromeMat, sx, 0.02, 0.55);
       });
       break;
     }
@@ -946,15 +946,15 @@ export function buildFurnitureModel(
       hitH = 1.0;
       hitD = 1.15;
       addContactShadow(g, 1.85, 1.35);
-      addPart(g, new RoundedBoxGeometry(1.6, 0.08, 0.86, 3, 0.025), woodMain, 0, 0.74, 0);
-      [[-0.7, -0.34], [0.7, -0.34], [-0.7, 0.34], [0.7, 0.34]].forEach(([lx, lz]) => {
+      addPart(g, new RoundedBoxGeometry(1.6, 0.08, 0.7, 3, 0.025), woodMain, 0, 0.74, -0.12);
+      [[-0.7, -0.38], [0.7, -0.38], [-0.7, 0.14], [0.7, 0.14]].forEach(([lx, lz]) => {
         addPart(g, new THREE.CylinderGeometry(0.036, 0.026, 0.72, 12), woodDark, lx, 0.36, lz);
       });
       if (dynamicState?.servedMeal && dynamicState.servedMeal.servingsLeft > 0) {
-        addServedMealDisplay(g, dynamicState.servedMeal, 0.785, 0, -0.04);
+        addServedMealDisplay(g, dynamicState.servedMeal, 0.785, 0, -0.22);
       } else {
-        addPart(g, new THREE.CylinderGeometry(0.06, 0.085, 0.18, 16), whiteCeramic, 0, 0.87, 0);
-        addPart(g, new THREE.DodecahedronGeometry(0.11, 1), leafLight, 0, 1.0, 0);
+        addPart(g, new THREE.CylinderGeometry(0.06, 0.085, 0.18, 16), whiteCeramic, 0, 0.87, -0.2);
+        addPart(g, new THREE.DodecahedronGeometry(0.11, 1), leafLight, 0, 1.0, -0.2);
       }
       [-0.46, 0.46].forEach((cx) => {
         addPart(g, new RoundedBoxGeometry(0.44, 0.07, 0.42, 3, 0.025), makeFabricMat('#e9e2d6', maxAniso), cx, 0.44, 0.48);
@@ -972,16 +972,32 @@ export function buildFurnitureModel(
       hitH = 0.85;
       hitD = 0.96;
       addContactShadow(g, 1.98, 1.05);
-      addPart(g, new RoundedBoxGeometry(1.78, 0.56, 0.86, 5, 0.12), makeCeramicMat(primaryColor), 0, 0.28, 0);
+      const tubMat = makeCeramicMat(primaryColor);
+      addPart(g, new RoundedBoxGeometry(1.74, 0.12, 0.82, 3, 0.05), tubMat, 0, 0.07, 0);
+      [-0.38, 0.38].forEach((tz) => addPart(g, new RoundedBoxGeometry(1.78, 0.56, 0.1, 4, 0.045), tubMat, 0, 0.29, tz));
+      [-0.83, 0.83].forEach((tx) => addPart(g, new RoundedBoxGeometry(0.12, 0.56, 0.84, 4, 0.05), tubMat, tx, 0.29, 0));
       const waterMat = new THREE.MeshPhysicalMaterial({
-        color: '#67d4f6',
+        color: '#8fdcf5',
         roughness: 0.08,
         metalness: 0.05,
         clearcoat: 1.0,
         transparent: true,
-        opacity: 0.8,
+        opacity: 0.62,
+        depthWrite: false,
       });
-      addPart(g, new RoundedBoxGeometry(1.52, 0.1, 0.62, 3, 0.04), waterMat, 0, 0.52, 0);
+      addPart(g, new THREE.BoxGeometry(1.56, 0.3, 0.68), waterMat, 0, 0.3, 0, false);
+      // Foam that is only there while somebody bathes
+      const foam = new THREE.Group();
+      const foamMat = makeStandard('#ffffff', 0.95, 0);
+      for (let i = 0; i < 46; i++) {
+        const u = (Math.abs(Math.sin(i * 12.99) * 437.5) % 1) * 2 - 1;
+        const v = (Math.abs(Math.sin(i * 78.23) * 437.5) % 1) * 2 - 1;
+        const size = 0.05 + ((i * 7) % 5) * 0.011;
+        addPart(foam, new THREE.SphereGeometry(size, 8, 6), foamMat, 0.12 + u * 0.6, 0.45, v * 0.27, false).scale.y = 0.62;
+      }
+      foam.visible = false;
+      g.add(foam);
+      g.userData.foam = foam;
       addPart(g, new THREE.CylinderGeometry(0.026, 0.026, 0.3, 12), chromeMat, 0.78, 0.68, 0);
       addPart(g, new RoundedBoxGeometry(0.2, 0.04, 0.06, 2, 0.015), chromeMat, 0.7, 0.78, 0);
       addPart(g, new RoundedBoxGeometry(0.86, 0.025, 0.38, 2, 0.01), makeFabricMat('#5eead4', maxAniso), 0, 0.018, 0.56);
@@ -1011,6 +1027,16 @@ export function buildFurnitureModel(
       addPart(g, new THREE.CylinderGeometry(0.02, 0.02, 1.9, 8), chromeMat, 0.43, 1.05, 0.43);
       addPart(g, new THREE.CylinderGeometry(0.02, 0.02, 1.45, 10), chromeMat, 0, 1.15, -0.37);
       addPart(g, new THREE.CylinderGeometry(0.14, 0.12, 0.035, 18), chromeMat, 0, 1.86, -0.12);
+      const spray = new THREE.Group();
+      const sprayMat = new THREE.MeshBasicMaterial({ color: '#bfe9fb', transparent: true, opacity: 0.55, depthWrite: false });
+      for (let i = 0; i < 26; i++) {
+        const a = i * 2.4;
+        const rr = 0.02 + ((i * 0.37) % 1) * 0.15;
+        addPart(spray, new THREE.CylinderGeometry(0.0035, 0.0035, 0.22, 4), sprayMat, Math.cos(a) * rr, 0, Math.sin(a) * rr - 0.04, false);
+      }
+      spray.visible = false;
+      g.add(spray);
+      g.userData.spray = spray;
       break;
     }
 
@@ -1107,14 +1133,17 @@ export function buildFurnitureModel(
       // Metal stand
       addPart(g, new THREE.CylinderGeometry(0.018, 0.018, 0.65, 8), makeMetalMat('#1e293b', 0.3), 0, 0.34, -0.08);
       addPart(g, new THREE.BoxGeometry(0.32, 0.025, 0.28), makeMetalMat('#1e293b', 0.3), 0, 0.02, 0);
-      // Acoustic guitar body + neck
-      const bodyLower = addPart(g, new THREE.CylinderGeometry(0.2, 0.2, 0.1, 20), woodMain, 0, 0.34, 0.04);
+      // Acoustic guitar body + neck (gone from the stand while somebody plays it)
+      const guitar = new THREE.Group();
+      g.add(guitar);
+      g.userData.guitar = guitar;
+      const bodyLower = addPart(guitar, new THREE.CylinderGeometry(0.2, 0.2, 0.1, 20), woodMain, 0, 0.34, 0.04);
       bodyLower.rotation.x = Math.PI / 2 - 0.14;
-      const bodyUpper = addPart(g, new THREE.CylinderGeometry(0.145, 0.145, 0.1, 18), woodMain, 0, 0.54, 0.01);
+      const bodyUpper = addPart(guitar, new THREE.CylinderGeometry(0.145, 0.145, 0.1, 18), woodMain, 0, 0.54, 0.01);
       bodyUpper.rotation.x = Math.PI / 2 - 0.14;
-      const hole = addPart(g, new THREE.CylinderGeometry(0.055, 0.055, 0.02, 16), makeStandard('#1c1917', 0.9, 0), 0, 0.45, 0.085);
+      const hole = addPart(guitar, new THREE.CylinderGeometry(0.055, 0.055, 0.02, 16), makeStandard('#1c1917', 0.9, 0), 0, 0.45, 0.085);
       hole.rotation.x = Math.PI / 2 - 0.14;
-      const neck = addPart(g, new THREE.BoxGeometry(0.06, 0.56, 0.03), woodDark, 0, 0.88, -0.04);
+      const neck = addPart(guitar, new THREE.BoxGeometry(0.06, 0.56, 0.03), woodDark, 0, 0.88, -0.04);
       neck.rotation.x = -0.14;
       break;
     }
@@ -1124,9 +1153,14 @@ export function buildFurnitureModel(
       hitH = 0.92;
       hitD = 0.86;
       addContactShadow(g, 0.92, 0.92);
-      addPart(g, new RoundedBoxGeometry(0.78, 0.065, 0.78, 3, 0.02), woodMain, 0, 0.74, 0);
-      addPart(g, new THREE.CylinderGeometry(0.06, 0.09, 0.72, 14), woodDark, 0, 0.36, 0);
-      addPart(g, new THREE.CylinderGeometry(0.28, 0.32, 0.05, 18), woodDark, 0, 0.025, 0);
+      addPart(g, new RoundedBoxGeometry(0.6, 0.065, 0.56, 3, 0.02), woodMain, 0, 0.74, 0);
+      addPart(g, new THREE.CylinderGeometry(0.045, 0.06, 0.72, 14), woodDark, 0, 0.36, 0);
+      addPart(g, new THREE.CylinderGeometry(0.17, 0.2, 0.05, 18), woodDark, 0, 0.025, 0);
+      [-0.48, 0.48].forEach((sz) => {
+        addPart(g, new THREE.CylinderGeometry(0.16, 0.16, 0.06, 20), makeFabricMat('#e9e2d6', maxAniso), 0, 0.44, sz);
+        addPart(g, new THREE.CylinderGeometry(0.03, 0.03, 0.42, 10), woodDark, 0, 0.21, sz);
+        addPart(g, new THREE.CylinderGeometry(0.13, 0.15, 0.03, 18), woodDark, 0, 0.015, sz);
+      });
       // Chessboard grid tiles
       const lightSq = whiteCeramic;
       const darkSq = makeStandard('#1e293b', 0.35, 0.08);
@@ -1198,9 +1232,9 @@ export function buildFurnitureModel(
       addPart(g, new THREE.CylinderGeometry(0.03, 0.04, 0.16, 10), chromeMat, -0.1, 0.84, -0.24);
       addPart(g, new RoundedBoxGeometry(0.42, 0.022, 0.15, 2, 0.006), makeStandard('#2b3442', 0.62, 0.05), -0.1, 0.79, 0.05);
       const chairMat = makeFabricMat('#0f766e', maxAniso);
-      addPart(g, new RoundedBoxGeometry(0.48, 0.09, 0.46, 4, 0.035), chairMat, -0.1, 0.46, 0.42);
-      addPart(g, new RoundedBoxGeometry(0.46, 0.5, 0.09, 4, 0.035), chairMat, -0.1, 0.74, 0.63);
-      addPart(g, new THREE.CylinderGeometry(0.03, 0.03, 0.42, 10), chromeMat, -0.1, 0.22, 0.42);
+      addPart(g, new RoundedBoxGeometry(0.48, 0.09, 0.46, 4, 0.035), chairMat, -0.1, 0.46, 0.5);
+      addPart(g, new RoundedBoxGeometry(0.46, 0.5, 0.09, 4, 0.035), chairMat, -0.1, 0.74, 0.71);
+      addPart(g, new THREE.CylinderGeometry(0.03, 0.03, 0.42, 10), chromeMat, -0.1, 0.22, 0.5);
       break;
     }
 
@@ -1567,19 +1601,19 @@ export function buildFurnitureModel(
       hitD = 0.96;
       addContactShadow(g, 1.0, 1.0);
       const topMat = applyMaterialFinish(primaryColor, 'wood', materialFinish, maxAniso);
-      addPart(g, new RoundedBoxGeometry(0.86, 0.06, 0.86, 4, 0.025), topMat, 0, 0.5, 0);
-      [[-0.34, -0.34], [0.34, -0.34], [-0.34, 0.34], [0.34, 0.34]].forEach(([lx, lz]) => {
+      addPart(g, new RoundedBoxGeometry(0.86, 0.06, 0.62, 4, 0.025), topMat, 0, 0.5, -0.12);
+      [[-0.36, -0.36], [0.36, -0.36], [-0.36, 0.12], [0.36, 0.12]].forEach(([lx, lz]) => {
         addPart(g, new THREE.CylinderGeometry(0.026, 0.022, 0.48, 10), woodWarm, lx, 0.24, lz);
       });
       // Toy blocks + sketchpad
       addPart(g, new THREE.BoxGeometry(0.11, 0.11, 0.11), makeStandard('#ef4444', 0.45, 0.04), -0.18, 0.585, -0.12);
       addPart(g, new THREE.BoxGeometry(0.1, 0.1, 0.1), makeStandard('#3b82f6', 0.45, 0.04), -0.05, 0.58, -0.18);
       addPart(g, new THREE.ConeGeometry(0.065, 0.12, 8), makeStandard('#facc15', 0.45, 0.04), -0.12, 0.69, -0.14);
-      addPart(g, new RoundedBoxGeometry(0.28, 0.015, 0.22, 2, 0.005), whiteCeramic, 0.16, 0.54, 0.14);
+      addPart(g, new RoundedBoxGeometry(0.28, 0.015, 0.22, 2, 0.005), whiteCeramic, 0.18, 0.54, 0);
       // Two kid stools
-      [-0.48, 0.48].forEach((sx) => {
-        addPart(g, new THREE.CylinderGeometry(0.14, 0.14, 0.045, 16), topMat, sx, 0.3, 0.36);
-        addPart(g, new THREE.CylinderGeometry(0.02, 0.02, 0.28, 8), woodWarm, sx, 0.14, 0.36);
+      [-0.22, 0.22].forEach((sx) => {
+        addPart(g, new THREE.CylinderGeometry(0.14, 0.14, 0.045, 16), topMat, sx, 0.3, 0.44);
+        addPart(g, new THREE.CylinderGeometry(0.02, 0.02, 0.28, 8), woodWarm, sx, 0.14, 0.44);
       });
       break;
     }
@@ -1659,10 +1693,10 @@ export function buildFurnitureModel(
       addContactShadow(g, 3.04, 2.04);
       const copingMat = applyMaterialFinish('#e2e8f0', 'ceramic', materialFinish, maxAniso);
       // Coping border walls
-      addPart(g, new RoundedBoxGeometry(2.9, 0.22, 0.22, 2, 0.03), copingMat, 0, 0.11, -0.84);
-      addPart(g, new RoundedBoxGeometry(2.9, 0.22, 0.22, 2, 0.03), copingMat, 0, 0.11, 0.84);
-      addPart(g, new RoundedBoxGeometry(0.22, 0.22, 1.5, 2, 0.03), copingMat, -1.34, 0.11, 0);
-      addPart(g, new RoundedBoxGeometry(0.22, 0.22, 1.5, 2, 0.03), copingMat, 1.34, 0.11, 0);
+      addPart(g, new RoundedBoxGeometry(2.9, 0.4, 0.22, 2, 0.03), copingMat, 0, 0.2, -0.84);
+      addPart(g, new RoundedBoxGeometry(2.9, 0.4, 0.22, 2, 0.03), copingMat, 0, 0.2, 0.84);
+      addPart(g, new RoundedBoxGeometry(0.22, 0.4, 1.5, 2, 0.03), copingMat, -1.34, 0.2, 0);
+      addPart(g, new RoundedBoxGeometry(0.22, 0.4, 1.5, 2, 0.03), copingMat, 1.34, 0.2, 0);
       // Turquoise basin floor
       addPart(g, new THREE.BoxGeometry(2.5, 0.05, 1.5), makeCeramicMat(primaryColor), 0, 0.04, 0);
       // Glossy translucent water plane
@@ -1673,24 +1707,38 @@ export function buildFurnitureModel(
         clearcoat: 1.0,
         clearcoatRoughness: 0.04,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.6,
+        depthWrite: false,
       });
-      addPart(g, new THREE.BoxGeometry(2.48, 0.12, 1.48), poolWaterMat, 0, 0.13, 0, false);
+      addPart(g, new THREE.BoxGeometry(2.48, 0.27, 1.48), poolWaterMat, 0, 0.2, 0, false);
       // Chrome pool ladder
       [-0.22, 0.22].forEach((lz) => {
-        addPart(g, new THREE.CylinderGeometry(0.022, 0.022, 0.52, 10), chromeMat, 1.24, 0.34, lz);
-        addPart(g, new THREE.TorusGeometry(0.12, 0.02, 8, 16, Math.PI), chromeMat, 1.34, 0.58, lz);
+        addPart(g, new THREE.CylinderGeometry(0.022, 0.022, 0.52, 10), chromeMat, 1.24, 0.42, lz);
+        addPart(g, new THREE.TorusGeometry(0.12, 0.02, 8, 16, Math.PI), chromeMat, 1.34, 0.68, lz);
       });
       // Bright floating pool ring
       const ring = addPart(
         g,
         new THREE.TorusGeometry(0.24, 0.075, 12, 22),
         makeCeramicMat('#fb7185'),
-        -0.55,
-        0.21,
-        0.16
+        -1.02,
+        0.36,
+        0.5
       );
       ring.rotation.x = Math.PI / 2;
+      ring.scale.setScalar(0.8);
+      g.userData.floating = ring;
+      // Air mattresses, one for each half of the pool; only there while somebody lies on them
+      g.userData.mattresses = ['#fbbf24', '#f472b6'].map((color) => {
+        const bed = new THREE.Group();
+        const vinyl = makeCeramicMat(color);
+        const white = makeCeramicMat('#fffdf8');
+        for (let i = 0; i < 5; i++) addPart(bed, new THREE.CapsuleGeometry(0.058, 1.42, 6, 12), i % 2 ? white : vinyl, 0.06, 0, (i - 2) * 0.108).rotation.z = Math.PI / 2;
+        addPart(bed, new THREE.CapsuleGeometry(0.075, 0.42, 6, 12), vinyl, -0.7, 0.05, 0).rotation.x = Math.PI / 2;
+        bed.visible = false;
+        g.add(bed);
+        return bed;
+      });
       break;
     }
 
@@ -1716,7 +1764,7 @@ export function buildFurnitureModel(
         const cz = Math.sin(ang) * 0.74;
         const chairGrp = new THREE.Group();
         chairGrp.position.set(cx, 0, cz);
-        chairGrp.rotation.y = -ang + Math.PI / 2;
+        chairGrp.rotation.y = -ang - Math.PI / 2; // backrest outside, the sitter looks at the table
         addPart(chairGrp, new RoundedBoxGeometry(0.38, 0.06, 0.38, 3, 0.02), makeFabricMat('#f3ead8', maxAniso), 0, 0.44, 0);
         addPart(chairGrp, new RoundedBoxGeometry(0.38, 0.38, 0.05, 3, 0.02), woodWarm, 0, 0.64, -0.17);
         [[-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14]].forEach(([lx, lz]) => {
@@ -1920,12 +1968,29 @@ export function buildFurnitureModel(
 export interface SimRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
+  /** Everything above the hips: bends, leans and turns around HIP_Y */
+  spine: THREE.Group;
+  /** Inside the spine, in the same coordinates as bodyGroup */
+  upper: THREE.Group;
+  skirt: THREE.Group | null;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
   leftKnee: THREE.Group;
   rightKnee: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
+  leftElbow: THREE.Group;
+  rightElbow: THREE.Group;
+  leftFoot: THREE.Group;
+  rightFoot: THREE.Group;
+  /** Shoes off in the bath or pool; feet that are under a blanket are not drawn at all */
+  footwear: (kind: 'shoes' | 'bare' | 'hidden') => void;
+  /** Shorts and short sleeves for the water */
+  swimwear: (on: boolean) => void;
+  /** What the Sim holds right now (see simProps.ts) */
+  held: { name: string; parts: THREE.Group[] } | null;
+  /** What lies on the table in front of the Sim */
+  item: { name: string; group: THREE.Group } | null;
   headGroup: THREE.Group;
   openEyes: THREE.Group;
   closedEyes: THREE.Group;
@@ -2033,6 +2098,11 @@ export function buildSimCharacterModel(
 
   // Sculpted symmetrical articulated legs (soft rounded booties for babies; articulated calves + sneakers for older Sims)
   const legRadius = (isBabyStage ? 0.072 : 0.062) * Math.sqrt(buildWidthMult);
+  // What comes off for a swim: sleeves and trouser legs show the skin, the belt is gone
+  let inSwimwear = false;
+  const covered: Array<{ mesh: THREE.Mesh; cloth: THREE.Material | THREE.Material[] }> = [];
+  const dryOnly: THREE.Object3D[] = [];
+  const footwear: Array<{ on: THREE.Mesh[]; off: THREE.Mesh }> = [];
   const makeLeg = (side: -1 | 1) => {
     const legGroup = new THREE.Group();
     legGroup.position.set(side * (hipW * 0.32), 0.74, 0);
@@ -2057,6 +2127,14 @@ export function buildSimCharacterModel(
     calf.castShadow = true;
     kneeGroup.add(calf);
 
+    // Round knee: no gap when the leg bends
+    const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(legRadius * 0.85, 12, 8), thigh.material);
+    kneeGroup.add(kneeCap);
+    if (!isBabyStage) covered.push({ mesh: calf, cloth: calf.material }, { mesh: kneeCap, cloth: kneeCap.material });
+    const footGroup = new THREE.Group();
+    footGroup.position.y = -0.33;
+    kneeGroup.add(footGroup);
+
     if (isBabyStage) {
       // Soft rounded cotton baby booties/socks (no adult sneakers or stiff soles!)
       const bootie = new THREE.Mesh(
@@ -2064,22 +2142,31 @@ export function buildSimCharacterModel(
         makeFabricMat('#fffbeb', maxAniso)
       );
       bootie.scale.set(0.92, 0.82, 1.32);
-      bootie.position.set(0, -0.335, 0.032);
+      bootie.position.set(0, -0.335 + 0.33, 0.032);
       bootie.castShadow = true;
-      kneeGroup.add(bootie);
+      footGroup.add(bootie);
     } else {
       const shoe = new THREE.Mesh(new RoundedBoxGeometry(0.118, 0.082, 0.225, 3, 0.032), shoeMat);
-      shoe.position.set(0, -0.345, 0.042);
+      shoe.position.set(0, -0.345 + 0.33, 0.042);
       shoe.castShadow = true;
-      kneeGroup.add(shoe);
+      footGroup.add(shoe);
 
       const sole = new THREE.Mesh(new RoundedBoxGeometry(0.122, 0.022, 0.23, 2, 0.008), soleMat);
-      sole.position.set(0, -0.38, 0.042);
-      kneeGroup.add(sole);
+      sole.position.set(0, -0.38 + 0.33, 0.042);
+      footGroup.add(sole);
+      const bare = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 8), skinMat);
+      bare.scale.set(0.8, 0.55, 1.75);
+      bare.position.set(0, -0.022, 0.038);
+      bare.visible = false;
+      footGroup.add(bare);
+      footwear.push({ on: [shoe, sole], off: bare });
     }
 
     bodyGroup.add(legGroup);
-    return { legGroup, kneeGroup };
+    // Turn the leg outwards first, then lift it; the shin can also fold inwards (sitting cross-legged)
+    legGroup.rotation.order = 'YXZ';
+    kneeGroup.rotation.order = 'YXZ';
+    return { legGroup, kneeGroup, footGroup };
   };
   const leftLegBuilt = makeLeg(-1);
   const rightLegBuilt = makeLeg(1);
@@ -2087,6 +2174,14 @@ export function buildSimCharacterModel(
   const rightLeg = rightLegBuilt.legGroup;
   const leftKnee = leftLegBuilt.kneeGroup;
   const rightKnee = rightLegBuilt.kneeGroup;
+
+  const spine = new THREE.Group();
+  spine.position.y = 0.76;
+  const upper = new THREE.Group();
+  upper.position.y = -0.76;
+  spine.add(upper);
+  bodyGroup.add(spine);
+  let skirt: THREE.Group | null = null;
 
   // Sculpted continuous human torso (natural spine/back curve + front-only chest shaping, zero back-bulge!)
   const isChildlikeStage =
@@ -2151,7 +2246,7 @@ export function buildSimCharacterModel(
   const torsoMesh = new THREE.Mesh(torsoGeo, topMat);
   torsoMesh.castShadow = true;
   torsoMesh.receiveShadow = true;
-  bodyGroup.add(torsoMesh);
+  upper.add(torsoMesh);
 
   // Pelvis / Diaper / Pants hip join or flowing A-line dress skirt
   if (isBabyStage) {
@@ -2172,8 +2267,23 @@ export function buildSimCharacterModel(
     skirtProfile.sort((p, q) => p.y - q.y);
     const skirtGeo = new THREE.LatheGeometry(skirtProfile, 22);
     skirtGeo.scale(1.0, 1.0, 0.74);
-    const skirt = new THREE.Mesh(skirtGeo, topMat);
-    skirt.castShadow = true;
+    skirtGeo.translate(0, -0.79, 0);
+    // Shape for a long step: the hem gets deeper, the waist stays as it is
+    const hem = skirtGeo.attributes.position;
+    const wide = new Float32Array(hem.count * 3);
+    for (let i = 0; i < hem.count; i++) {
+      const down = THREE.MathUtils.clamp((-hem.getY(i) - 0.02) / 0.34, 0, 1);
+      wide[i * 3] = hem.getX(i);
+      wide[i * 3 + 1] = hem.getY(i);
+      wide[i * 3 + 2] = hem.getZ(i) * (1 + down * 1.1);
+    }
+    skirtGeo.morphAttributes.position = [new THREE.BufferAttribute(wide, 3)];
+    const cloth = new THREE.Mesh(skirtGeo, topMat);
+    cloth.name = 'skirt';
+    cloth.castShadow = true;
+    skirt = new THREE.Group();
+    skirt.position.y = 0.79;
+    skirt.add(cloth);
     bodyGroup.add(skirt);
   } else {
     const pelvisGeo = new THREE.SphereGeometry(hipHalf * 1.03, 18, 12);
@@ -2191,37 +2301,39 @@ export function buildSimCharacterModel(
     beltGeo.scale(1.0, 1.0, 0.66);
     const belt = new THREE.Mesh(beltGeo, makeStandard('#292524', 0.45, 0.16));
     belt.position.set(0, 0.86, 0);
-    bodyGroup.add(belt);
+    upper.add(belt);
+    dryOnly.push(belt);
   }
 
   // Outfit-specific realistic detailing
   if (appearance.outfitStyle === 'formal') {
     const shirtV = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.19, 0.018), makeFabricMat('#f8fafc', maxAniso));
     shirtV.position.set(0, 1.13, 0.095);
-    bodyGroup.add(shirtV);
+    upper.add(shirtV);
     const tie = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.17, 0.022), makeFabricMat('#0f766e', maxAniso));
     tie.position.set(0, 1.11, 0.104);
-    bodyGroup.add(tie);
+    upper.add(tie);
   } else if (appearance.outfitStyle === 'sporty') {
     const stripeGeo = new THREE.TorusGeometry(chestHalf * 1.01, 0.012, 8, 22);
     stripeGeo.rotateX(Math.PI / 2);
     stripeGeo.scale(1.0, 1.0, 0.68);
     const stripe = new THREE.Mesh(stripeGeo, makeFabricMat('#f8fafc', maxAniso));
     stripe.position.set(0, 1.14, 0.006);
-    bodyGroup.add(stripe);
+    upper.add(stripe);
   } else if (appearance.outfitStyle === 'streetwear') {
     const pocket = new THREE.Mesh(
       new RoundedBoxGeometry(waistW * 0.68, 0.095, 0.026, 2, 0.012),
       makeFabricMat(appearance.topColor, maxAniso)
     );
     pocket.position.set(0, 0.91, 0.088);
-    bodyGroup.add(pocket);
+    upper.add(pocket);
     const hood = new THREE.Mesh(
       new RoundedBoxGeometry(0.2, 0.09, 0.1, 3, 0.036),
       topMat
     );
     hood.position.set(0, 1.23, -0.075);
-    bodyGroup.add(hood);
+    upper.add(hood);
+    dryOnly.push(hood);
   } else if (appearance.outfitStyle === 'cozy') {
     const collar = new THREE.Mesh(
       new THREE.TorusGeometry(0.076, 0.026, 10, 18),
@@ -2229,7 +2341,7 @@ export function buildSimCharacterModel(
     );
     collar.rotation.x = Math.PI / 2;
     collar.position.set(0, 1.245, 0);
-    bodyGroup.add(collar);
+    upper.add(collar);
   }
 
   // Sculpted natural arms (soft rounded shoulder + upper arm + tapered forearm + hand)
@@ -2251,25 +2363,32 @@ export function buildSimCharacterModel(
     upperArm.castShadow = true;
     armGroup.add(upperArm);
 
+    const elbowGroup = new THREE.Group();
+    elbowGroup.position.y = -0.235;
+    armGroup.add(elbowGroup);
+    const elbowCap = new THREE.Mesh(new THREE.SphereGeometry(armR * 0.81, 12, 8), upperArm.material);
+    elbowGroup.add(elbowCap);
+
     const forearm = new THREE.Mesh(
       new THREE.CylinderGeometry(armR * 0.8, armR * 0.62, 0.22, 12),
       isBabyStage || appearance.outfitStyle === 'cozy' || appearance.outfitStyle === 'formal'
         ? topMat
         : skinMat
     );
-    forearm.position.set(0, -0.335, 0.01);
+    forearm.position.set(0, -0.11, 0);
     forearm.castShadow = true;
-    armGroup.add(forearm);
+    elbowGroup.add(forearm);
+    if (!isBabyStage) for (const mesh of [upperArm, elbowCap, forearm]) covered.push({ mesh, cloth: mesh.material });
 
     const hand = new THREE.Mesh(new THREE.SphereGeometry(isBabyStage ? 0.041 : 0.037, 10, 10), skinMat);
     hand.scale.set(0.84, 1.15, 0.72);
-    hand.position.set(0, -0.46, 0.015);
-    armGroup.add(hand);
+    hand.position.set(0, -0.235, 0.003);
+    elbowGroup.add(hand);
 
     // Baby bottle attached to right hand for realistic bottle-feeding animation!
     if (side === 1 && !isBabyStage) {
       const bottle = new THREE.Group();
-      bottle.position.set(-0.02, -0.46, 0.045);
+      bottle.position.set(-0.02, -0.235, 0.045);
       bottle.rotation.set(Math.PI / 2 - 0.25, 0, 0.36);
 
       const bottleShell = new THREE.Mesh(
@@ -2307,21 +2426,21 @@ export function buildSimCharacterModel(
       bottle.add(nipple);
 
       bottle.visible = false;
-      armGroup.add(bottle);
+      elbowGroup.add(bottle);
       babyBottleRef = bottle;
     }
 
-    bodyGroup.add(armGroup);
-    return armGroup;
+    upper.add(armGroup);
+    return { armGroup, elbowGroup };
   };
-  const leftArm = makeArm(-1);
-  const rightArm = makeArm(1);
+  const { armGroup: leftArm, elbowGroup: leftElbow } = makeArm(-1);
+  const { armGroup: rightArm, elbowGroup: rightElbow } = makeArm(1);
   const babyBottle = babyBottleRef ?? new THREE.Group();
 
   // Slender sculpted neck (softer/shorter visually for babies)
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(isBabyStage ? 0.052 : 0.043, isBabyStage ? 0.06 : 0.052, 0.13, 14), skinMat);
   neck.position.set(0, 1.295, 0);
-  bodyGroup.add(neck);
+  upper.add(neck);
 
   // Head group (realistic adult 1:7.2 head-to-body ratio, progressively rounder/larger for younger life stages)
   const headGroup = new THREE.Group();
@@ -2339,7 +2458,7 @@ export function buildSimCharacterModel(
       ? 1.02
       : 1.0;
   headGroup.scale.set(headScale, headScale, headScale);
-  bodyGroup.add(headGroup);
+  upper.add(headGroup);
 
   const headGeo = new THREE.SphereGeometry(0.145, 24, 20);
   const head = new THREE.Mesh(headGeo, skinMat);
@@ -2624,7 +2743,7 @@ export function buildSimCharacterModel(
   addPart(heldIngredients, new THREE.SphereGeometry(0.05, 8, 8), makeStandard('#ef4444', 0.45, 0), 0.05, 0.09, 0.02);
   addPart(heldIngredients, new THREE.BoxGeometry(0.06, 0.12, 0.06), makeCeramicMat('#ffffff'), 0.02, 0.1, -0.04);
   heldIngredients.visible = false;
-  bodyGroup.add(heldIngredients);
+  upper.add(heldIngredients);
 
   const heldPlate = new THREE.Group();
   heldPlate.position.set(0, 0.95, 0.3);
@@ -2639,7 +2758,7 @@ export function buildSimCharacterModel(
   );
   heldPlateFood.scale.set(1.15, 0.5, 1.05);
   heldPlate.visible = false;
-  bodyGroup.add(heldPlate);
+  upper.add(heldPlate);
 
   // Invisible tap hitbox on Sim for reliable tablet touch selection
   addHitBox(root, 0.72, 1.8 * heightScale, 0.72);
@@ -2648,12 +2767,34 @@ export function buildSimCharacterModel(
   return {
     root,
     bodyGroup,
+    spine,
+    upper,
+    skirt,
     leftLeg,
     rightLeg,
     leftKnee,
     rightKnee,
     leftArm,
     rightArm,
+    leftElbow,
+    rightElbow,
+    leftFoot: leftLegBuilt.footGroup,
+    rightFoot: rightLegBuilt.footGroup,
+    footwear: (kind) => {
+      for (const f of footwear) {
+        f.off.visible = kind === 'bare';
+        for (const m of f.on) m.visible = kind === 'shoes';
+      }
+    },
+    swimwear: (on) => {
+      if (on === inSwimwear) return;
+      inSwimwear = on;
+      for (const c of covered) c.mesh.material = on ? skinMat : c.cloth;
+      for (const d of dryOnly) d.visible = !on;
+      if (skirt) skirt.children[0].scale.y = on ? 0.5 : 1;
+    },
+    held: null,
+    item: null,
     headGroup,
     openEyes,
     closedEyes,
