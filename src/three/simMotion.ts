@@ -210,6 +210,7 @@ export const workSpot = (cid: string) => {
 export type Kind = string;
 
 const BY_ID: Array<[RegExp, Kind]> = [
+  [/^wave_/, 'wave'],
   [/^(bubble_bath|bath_duck)/, 'bath'],
   [/^(rain_shower|sing_shower)/, 'shower'],
   [/^(float_pool|lie_mattress)/, 'float'],
@@ -1763,6 +1764,11 @@ const MOVES: Record<Kind, Move> = {
     if (m.seat) sitting(p, m);
     else stand(p, m);
     gestures(p, m);
+  },
+  wave(p, m) {
+    stand(p, m);
+    hand(p, 1, 0.4 + 0.12 * sin(m.t * 7.5), 1.66, 0.12, true);
+    p.headRoll = 0.06;
   },
   listen(p, m) {
     stand(p, m);

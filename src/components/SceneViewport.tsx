@@ -7,6 +7,7 @@ import { computeRoomIds } from '../engine/rooms';
 import { isRoofRectSupported, ROOF_POST_RE, roofCoversRoom } from '../engine/roofSupport';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { awayPlace } from '../engine/gameTime';
+import { FRONT_WALK_Z, Passer, StreetLife } from '../three/streetLife';
 import { GateVehicles } from '../three/gateVehicles';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -203,6 +204,9 @@ interface SceneViewportProps {
   onFenceStroke?: (cells: Array<{ x: number; z: number }>, rotation: 0 | 1 | 2 | 3) => void;
   onFurnitureClick: (instanceId: string, screenX: number, screenY: number) => void;
   onSimClick: (simId: string, screenX: number, screenY: number) => void;
+  /** People of the town who may walk by */
+  passers?: Passer[];
+  onPasserClick?: (id: string, screenX: number, screenY: number, z: number) => void;
   onWallEdgeClick: (x: number, z: number, orientation: 'h' | 'v') => void;
   /** Hammer on a door or window: take the opening out, the wall stays */
   onRemoveOpening?: (wallId: string) => void;
@@ -452,6 +456,7 @@ function changeClothes(c: Clothes, wants: Clothes['on'], dt: number): Clothes {
 }
 
 /** How tall people are at each age (see buildSimCharacterModel) */
+const NOBODY: Passer[] = [];
 const AGE_SCALE: Record<string, number> = { newborn: 0.28, infant: 0.34, toddler: 0.5, child: 0.72, teen: 0.9, elder: 0.97 };
 
 const _vec3A = new THREE.Vector3();
@@ -939,7 +944,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     curbMesh.position.set(6, 0.03, LOT.maxZ + 0.14);
     curbMesh.receiveShadow = true;
     scene.add(curbMesh);
+    const farWalk = new THREE.Mesh(new THREE.BoxGeometry(110, 0.06, 1.55), sidewalkMat);
+    farWalk.position.set(6, 0.01, FRONT_WALK_Z);
+    farWalk.receiveShadow = true;
+    scene.add(farWalk);
     const gateVehicles = new GateVehicles(scene);
+    const street = new StreetLife(scene, maxAniso);
 
     // The lot fence, gate, mailbox, trash container, trees and lamps are placeable furniture now
     // (see buildLotYard in data/content.ts), so the player can rebuild the yard freely.
@@ -2655,6 +2665,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
         }
         const simHits = raycaster.intersectObjects(shown(simGroup, simUp).filter((c) => c.visible), true);
+        const passer = p.onPasserClick && street.hit(raycaster);
+        if (passer && !(simHits[0]?.distance < passer.distance)) {
+          // Not through the house or its furniture
+          const inFront = raycaster.intersectObjects([...shown(wallGroup, wallUp), ...shown(furnitureGroup, furnitureUp)], true)[0];
+          if (!inFront || inFront.distance > passer.distance) {
+            street.hold(passer.id, 7);
+            p.onPasserClick!(passer.id, ev.clientX, ev.clientY, passer.z);
+            return;
+          }
+        }
         if (simHits.length > 0) {
           let cur: THREE.Object3D | null = simHits[0].object;
           while (cur && !cur.userData.simId) cur = cur.parent;
@@ -2789,6 +2809,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const nightFactor = 1 - dayFactor;
       gateVehicles.update(p.sims, p.speed, nightFactor);
       const weather = p.weather ?? 'sunny';
+      street.update(p.mode === 'live' ? dt : 0, elapsed, { people: p.passers ?? NOBODY, night: nightFactor, hour: h, weather, speed: p.speed });
       petActors.upstairs = upper.visible;
       petActors.climb = (x, z) => climbedTo(p.house, x, z);
       petActors.update(p.pets, p.speed === 0 ? 0 : dt, elapsed);
@@ -5703,6 +5724,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       cancelAnimationFrame(frameId);
       sceneSound.silence();
       gateVehicles.disposeAll();
+      street.dispose();
       clearTimeout(frameId);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);

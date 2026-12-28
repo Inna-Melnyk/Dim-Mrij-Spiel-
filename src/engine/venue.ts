@@ -6,16 +6,16 @@ import { VENUES, venueHouse, venueKey, type VenueDef, type VenueId, type VenueJo
 import type { FriendProfile, GameState, HouseLayout, PlacedFurniture, SimAction, SimCharacter } from '../types/game';
 import { neighbourSim, visitorIdOf } from './contacts';
 import { leavesWithin, withMood } from './dailyLife';
-import { enqueueSimActions, getRelationship, syncFriend, type SimulationStepResult } from './gameLogic';
+import { enqueueSimActions, getRelationship, syncFriend, welcomeGuest, type SimulationStepResult } from './gameLogic';
 import { getSimAgeGroup } from './lifecycle';
 import { LOT_GATE_CELL } from './lot';
 import { createNewSim, randomLook } from './newSim';
 import { findWalkableInteractionSpot } from './pathfinding';
-import { FRIEND_STAGE } from './social';
+import { FRIEND_STAGE, GUEST, isGuest } from './social';
 
 const GATE = { x: LOT_GATE_CELL.x + 0.5, z: LOT_GATE_CELL.z + 0.5 };
 const FOLK = 11;
-const MAX_FRIENDS = 12;
+export const MAX_FRIENDS = 12;
 const BOND_AFTER_MIN = 40;
 
 const first = (s: { name: string }) => s.name.split(' ')[0];
@@ -36,7 +36,7 @@ function newTownie(n: number): Townie {
 }
 
 /** People of the town the family has not got to know yet; whoever became a friend is replaced */
-function townsfolk(state: GameState): Townie[] {
+export function townsfolk(state: GameState): Townie[] {
   const folk = state.townsfolk ?? [];
   return folk.length >= FOLK
     ? folk
@@ -449,11 +449,30 @@ export function leaveVenue(state: GameState, ids?: string[]): GameState {
   return next;
 }
 
+/** Why a passer-by would not come in right now */
+export function passerProblem(state: GameState, townieId: string): string | null {
+  const townie = state.townsfolk?.find((t) => t.id === townieId);
+  if (!townie) return 'Уже пішов(ла)';
+  if (state.timeOfDay < GUEST.opens || state.timeOfDay >= GUEST.lastInvite) return `з ${GUEST.opens}:00 до 20:30`;
+  if (guestsHere(state) >= 3) return 'У домі вже багато гостей';
+  if (state.friends.length >= MAX_FRIENDS) return 'Записник повний';
+  return null;
+}
+const guestsHere = (state: GameState) => state.sims.filter(isGuest).length;
+
+/** A stranger from the street comes in for an hour and a half; those who get on well leave a phone number */
+export function inviteFromStreet(state: GameState, townieId: string): GameState {
+  const townie = state.townsfolk?.find((t) => t.id === townieId);
+  if (!townie || passerProblem(state, townieId)) return state;
+  const friend: FriendProfile = { ...townie, tagline: '', friendship: 0, giftsSent: 0, house: { name: '' } as HouseLayout };
+  return { ...state, sims: [...state.sims, welcomeGuest(friend, nowOf(state) + 1.5, state.house, state.sims)] };
+}
+
 /** Whoever has become an acquaintance leaves a phone number */
-function exchangeNumbers(state: GameState, events: SimulationStepResult['events']): GameState {
+export function exchangeNumbers(state: GameState, events: SimulationStepResult['events']): GameState {
   let next = state;
   for (const s of state.sims) {
-    if (s.venueRole !== 'patron' || isKid(s) || next.friends.length >= MAX_FRIENDS) continue;
+    if (!s.isVisitor || (s.venueRole && s.venueRole !== 'patron') || isKid(s) || next.friends.length >= MAX_FRIENDS) continue;
     const townie = next.townsfolk?.find((t) => t.id === s.visitorFriendId);
     if (!townie) continue;
     const met = family(next.sims).find(
@@ -464,7 +483,7 @@ function exchangeNumbers(state: GameState, events: SimulationStepResult['events'
     const house = { ...buildReadyHome(homes[next.friends.length % homes.length])!, name: `Дім: ${first(townie)}` };
     const friend: FriendProfile = {
       ...townie,
-      tagline: `Знайомство: ${OUTING_MAP[next.venue!.id].name}`,
+      tagline: next.venue ? `Знайомство: ${OUTING_MAP[next.venue.id].name}` : 'Знайомство на вулиці',
       friendship: 0,
       house,
       giftsSent: 0,
