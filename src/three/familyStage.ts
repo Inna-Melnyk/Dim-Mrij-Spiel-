@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import type { SimCharacter } from '../types/game';
-import { buildSimCharacterModel } from './models';
+import { buildSimCharacterModel } from './simModel';
 
 /** The members of a family standing side by side; tap one to choose, drag to turn them */
 export class FamilyStage {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(26, 1, 0.1, 60);
-  private readonly people = new Map<string, { key: string; root: THREE.Group; feet: number }>();
+  private readonly people = new Map<string, { key: string; root: THREE.Group; feet: number; head: number; size: number }>();
+  private focus: 'body' | 'face' = 'body';
   private readonly ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly floor: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>;
   private order: string[] = [];
@@ -82,8 +83,17 @@ export class FamilyStage {
       root.add(rig.root);
       this.scene.add(root);
       root.updateMatrixWorld(true);
-      this.people.set(sim.id, { key, root, feet: new THREE.Box3().setFromObject(rig.root).min.y });
+      const feet = new THREE.Box3().setFromObject(rig.root).min.y;
+      const head = rig.headGroup.getWorldPosition(new THREE.Vector3()).y - feet;
+      this.people.set(sim.id, { key, root, feet, head, size: rig.headGroup.getWorldScale(new THREE.Vector3()).y });
     }
+    this.draw();
+  }
+
+  /** The whole family, or the face of the chosen one */
+  setFocus(focus: 'body' | 'face'): void {
+    if (focus === this.focus) return;
+    this.focus = focus;
     this.draw();
   }
 
@@ -119,7 +129,7 @@ export class FamilyStage {
       if (!w || !h) return;
       const step = 0.95;
       const n = this.order.length;
-      this.width = Math.max(2, n * step + 0.5);
+      this.width = n === 1 ? 1.1 : Math.max(2, n * step + 0.5);
       this.order.forEach((id, i) => {
         const p = this.people.get(id)!;
         const x = (i - (n - 1) / 2) * step;
@@ -131,9 +141,19 @@ export class FamilyStage {
       this.renderer.setSize(w, h);
       this.camera.aspect = w / h;
       const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-      const dist = Math.max(2.5 / 2 / half, (this.width + 0.4) / 2 / half / this.camera.aspect);
-      this.camera.position.set(0, 1.25, dist + 0.4);
-      this.camera.lookAt(0, 0.92, 0);
+      const dist = Math.max((n === 1 ? 2.05 : 2.5) / 2 / half, (this.width + (n === 1 ? 0 : 0.4)) / 2 / half / this.camera.aspect);
+      const chosen = this.people.get(this.selected);
+      if (this.focus === 'face' && chosen) {
+        const x = chosen.root.position.x;
+        const y = chosen.head - 0.03 * chosen.size;
+        // Room for the longest hair and the shoulders, in tall and in wide frames
+        const far = (0.36 * chosen.size) / half / Math.min(1, this.camera.aspect);
+        this.camera.position.set(x + far * 0.12, y + far * 0.05, far + 0.1);
+        this.camera.lookAt(x, y, 0);
+      } else {
+        this.camera.position.set(0, 1.25, dist + 0.4);
+        this.camera.lookAt(0, 0.92, 0);
+      }
       this.camera.updateProjectionMatrix();
       this.renderer.render(this.scene, this.camera);
     });

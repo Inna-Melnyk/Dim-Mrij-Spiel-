@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import type { SimRig } from './models';
+import type { SimRig } from './simModel';
 import { addPart } from './models';
 
 /**

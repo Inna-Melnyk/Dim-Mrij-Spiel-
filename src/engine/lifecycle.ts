@@ -12,6 +12,7 @@ import {
   SchoolGrade,
   SchoolProgress,
   SchoolProjectKind,
+  ShapeKey,
   SimAppearance,
   SimCharacter,
   SimMemory,
@@ -742,9 +743,20 @@ export function generateBabyAppearance(
   const palette = gender === 'male' ? BABY_ONESIE_BOY : BABY_ONESIE_GIRL;
   const onesie = palette[Math.abs(seed) % palette.length];
 
+  // Every feature comes from one parent or lies between both
+  const keys = new Set([...Object.keys(mother.appearance.shape ?? {}), ...Object.keys(dad.appearance.shape ?? {})]) as Set<ShapeKey>;
+  const shape = Object.fromEntries(
+    [...keys].map((k, i) => {
+      const m = mother.appearance.shape?.[k] ?? 0;
+      const d = dad.appearance.shape?.[k] ?? 0;
+      return [k, seededPick(seed + 11 + i * 7, m, d) * 0.7 + (m + d) * 0.15];
+    })
+  );
+
   return {
     gender,
     ageGroup: 'newborn',
+    shape,
     bodyBuild: 'average',
     faceShape,
     eyeColor,

@@ -6,7 +6,8 @@ import { AGE_STAGE_META, getSimAgeGroup } from '../engine/lifecycle';
 import { soundEngine } from '../audio/soundEngine';
 import { FamilyStage } from '../three/familyStage';
 import { SimCharacter, SimRelationship } from '../types/game';
-import { CasDrawer } from './CasDrawer';
+import { dressed } from '../engine/wardrobe';
+import { CasDrawer, CasView } from './CasDrawer';
 
 export interface FamilyDraft {
   name: string;
@@ -51,7 +52,14 @@ export const FamilyEditor: React.FC<Props> = ({ initial, note, onDone, onCancel 
       stage.dispose();
     };
   }, []);
-  useEffect(() => stageRef.current?.setPeople(sims, selected), [sims, selected]);
+  const [view, setView] = useState<CasView>({ focus: 'body', slot: 'day' });
+  useEffect(() => {
+    stageRef.current?.setPeople(
+      sims.map((s) => (s.id === selected ? { ...s, appearance: dressed(s.appearance, view.slot) } : s)),
+      selected
+    );
+    stageRef.current?.setFocus(view.focus);
+  }, [sims, selected, view]);
 
   const hasGrownUp = sims.some((s) => AGE_STAGE_META[getSimAgeGroup(s)].canWorkFullTime || getSimAgeGroup(s) === 'elder');
   const nameless = sims.some((s) => !s.name.trim());
@@ -79,6 +87,7 @@ export const FamilyEditor: React.FC<Props> = ({ initial, note, onDone, onCancel 
       <CasDrawer
         sims={sims}
         selectedSimId={selected}
+        onView={setView}
         frame="absolute left-2 right-2 top-[45%] bottom-[68px] sm:left-auto sm:right-3 sm:top-3 sm:bottom-3 sm:w-[364px]"
         onSelectSim={setSelected}
         onUpdateSim={(sim) => setSims((all) => all.map((s) => (s.id === sim.id ? sim : s)))}

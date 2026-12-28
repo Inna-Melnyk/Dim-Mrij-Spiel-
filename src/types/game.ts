@@ -69,7 +69,7 @@ export type LifespanMode = 'short' | 'normal' | 'long';
 export type BodyBuildId = 'slim' | 'average' | 'athletic' | 'curvy';
 export type FaceShapeId = 'oval' | 'round' | 'angular' | 'heart';
 export type EyebrowStyleId = 'natural' | 'arched' | 'thick';
-export type FacialHairId = 'none' | 'stubble' | 'beard';
+export type FacialHairId = 'none' | 'stubble' | 'beard' | 'moustache' | 'goatee' | 'fullbeard';
 
 export type HairStyleId =
   | 'short'
@@ -79,9 +79,80 @@ export type HairStyleId =
   | 'long'
   | 'mohawk'
   | 'wavy'
-  | 'bun';
+  | 'bun'
+  | 'bald'
+  | 'buzz'
+  | 'sidepart'
+  | 'quiff'
+  | 'pixie'
+  | 'lob'
+  | 'fringe'
+  | 'halfup'
+  | 'braid'
+  | 'twinbraids'
+  | 'pigtails'
+  | 'topknot'
+  | 'afro';
 
-export type OutfitStyleId = 'casual' | 'cozy' | 'sporty' | 'formal' | 'dress' | 'streetwear';
+export type OutfitStyleId =
+  | 'casual'
+  | 'cozy'
+  | 'sporty'
+  | 'formal'
+  | 'dress'
+  | 'streetwear'
+  | 'shorts'
+  | 'sweater'
+  | 'overalls'
+  | 'skirt'
+  | 'sundress'
+  | 'tank'
+  | 'tracksuit'
+  | 'suit'
+  | 'gown'
+  | 'pajama'
+  | 'nightgown'
+  | 'coat'
+  | 'puffer';
+
+export type HatId = 'none' | 'hat' | 'cap' | 'beanie';
+export type GlassesId = 'none' | 'glasses' | 'round' | 'sun';
+export type PatternId = 'none' | 'stripes' | 'dots' | 'check' | 'flowers';
+export type DetailId = 'earrings' | 'necklace' | 'flower' | 'freckles' | 'blush' | 'mole';
+
+/** What a person puts on for an occasion; the everyday clothes lie in the appearance itself */
+export type OutfitSlot = 'sleep' | 'sport' | 'party' | 'winter';
+export interface Outfit {
+  outfitStyle: OutfitStyleId;
+  topColor: string;
+  bottomColor: string;
+  shoeColor: string;
+  pattern?: PatternId;
+  hat?: HatId;
+}
+
+/** Sliders of face and body, each -1..1 with 0 in the middle */
+export type ShapeKey =
+  | 'height'
+  | 'shoulders'
+  | 'chest'
+  | 'belly'
+  | 'waist'
+  | 'hips'
+  | 'arms'
+  | 'legs'
+  | 'faceWidth'
+  | 'cheeks'
+  | 'jaw'
+  | 'chin'
+  | 'eyes'
+  | 'eyeGap'
+  | 'brows'
+  | 'nose'
+  | 'noseWidth'
+  | 'mouth'
+  | 'lips'
+  | 'ears';
 
 export type AccessoryId = 'none' | 'glasses' | 'hat';
 
@@ -147,7 +218,14 @@ export interface SimAppearance {
   bottomColor: string;
   shoeColor: string;
   outfitStyle: OutfitStyleId;
+  /** Older saves: glasses or a hat; `glasses` and `hat` come first */
   accessory: AccessoryId;
+  glasses?: GlassesId;
+  hat?: HatId;
+  pattern?: PatternId;
+  details?: DetailId[];
+  shape?: Partial<Record<ShapeKey, number>>;
+  outfits?: Partial<Record<OutfitSlot, Outfit>>;
 }
 
 export interface SimMemory {
@@ -553,6 +631,8 @@ export interface SimCharacter {
   /** Feelings from the character that already came today */
   felt?: { day: number; ids: string[] };
   appearance: SimAppearance;
+  /** Clothes the player asked for, until the next night; otherwise people dress for the occasion */
+  wears?: OutfitSlot | 'day';
   needs: SimNeeds;
   skills: SimSkills;
   x: number;

@@ -99,12 +99,13 @@ import { getPregnancyProgress } from '../engine/lifecycle';
 import { LOT, LOT_GATE_CELL, hasMailWaiting, isCellInLot } from '../engine/lot';
 import {
   buildFurnitureModel,
-  buildSimCharacterModel,
   buildStylizedTree,
   getGardenStage,
   getPaintingStage,
-  SimRig,
 } from '../three/models';
+import { CLOTHES } from '../three/simClothes';
+import { dressed, wornSlot } from '../engine/wardrobe';
+import { buildSimCharacterModel, SimRig, tallness } from '../three/simModel';
 import {
   getFloorTextureSet,
   getGrassTextureSet,
@@ -113,6 +114,7 @@ import {
 import {
   CameraPreset,
   FloatingFeedback,
+  OutfitSlot,
   GameState,
   Pet,
   GameMode,
@@ -430,6 +432,19 @@ function appearanceSig(appearance: object): string {
   return sig;
 }
 
+interface Clothes {
+  on: OutfitSlot | 'day';
+  next: OutfitSlot | 'day';
+  wait: number;
+}
+function changeClothes(c: Clothes, wants: Clothes['on'], dt: number): Clothes {
+  if (wants !== c.next) {
+    c.next = wants;
+    c.wait = 0;
+  } else if (c.on !== wants && (c.wait += dt) > 0.5) c.on = wants;
+  return c;
+}
+
 /** How tall people are at each age (see buildSimCharacterModel) */
 const AGE_SCALE: Record<string, number> = { newborn: 0.28, infant: 0.34, toddler: 0.5, child: 0.72, teen: 0.9, elder: 0.97 };
 
@@ -544,6 +559,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       string,
       {
         sig: string;
+        /** What is worn, what would be better and for how long already */
+        clothes: Clothes;
         rig: SimRig;
         face?: FaceState;
         vx: number;
@@ -4243,19 +4260,27 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const { sim, origIdx: simIdx } = orderedSims[orderIdx];
         const pregProg = getPregnancyProgress(sim, simHoursNow);
         const pregTrimester: 0 | 1 | 2 | 3 = pregProg ? pregProg.trimester : 0;
-        const sig = `${appearanceSig(sim.appearance)}|preg:${pregTrimester}`;
         let entry = so.simMap.get(sim.id);
+        // Clothes for the occasion; nobody changes for a moment in the doorway
+        const wants = wornSlot(sim, {
+          day: p.day ?? 1, hour: p.timeOfDay, weather,
+          outdoors: Boolean(so.indoor) && !so.indoor!.has(`${Math.floor(sim.x)},${Math.floor(sim.z)}`),
+        });
+        const clothes = entry ? changeClothes(entry.clothes, wants, dt) : { on: wants, next: wants, wait: 0 };
+        const worn = dressed(sim.appearance, clothes.on);
+        const sig = `${appearanceSig(worn)}|preg:${pregTrimester}`;
         if (!entry || entry.sig !== sig) {
           const prevEntry = entry;
           if (entry) {
             simGroup.remove(entry.rig.root);
             disposeObject3D(entry.rig.root);
           }
-          const rig = buildSimCharacterModel(sim.appearance, so.maxAniso, pregTrimester);
+          const rig = buildSimCharacterModel(worn, so.maxAniso, pregTrimester);
           rig.root.userData.simId = sim.id;
           simGroup.add(rig.root);
           entry = {
             sig,
+            clothes,
             rig,
             vx: prevEntry ? prevEntry.vx : sim.x,
             vy: prevEntry ? prevEntry.vy : 0.032,
@@ -4395,7 +4420,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           rotY = fRot + rotOffset;
         };
 
-        const simHeightScale = AGE_SCALE[simAge] ?? 1;
+        const simHeightScale = (AGE_SCALE[simAge] ?? 1) * tallness(sim.appearance);
         const simHeadScale =
           simAge === 'newborn'
             ? 1.24
@@ -4973,7 +4998,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           work: workAhead,
           walk: { phase: entry.walkPhase, speed: entry.pace, blend: entry.walkBlend },
           age: simAge,
-          gendered: sim.appearance.outfitStyle === 'dress',
+          gendered: CLOTHES[worn.outfitStyle]?.leg === 0,
           watching: Boolean(lookAtFurn) || Boolean(activeBabyCare),
           carry: carryProp,
           sleep: { side: sleepTurn, turning: kind === 'pushups' ? pushDown : sleepTurnVel, breath: sleepBreath, curled: curlLegsInCrib },

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { SimEmotionId, TraitId } from '../types/game';
-import type { SimRig } from './models';
+import type { SimRig } from './simModel';
 import type { Bearing } from './simMotion';
 
 /** Lips that can smile: a soft bar along x whose ends go up with the morph */
