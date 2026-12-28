@@ -23,6 +23,8 @@ export interface UiPrefs {
   volMusic: number;
   volVoice: number;
   volFx: number;
+  /** Tip for new players on view; null: closed or finished; undefined: never offered */
+  guide?: number | null;
 }
 
 const KEY = 'dim-mrij-ui-prefs-v1';
@@ -57,6 +59,7 @@ function load(): UiPrefs {
         volMusic: volume(p.volMusic, DEFAULTS.volMusic),
         volVoice: volume(p.volVoice, DEFAULTS.volVoice),
         volFx: volume(p.volFx, DEFAULTS.volFx),
+        guide: typeof p.guide === 'number' ? clamp(Math.round(p.guide), 0, 99) : p.guide === null ? null : undefined,
       };
     }
   } catch {

@@ -43,6 +43,7 @@ export const TopViewControls: React.FC<Props> = ({ isBuild, buildDisabled, onTog
       )}
       <button
         type="button"
+        data-guide="build"
         onClick={onToggleBuild}
         disabled={buildDisabled && !isBuild}
         aria-pressed={isBuild}

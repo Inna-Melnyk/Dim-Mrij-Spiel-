@@ -23,6 +23,7 @@ export const WorldRail: React.FC<Props> = ({ onOpenTown, onOpenDrawer, phoneNews
       {items.map(({ key, icon: Icon, label, color, dot, run }) => (
         <button
           key={key}
+          data-guide={key}
           type="button"
           onClick={run}
           aria-label={label}

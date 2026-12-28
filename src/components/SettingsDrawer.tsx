@@ -6,6 +6,7 @@ import {
   CloudDownload,
   CloudOff,
   Download,
+  Lightbulb,
   LogIn,
   LogOut,
   RefreshCw,
@@ -28,6 +29,7 @@ import { readBeforeTownCopy } from '../engine/persistence';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { GameState, LifespanMode } from '../types/game';
 import { PWAInstallButton } from './PWAControls';
+import { setUiPrefs } from '../ui/uiPrefs';
 import { SoundSettings } from '../ui/hud/SoundSettings';
 import { InterfaceSettings } from '../ui/hud/InterfaceSettings';
 
@@ -377,6 +379,18 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             </div>
           );
         })()}
+
+        <button
+          type="button"
+          onClick={() => {
+            setUiPrefs({ guide: 0 });
+            onClose();
+          }}
+          className="hud-press w-full min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <Lightbulb className="w-4 h-4" />
+          Показати перші кроки
+        </button>
 
         <SoundSettings />
         <InterfaceSettings />

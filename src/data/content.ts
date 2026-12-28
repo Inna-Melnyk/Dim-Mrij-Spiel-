@@ -199,6 +199,8 @@ export const STARTER_SIMS: SimCharacter[] = [
     careerLevel: 2,
     careerTitle: 'Дизайнер інтер’єрів',
     careerPerformance: 40,
+    // The first day is for settling in
+    careerDayOffDay: 1,
     moodlets: [],
     memories: [
       { id: 'mem_init_1', day: 1, text: 'Переїзд до нової Сонячної Оселі', emotion: 'excited' },
@@ -241,6 +243,8 @@ export const STARTER_SIMS: SimCharacter[] = [
     careerLevel: 2,
     careerTitle: 'Ландшафтний інженер',
     careerPerformance: 35,
+    // The first day is for settling in
+    careerDayOffDay: 1,
     moodlets: [],
     memories: [
       { id: 'mem_init_2', day: 1, text: 'Початок нового життя разом із Аліною', emotion: 'happy' },

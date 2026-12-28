@@ -102,6 +102,8 @@ import {
   upperGround,
 } from './engine/levels';
 import { findPathWorld, floorsLinked } from './engine/pathfinding';
+import { FirstSteps, GUIDE_STEPS, guidePin, type PlayerOrder } from './ui/hud/FirstSteps';
+import { setUiPrefs, useUiPrefs } from './ui/uiPrefs';
 import { LevelSwitch } from './ui/hud/LevelSwitch';
 import { OUTING_MAP, OutingId } from './data/outings';
 import { outingAction, outingProblem, snowmanSpot, tripProblem } from './engine/outings';
@@ -1092,11 +1094,14 @@ export default function App() {
   );
 
   // Enqueue one or more actions onto a Sim WITHOUT interrupting their current action!
+  const orderRef = useRef<PlayerOrder>({ n: 0, kind: 'walk' });
   const enqueueForSim = useCallback(
     // The label is kept for callers; the queue itself is shown as pictograms, so no toast is needed.
     (simId: string, actions: SimAction[], _queueNoticeLabel?: string) => {
       if (actions.length === 0) return;
       sceneSound.answer(simId);
+      const first = actions[0];
+      orderRef.current = { n: orderRef.current.n + 1, kind: first.socialPayload ? 'talk' : first.furnitureId ? 'use' : 'walk' };
       setState((prev) => {
         const house = getActiveHouse(prev);
         return {
@@ -4762,6 +4767,14 @@ export default function App() {
   };
 
   // Signs over whatever needs the player at home
+  // Tips for new players: offered once, in the first day of a new game
+  const guidePref = useUiPrefs().guide;
+  const guide = typeof guidePref === 'number' ? Math.min(guidePref, GUIDE_STEPS - 1) : null;
+  useEffect(() => {
+    if (screen === 'home' && guidePref === undefined) setUiPrefs({ guide: state.day === 1 ? 0 : null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, guidePref]);
+
   const scenePins = useMemo<ScenePin[]>(() => {
     if (mode !== 'live' || state.visitingFriendId) return [];
     const at = (f: PlacedFurniture, icon: string, label: string, y: number, urgent = false): ScenePin => {
@@ -4774,6 +4787,14 @@ export default function App() {
       else if (f.broken) list.push(at(f, '🔧', `Не працює: ${CATALOG_MAP[f.catalogId]?.name ?? ''}`, 1.5));
       else if (state.bills?.due && CATALOG_MAP[f.catalogId]?.isMailbox) list.push(at(f, '🧾', 'Рахунок до сплати', 1.4, Boolean(state.bills.powerOff)));
     }
+    // First steps: where to tap
+    const target = guidePin(guide, mode);
+    if (target === 'fridge') {
+      const fridge = state.house.furniture.find((f) => CATALOG_MAP[f.catalogId]?.isFridge);
+      if (fridge) list.push(at(fridge, '👆', 'Торкніться холодильника', 2.2));
+    }
+    const other = target === 'person' && state.sims.find((s) => s.id !== state.selectedSimId && !s.isVisitor && !awayPlace(s));
+    if (other) list.push({ id: 'guide_person', icon: '👆', label: other.name, x: other.x, y: 2.1, z: other.z, sticky: true, onTap: (x, y) => handleSimClick(other.id, x, y) });
     const thief = burglarOf(state);
     if (thief)
       list.push({
@@ -4786,7 +4807,7 @@ export default function App() {
       });
     return list;
     // The burglar moves; everything else only changes with the home
-  }, [mode, state.visitingFriendId, state.house.furniture, state.fire, state.bills, state.sims, handleFurnitureClick, pushToast]);
+  }, [mode, state.visitingFriendId, state.house.furniture, state.fire, state.bills, state.sims, handleFurnitureClick, pushToast, guide, state.selectedSimId]);
 
   const handleReturnHome = () => {
     soundEngine.playTap();
@@ -4935,6 +4956,7 @@ export default function App() {
             stateRef.current = fresh;
             persistNow(fresh, { force: true });
             setState(fresh);
+            setUiPrefs({ guide: 0 });
             setMode('live');
             setSelectedFurnitureId(null);
             if (cloudUserRef.current) {
@@ -6509,6 +6531,8 @@ export default function App() {
           onClose={() => setNotifOpen(false)}
         />
       )}
+
+      {guide !== null && !state.visitingFriendId && activeSim && <FirstSteps step={guide} state={state} mode={mode} drawer={activeDrawer} order={orderRef.current} />}
 
       {/* Offline Status Banner */}
       <OfflineBanner />
