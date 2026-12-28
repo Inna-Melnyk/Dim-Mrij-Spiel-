@@ -26,6 +26,8 @@ export interface WishDef {
   points: number;
   target?: number;
   label: (w: Wish) => string;
+  /** One line on what counts */
+  how: string;
   /** Tally that moves it on */
   tally?: TallyKey;
   /** Finished actions (id without the time stamp) that move it on */
@@ -60,6 +62,8 @@ const likes = (sim: SimCharacter, ...traits: string[]) => (sim.traits.some((t) =
 export const WISHES: WishDef[] = [
   {
     id: 'cook',
+    actions: ['make_sandwich', 'chop_salad', 'grill_veggies'],
+    how: 'Плита, гриль, салат або бутерброд',
     icon: '🍳',
     points: 40,
     tally: 'meal',
@@ -68,6 +72,8 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'cook_many',
+    actions: ['make_sandwich', 'chop_salad', 'grill_veggies'],
+    how: 'Плита, гриль, салат або бутерброд',
     icon: '🍲',
     points: 90,
     target: 3,
@@ -77,6 +83,7 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'paint',
+    how: 'Домалювати на мольберті до 100%',
     icon: '🎨',
     points: 80,
     tally: 'painting',
@@ -85,6 +92,7 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'garden',
+    how: 'Саджати чи поливати рослини',
     icon: '🌱',
     points: 45,
     target: 2,
@@ -94,6 +102,8 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'workout',
+    actions: ['stretch_rug'],
+    how: 'Тренажер, гантелі, килимок або пробіжка',
     icon: '💪',
     points: 45,
     tally: 'workout',
@@ -102,6 +112,8 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'read',
+    actions: ['lamp_arc'],
+    how: 'Будь-яка книжка вдома',
     icon: '📖',
     points: 45,
     tally: 'book',
@@ -110,6 +122,7 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'earn',
+    how: 'Зарплата й інші заробітки',
     icon: '💰',
     points: 70,
     target: 500,
@@ -119,6 +132,7 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'skill',
+    how: 'Займатися цією справою до нового рівня',
     icon: '⭐',
     points: 100,
     label: (w) => `Розвинути навичку: ${w.subjectName}`,
@@ -135,6 +149,7 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'talk',
+    how: 'Будь-яка приязна розмова',
     icon: '💬',
     points: 30,
     target: 2,
@@ -148,6 +163,7 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'romance',
+    how: 'Будь-яка романтична дія',
     icon: '💗',
     points: 50,
     social: 'romantic',
@@ -160,6 +176,7 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'guest',
+    how: 'Запросити через телефон',
     icon: '🚪',
     points: 60,
     label: () => 'Прийняти гостя вдома',
@@ -168,6 +185,7 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'visit',
+    how: 'Мапа, а тоді дім сусідів',
     icon: '🏡',
     points: 60,
     label: () => 'Завітати до сусідів',
@@ -176,6 +194,7 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'friend',
+    how: 'Дружба 60 або більше',
     icon: '🤝',
     points: 120,
     label: (w) => `Подружитися: ${w.subjectName}`,
@@ -188,6 +207,7 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'buy',
+    how: 'Будь-який предмет у режимі будівництва',
     icon: '🛋️',
     points: 40,
     label: () => 'Купити щось нове для дому',
@@ -197,6 +217,7 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'promotion',
+    how: 'Наступний рівень у кар’єрі',
     icon: '📈',
     points: 150,
     label: () => 'Отримати підвищення',
@@ -206,14 +227,16 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'bath',
+    how: 'Торкнутися ванни',
     icon: '🛁',
     points: 35,
-    actions: ['bubble_bath'],
-    label: () => 'Полежати у ванні з піною',
+    actions: ['bubble_bath', 'bath_duck'],
+    label: () => 'Полежати у ванні',
     weight: (s, g) => (older(s) && owns(g, 'bath') ? 0.8 : 0),
   },
   {
     id: 'dance',
+    how: 'Колонка або торкнутися себе',
     icon: '💃',
     points: 30,
     actions: ['self_dance', 'dance_stereo'],
@@ -222,14 +245,16 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'movie',
+    how: 'Будь-яка передача',
     icon: '🎬',
     points: 40,
-    actions: ['watch_movie', 'watch_cartoons', 'watch_sport'],
+    actions: ['watch_movie', 'watch_cartoons', 'watch_sport', 'watch_cooking', 'watch_news', 'watch_videos'],
     label: () => 'Подивитися телевізор',
     weight: (s, g) => (owns(g, 'tv_') ? 0.8 : 0),
   },
   {
     id: 'music',
+    how: 'Піаніно, гітара або барабани',
     icon: '🎵',
     points: 45,
     actions: ['play_guitar', 'play_piano', 'play_drums', 'practice_guitar', 'practice_scales', 'drum_practice', 'compose_song'],
@@ -238,6 +263,7 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'swim',
+    how: 'Торкнутися басейну',
     icon: '🏊',
     points: 45,
     actions: ['swim_laps', 'float_pool'],
@@ -246,22 +272,25 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'games',
+    how: 'Настільна гра, комп’ютер, іграшки або тварина',
     icon: '🎮',
     points: 35,
-    actions: ['play_games', 'board_game', 'play_chess', 'play_toys', 'play_blocks'],
+    actions: ['play_games', 'board_game', 'play_chess', 'play_toys', 'play_blocks', 'play_solitaire', 'do_puzzles', 'study_chess', 'ride_horse', 'pet_play'],
     label: () => 'Погратися',
     weight: (s) => (['child', 'teen'].includes(getSimAgeGroup(s)) ? 2 : 0.5),
   },
   {
     id: 'homework',
+    how: 'Торкнутися себе після школи',
     icon: '📘',
     points: 45,
-    actions: ['do_homework'],
+    actions: ['do_homework', 'study_school_desk'],
     label: () => 'Зробити домашнє завдання',
     weight: (s) => (['child', 'teen'].includes(getSimAgeGroup(s)) ? 1.5 : 0),
   },
   {
     id: 'grade',
+    how: 'Школа й домашні завдання',
     icon: '🎓',
     points: 120,
     label: () => 'Отримати кращу оцінку',
@@ -271,17 +300,19 @@ export const WISHES: WishDef[] = [
   },
   {
     id: 'nature',
+    how: 'Торкнутися себе або годувати птахів',
     icon: '🌌',
     points: 30,
-    actions: ['self_sky_gaze', 'watch_birds', 'self_meditate'],
-    label: () => 'Помилуватися небом',
+    actions: ['self_sky_gaze', 'watch_birds', 'self_meditate', 'feed_birds'],
+    label: () => 'Помилуватися природою',
     weight: (s) => (older(s) ? 0.7 : 0),
   },
   {
     id: 'rest',
+    how: 'Посидіти, подрімати чи випити чаю',
     icon: '😌',
     points: 25,
-    actions: ['self_meditate', 'relax', 'lounge_sofa', 'sunbathe', 'swing_relax', 'self_breathe'],
+    actions: ['self_meditate', 'relax', 'lounge_sofa', 'sunbathe', 'swing_relax', 'self_breathe', 'sit_bench', 'sit_stool', 'sit_bar', 'sit_classic', 'sit_fjord', 'sit_loveseat', 'sit_pouf', 'sit_chair', 'picnic_chat', 'nap', 'nap_lshape', 'nap_single', 'power_nap', 'phone_sofa', 'meditate_mat', 'lamp_cozy', 'lamp_tripod', 'warm_up', 'warm_fireplace', 'drink_tea', 'tea_break', 'listen_music'],
     label: () => 'Просто відпочити',
     weight: (s) => (older(s) ? 0.8 : 0),
   },

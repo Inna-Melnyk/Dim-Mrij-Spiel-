@@ -27,8 +27,9 @@ import type { SimulationStepResult } from './gameLogic';
 
 export const MAX_WISHES = 3;
 const WISH_LIFE_DAYS = 4;
-/** Hours until an empty place is filled again */
-const NEXT_WISH_H = 3;
+/** Hours until an empty place is filled again: long enough to see that a wish has come true */
+const NEXT_WISH_H = 0.4;
+const RETRY_H = 0.1;
 
 const first = (s: { name: string }) => s.name.split(' ')[0];
 const idKey = (id: string) => id.replace(/_\d+$/, '');
@@ -102,6 +103,15 @@ export const hasWishes = (s: SimCharacter): boolean =>
   !s.isVisitor && !['newborn', 'infant', 'toddler'].includes(getSimAgeGroup(s));
 
 export function newWish(sim: SimCharacter, state: GameState, random = Math.random): Wish | null {
+  // A draw can hit something that is already so
+  for (let i = 0; i < 6; i++) {
+    const w = drawWish(sim, state, random);
+    if (w) return w;
+  }
+  return null;
+}
+
+function drawWish(sim: SimCharacter, state: GameState, random: () => number): Wish | null {
   const taken = new Set((sim.wishes ?? []).map((w) => w.defId));
   const options = WISHES.filter((d) => !taken.has(d.id))
     .map((d) => ({ d, w: d.weight(sim, state) }))
@@ -132,7 +142,7 @@ export function dropWish(state: GameState, simId: string, wishId: string): GameS
   return {
     ...state,
     sims: state.sims.map((s) =>
-      s.id === simId ? { ...s, wishes: (s.wishes ?? []).filter((w) => w.id !== wishId), nextWishAt: now + 1 } : s
+      s.id === simId ? { ...s, wishes: (s.wishes ?? []).filter((w) => w.id !== wishId), nextWishAt: now + RETRY_H } : s
     ),
   };
 }
@@ -248,6 +258,11 @@ export function dailyLifeStep(prev: GameState, res: SimulationStepResult, dt: nu
       createdAt: performance.now(),
     });
 
+  const finishedTalks = state.sims.flatMap((x) => {
+    const talk = finishedAction(before.get(x.id), x, dt)?.socialPayload;
+    return talk ? [{ from: x.id, to: talk.targetSimId, tone: talk.tone }] : [];
+  });
+
   const sims = state.sims.map((sim) => {
     if (sim.isVisitor) return sim;
     let s = sim;
@@ -360,8 +375,12 @@ export function dailyLifeStep(prev: GameState, res: SimulationStepResult, dt: nu
     if (!hasWishes(s)) return s;
     let points = 0;
     if (s.wishes?.length) {
-      const socialWith = done?.socialPayload?.targetSimId;
-      const targetGuest = state.sims.find((x) => x.id === socialWith)?.visitorFriendId;
+      // Conversations count for both, whoever began
+      const talks = [
+        ...(done?.socialPayload ? [{ who: done.socialPayload.targetSimId, tone: done.socialPayload.tone }] : []),
+        ...finishedTalks.filter((t) => t.to === s.id).map((t) => ({ who: t.from, tone: t.tone })),
+      ].map((t) => ({ ...t, guest: state.sims.find((x) => x.id === t.who)?.visitorFriendId }));
+      const granted: NonNullable<SimCharacter['wishesDone']> = [];
       const left: Wish[] = [];
       let changed = false;
       for (const w of s.wishes) {
@@ -373,13 +392,15 @@ export function dailyLifeStep(prev: GameState, res: SimulationStepResult, dt: nu
         let progress = w.progress;
         if (d.tally) progress += (s.tally?.[d.tally] ?? 0) - (old?.tally?.[d.tally] ?? 0);
         if (done && d.actions?.includes(idKey(done.id))) progress += 1;
-        if (done && d.social && socialWith && (w.subject === socialWith || w.subject === targetGuest))
-          if (d.social === 'any' ? done.socialPayload!.tone !== 'conflict' : done.socialPayload!.tone === 'romantic')
-            progress += 1;
+        if (d.social)
+          for (const t of talks)
+            if (w.subject && (w.subject === t.who || w.subject === t.guest))
+              if (d.social === 'any' ? t.tone !== 'conflict' : t.tone === 'romantic') progress += 1;
         if (minute && d.met?.(s, state, w)) progress = w.target;
         if (progress >= w.target) {
           changed = true;
           points += d.points;
+          granted.push({ id: w.id, icon: d.icon, label: d.label(w), points: d.points });
           s = withMood(s, 'happy', 'Бажання здійснилося', now, 5);
           events.push({
             title: `${first(s)}: бажання здійснилося`,
@@ -395,14 +416,16 @@ export function dailyLifeStep(prev: GameState, res: SimulationStepResult, dt: nu
         }
       }
       if (changed) s = { ...s, wishes: left, nextWishAt: left.length < s.wishes!.length ? now + NEXT_WISH_H : s.nextWishAt };
+      if (granted.length) s = { ...s, wishesDone: [...(s.wishesDone ?? []), ...granted].slice(-MAX_WISHES) };
     }
-    if (minute && (s.wishes?.length ?? 0) < MAX_WISHES && now >= (s.nextWishAt ?? 0)) {
+    if (minute && (s.wishes?.length ?? 0) < MAX_WISHES && (now >= (s.nextWishAt ?? 0) || s.nextWishAt! > now + NEXT_WISH_H)) {
       const w = newWish(s, state);
       // The first three come at once, later ones one after another
       s = {
         ...s,
         wishes: w ? [...(s.wishes ?? []), w] : (s.wishes ?? []),
-        nextWishAt: s.nextWishAt === undefined && (s.wishes?.length ?? 0) + 1 < MAX_WISHES ? undefined : now + NEXT_WISH_H,
+        wishesDone: w ? s.wishesDone?.slice(1) : s.wishesDone,
+        nextWishAt: s.nextWishAt === undefined && (s.wishes?.length ?? 0) + 1 < MAX_WISHES ? undefined : now + RETRY_H,
       };
     }
 

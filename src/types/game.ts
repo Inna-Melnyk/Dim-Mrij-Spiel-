@@ -461,6 +461,8 @@ export interface SimCharacter {
   /** Lifetime counters, wishes of the moment, points earned with them and what was bought for these */
   tally?: Partial<Record<import('../data/wishes').TallyKey, number>>;
   wishes?: import('../data/wishes').Wish[];
+  /** Just come true: shown in the list until a new wish takes the place */
+  wishesDone?: Array<{ id: string; icon: string; label: string; points: number }>;
   /** Day-time a new wish may come up */
   nextWishAt?: number;
   lifePoints?: number;
