@@ -8,6 +8,7 @@ export const OUTFIT_SLOTS: Array<{ id: OutfitSlot | 'day'; label: string; icon: 
   { id: 'sleep', label: 'Сон', icon: '🌙', about: 'Одягають, коли лягають спати вночі' },
   { id: 'sport', label: 'Спорт', icon: '🏃', about: 'Для тренувань і зарядки' },
   { id: 'party', label: 'Свято', icon: '🎉', about: 'На вечірки, дні народження й побачення' },
+  { id: 'wedding', label: 'Весілля', icon: '💍', about: 'Для наречених, у день власного весілля' },
   { id: 'winter', label: 'Зима', icon: '❄️', about: 'Узимку й у сніг, щойно виходять надвір' },
 ];
 
@@ -66,6 +67,10 @@ function suggested(a: SimAppearance, slot: OutfitSlot): Outfit {
             shoeColor: '#111827',
             hat: 'none',
           };
+    case 'wedding':
+      return lady
+        ? { outfitStyle: 'gown', topColor: '#fbf7f0', bottomColor: '#f8fafc', shoeColor: '#f8fafc', hat: 'veil' }
+        : { outfitStyle: 'suit', topColor: pickBy(a, ['#1f2937', '#23314f', '#3b3f46'], 6), bottomColor: '#1f2937', shoeColor: '#111827', hat: 'none' };
     case 'winter':
       return {
         outfitStyle: lady ? 'coat' : 'puffer',
@@ -111,6 +116,7 @@ export function wornSlot(
   const night = at.hour >= 20 || at.hour < 9;
   const lying = act && (act.elapsedSec > 0 || !sim.path?.length);
   if (lying && act.animation === 'sleep' && night) return 'sleep';
+  if (sim.moodlets?.some((m) => m.label === 'День весілля')) return 'wedding';
   if (at.outdoors && (at.weather === 'snow' || seasonOf(at.day) === 'winter')) return 'winter';
   if (act?.animation === 'workout' && lying) return 'sport';
   if (sim.wears) return sim.wears;

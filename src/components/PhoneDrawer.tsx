@@ -9,6 +9,7 @@ import { billAmount, billDue } from '../engine/homeCare';
 import { FRIEND_STAGE } from '../engine/social';
 import { weekdayName } from '../engine/weekdays';
 import { pad2 } from '../engine/career';
+import { fianceIdOf } from '../engine/party';
 import { GameEvent, GameState, Pet, PlannedEventKind, SimCharacter } from '../types/game';
 import { OutingId } from '../data/outings';
 import { PetsPage } from './PetsPage';
@@ -26,7 +27,7 @@ interface Props {
   onReadMessages: (simId: string, contactId: string) => void;
   onSendLetter: (contactId: string, kind: LetterKind) => void;
   onAnswerVisit: (contactId: string, welcome: boolean) => void;
-  onPlanEvent: (kind: PlannedEventKind, guestIds: string[], at: number) => void;
+  onPlanEvent: (kind: PlannedEventKind, guestIds: string[], at: number, partnerId?: string) => void;
   onCancelEvent: () => void;
   onTrip: (place: OutingId, simIds: string[], friendId?: string) => void;
   onAdoptPet: (pet: Pet, name: string) => void;
@@ -400,10 +401,12 @@ const Contacts: React.FC<{ state: GameState; activeSim: SimCharacter; onOpen: (i
 const Organize: React.FC<Props> = ({ state, activeSim, onPlanEvent, onCancelEvent }) => {
   const [kind, setKind] = useState<PlannedEventKind>('party');
   const [guests, setGuests] = useState<string[]>([]);
-  const slots = eventSlots(state.day, state.timeOfDay);
+  const slots = eventSlots(state.day, state.timeOfDay, kind);
   const [slotId, setSlotId] = useState(slots[0].id);
   const slot = slots.find((s) => s.id === slotId) ?? slots[0];
   const def = EVENT_KINDS[kind];
+  const mateId = fianceIdOf(state.relationships, activeSim.id);
+  const mate = state.sims.find((s) => s.id === mateId) ?? state.friends.find((f) => visitorIdOf(f.id) === mateId);
   const relOf = (a: string, b: string) => getRelationship(state.relationships, a, b);
 
   if (state.plannedEvent) {
@@ -413,6 +416,7 @@ const Organize: React.FC<Props> = ({ state, activeSim, onPlanEvent, onCancelEven
       <div className="p-3.5 rounded-xl bg-white/5 space-y-1.5">
         <div className="text-[15px] font-extrabold">{EVENT_KINDS[plan.kind].icon} {EVENT_KINDS[plan.kind].label}</div>
         <div className="text-xs text-slate-300">{when(plan.at)} · у вас удома</div>
+        {plan.kind === 'wedding' && <div className="text-xs text-slate-300">Арку, торт, стіл і музику привезуть перед початком, а після свята заберуть.</div>}
         <div className="text-xs text-slate-300">Запрошені: {names.join(', ')}</div>
         <button type="button" onClick={onCancelEvent} className="hud-press mt-2 min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 text-xs font-bold cursor-pointer">
           Скасувати (§{EVENT_KINDS[plan.kind].price} повернуться)
@@ -425,6 +429,7 @@ const Organize: React.FC<Props> = ({ state, activeSim, onPlanEvent, onCancelEven
   const guestLock = (id: string): string | null => {
     const c = getContact(state, activeSim, visitorIdOf(id), relOf);
     if (!c) return 'Недоступно';
+    if (kind === 'wedding' && visitorIdOf(id) === mateId) return '💍 Пара';
     if (c.rel.friendship < FRIEND_STAGE.acquaintance) return 'Дружба 15';
     if (kind === 'date') {
       if (!canSimsRomance(activeSim, c.sim, c.rel)) return 'Не за віком';
@@ -433,11 +438,12 @@ const Organize: React.FC<Props> = ({ state, activeSim, onPlanEvent, onCancelEven
     return null;
   };
   const chosen = guests.filter((id) => !guestLock(id)).slice(0, def.maxGuests);
-  const problem = kind === 'birthday' && !birthdaySoon ? 'Ні в кого найближчим часом немає свята' : chosen.length === 0 ? 'Оберіть гостей' : state.money < def.price ? `Потрібно §${def.price}` : null;
+  const engagedOn = mateId ? relOf(activeSim.id, mateId).roleSinceDay : undefined;
+  const problem = kind === 'wedding' && !mate ? 'Спершу заручіться' : kind === 'wedding' && Math.floor(slot.at / 24) <= (engagedOn ?? -1) ? 'Завтра після заручин' : kind === 'birthday' && !birthdaySoon ? 'Ні в кого найближчим часом немає свята' : chosen.length === 0 ? 'Оберіть гостей' : state.money < def.price ? `Потрібно §${def.price}` : null;
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Подія">
+      <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Подія">
         {(Object.keys(EVENT_KINDS) as PlannedEventKind[]).map((k) => (
           <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)} className={`hud-press min-h-[72px] rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer ${kind === k ? 'bg-emerald-500/25 ring-2 ring-emerald-400' : 'bg-white/5 hover:bg-white/10'}`}>
             <span className="text-xl leading-none" aria-hidden="true">{EVENT_KINDS[k].icon}</span>
@@ -447,7 +453,7 @@ const Organize: React.FC<Props> = ({ state, activeSim, onPlanEvent, onCancelEven
         ))}
       </div>
       <p className="px-0.5 text-xs text-slate-400 leading-snug">
-        {kind === 'birthday' && birthdaySoon ? `Свято: ${birthdaySoon.name.split(' ')[0]}. Торт спечіть самі на кухні.` : def.about}
+        {kind === 'birthday' && birthdaySoon ? `Свято: ${birthdaySoon.name.split(' ')[0]}. Торт зі свічками привезуть.` : kind === 'wedding' && mate ? `Наречені: ${activeSim.name.split(' ')[0]} і ${mate.name.split(' ')[0]}. Арка, торт, музика й гості.` : def.about}
       </p>
       <div>
         <h3 className="mb-1.5 px-0.5 text-xs font-bold text-slate-400">{kind === 'date' ? 'З ким' : `Гості, до ${def.maxGuests}`}</h3>
@@ -475,7 +481,7 @@ const Organize: React.FC<Props> = ({ state, activeSim, onPlanEvent, onCancelEven
           ))}
         </div>
       </div>
-      <button type="button" disabled={Boolean(problem)} onClick={() => onPlanEvent(kind, chosen, slot.at)} className="hud-press w-full min-h-[46px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[13px] font-extrabold cursor-pointer disabled:bg-white/8 disabled:text-slate-400 disabled:cursor-default">
+      <button type="button" disabled={Boolean(problem)} onClick={() => onPlanEvent(kind, chosen, slot.at, kind === 'wedding' ? (mateId ?? undefined) : undefined)} className="hud-press w-full min-h-[46px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[13px] font-extrabold cursor-pointer disabled:bg-white/8 disabled:text-slate-400 disabled:cursor-default">
         {problem ?? `Запросити за §${def.price}`}
       </button>
     </div>

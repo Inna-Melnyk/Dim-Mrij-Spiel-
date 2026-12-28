@@ -244,7 +244,7 @@ export const ClothesTab: React.FC<
   return (
     <>
       <div>
-        <div role="tablist" aria-label="Нагода" className="grid grid-cols-5 gap-1.5">
+        <div role="tablist" aria-label="Нагода" className="grid grid-cols-3 gap-1.5">
           {OUTFIT_SLOTS.map((s) => (
             <button
               key={s.id}

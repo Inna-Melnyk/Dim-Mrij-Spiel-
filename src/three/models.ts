@@ -11,6 +11,7 @@ import {
 } from '../types/game';
 import { shapeOf, shapeSize } from '../engine/pool';
 import { buildExtraFurniture } from './modelsExtra';
+import { buildPartyThing } from './partyModels';
 import { buildPool } from './poolModel';
 import {
   getDynamicComputerScreenTexture,
@@ -1530,6 +1531,7 @@ export function buildFurnitureModel(
       break;
     }
 
+    case 'party_speaker':
     case 'music_speaker': {
       hitW = 0.65;
       hitH = 1.32;
@@ -1907,7 +1909,7 @@ export function buildFurnitureModel(
     }
 
     default: {
-      const extra = buildExtraFurniture(g, catalogId, primaryColor, maxAniso);
+      const extra = buildPartyThing(g, catalogId) ?? buildExtraFurniture(g, catalogId, primaryColor, maxAniso);
       if (extra) {
         [hitW, hitH, hitD] = extra;
         break;

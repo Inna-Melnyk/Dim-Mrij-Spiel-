@@ -40,6 +40,9 @@ import { OfflineBanner, PWAInstallButton } from './components/PWAControls';
 import { ProgressionDrawer } from './components/ProgressionDrawer';
 import { BuildToolState, ScenePin, SceneViewport } from './components/SceneViewport';
 import { clampLotX, clampLotZ, LOT_GATE_CELL } from './engine/lot';
+import { PartyCard } from './ui/hud/PartyCard';
+import { partyView, startScene } from './engine/party';
+import type { PartySceneId } from './data/party';
 import { ActionQueueHud } from './components/ActionQueueHud';
 import {
   LoggedNotification,
@@ -4977,10 +4980,21 @@ export default function App() {
     );
   }, []);
 
-  const handlePlanEvent = (kind: PlannedEventKind, guestIds: string[], at: number) => {
-    if (stateRef.current.money < EVENT_KINDS[kind].price || stateRef.current.plannedEvent) return;
+  const [lookHere, setLookHere] = useState<{ x: number; z: number; n: number } | undefined>();
+  const showParty = () => {
+    const party = stateRef.current.party;
+    if (party) setLookHere((v) => ({ ...partyView(party), n: (v?.n ?? 0) + 1 }));
+  };
+  const handlePartyScene = (id: PartySceneId) => {
+    soundEngine.playTap();
+    showParty();
+    setState((prev) => startScene(prev, id));
+  };
+
+  const handlePlanEvent = (kind: PlannedEventKind, guestIds: string[], at: number, partnerId?: string) => {
+    if (stateRef.current.money < EVENT_KINDS[kind].price || stateRef.current.plannedEvent || stateRef.current.party) return;
     soundEngine.playCelebrate();
-    setState((prev) => planEvent(prev, kind, guestIds, at));
+    setState((prev) => planEvent(prev, kind, guestIds, at, partnerId));
     pushToast(`${EVENT_KINDS[kind].label}: заплановано`, 'Гості прийдуть самі, коли настане час', 'success');
   };
 
@@ -5139,6 +5153,8 @@ export default function App() {
       <SceneViewport
         house={activeHouse}
         fire={state.visitingFriendId ? undefined : state.fire}
+        party={state.visitingFriendId ? undefined : state.party}
+        lookHere={lookHere}
         powerOff={!state.visitingFriendId && state.bills?.powerOff}
         pins={scenePins}
         pets={state.visitingFriendId ? undefined : state.pets}
@@ -5227,9 +5243,10 @@ export default function App() {
       )}
 
       {/* Visiting Friend / Active Scenario Compact Top-Right Strip */}
-      {(state.visitingFriendId || activeScenario || hasUpper(activeHouse)) && (
+      {(state.visitingFriendId || activeScenario || hasUpper(activeHouse) || state.party) && (
         <div className="fixed top-16 right-3 z-20 flex flex-col items-end gap-2 max-w-[300px]">
           {hasUpper(activeHouse) && <LevelSwitch level={level} onLevel={handleLevel} />}
+          {state.party && !state.visitingFriendId && mode === 'live' && <PartyCard state={state} onScene={handlePartyScene} onShow={showParty} />}
           {state.visitingFriendId && (
             <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#101a19]/95 border border-emerald-400/40 text-xs text-white shadow-xl">
               <span className="truncate">{state.venue ? `${activeHouse.name} · до ${pad2(OUTING_MAP[state.venue.id].close)}` : `У гостях: ${activeHouse.name}`}</span>

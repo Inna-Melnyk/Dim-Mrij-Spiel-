@@ -2,6 +2,7 @@
  * Everything that happens over the phone or from a contact card: who a contact is, calls, letters,
  * presents by interest, and planned get-togethers. Pure helpers for the tick and the UI.
  */
+import { getWeekday } from './weekdays';
 import { FriendProfile, GameState, PhoneMessage, PlannedEvent, PlannedEventKind, SimCharacter, SimRelationship, TopicId } from '../types/game';
 import { LOT_GATE_CELL } from './lot';
 import { awayPlace } from './gameTime';
@@ -204,24 +205,38 @@ export function answerLetter(state: { messages: PhoneMessage[] }, p: { simId: st
 // --- Get-togethers -------------------------------------------------------------------------------
 
 export const EVENT_KINDS: Record<PlannedEventKind, { label: string; icon: string; price: number; hours: number; maxGuests: number; about: string }> = {
-  party: { label: 'Вечірка', icon: '🎉', price: 120, hours: 4.5, maxGuests: 4, about: 'Гості приходять до вас додому, музика й частування' },
+  party: { label: 'Вечірка', icon: '🎉', price: 120, hours: 4.5, maxGuests: 4, about: 'Гості, музика й частування. Усе привезуть і заберуть' },
   birthday: { label: 'День народження', icon: '🎂', price: 90, hours: 4, maxGuests: 4, about: 'Коли у когось удома скоро свято' },
+  wedding: { label: 'Весілля', icon: '💍', price: 350, hours: 6, maxGuests: 6, about: 'Арка, торт, музика й гості. Для заручених' },
   date: { label: 'Побачення', icon: '🌹', price: 40, hours: 3, maxGuests: 1, about: 'Вечір удвох, потрібно ♥ 20' },
 };
 
 /** The evenings a get-together can be planned for. */
-export function eventSlots(day: number, timeOfDay: number): Array<{ id: string; label: string; at: number }> {
+export function eventSlots(day: number, timeOfDay: number, kind?: PlannedEventKind): Array<{ id: string; label: string; at: number }> {
   const slots: Array<{ id: string; label: string; at: number }> = [];
   const now = day * 24 + timeOfDay;
+  if (kind === 'wedding') {
+    if (timeOfDay >= 8 && timeOfDay < 15.5) slots.push({ id: 'soon', label: 'Сьогодні, за годину', at: now + 1 });
+    slots.push({ id: 'tomorrow', label: 'Завтра о 15:00', at: (day + 1) * 24 + 15 });
+    const toSaturday = (5 - getWeekday(day) + 7) % 7;
+    if (toSaturday > 1) slots.push({ id: 'saturday', label: 'У суботу о 15:00', at: (day + toSaturday) * 24 + 15 });
+    return slots;
+  }
   if (timeOfDay >= 9 && timeOfDay < 19.5) slots.push({ id: 'soon', label: 'Через пів години', at: now + 0.5 });
   if (timeOfDay < 17.5) slots.push({ id: 'evening', label: 'Сьогодні о 18:00', at: day * 24 + 18 });
   slots.push({ id: 'tomorrow', label: 'Завтра о 18:00', at: (day + 1) * 24 + 18 });
   return slots;
 }
 
-export function planEvent(state: GameState, kind: PlannedEventKind, guestIds: string[], at: number): GameState {
-  const event: PlannedEvent = { id: `plan_${Date.now()}`, kind, guestIds, at, hostId: state.selectedSimId };
-  return { ...state, money: state.money - EVENT_KINDS[kind].price, plannedEvent: event };
+export function planEvent(state: GameState, kind: PlannedEventKind, guestIds: string[], at: number, partnerId?: string): GameState {
+  const event: PlannedEvent = { id: `plan_${Date.now()}`, kind, guestIds, at, hostId: state.selectedSimId, partnerId };
+  const day = Math.floor(at / 24);
+  // Nobody has to work on their own wedding day
+  const free = (s: SimCharacter) =>
+    kind === 'wedding' && (s.id === state.selectedSimId || s.id === partnerId) && !s.isVisitor && !(s.careerDaysOff ?? []).some((d) => d.day === day)
+      ? { ...s, careerDaysOff: [...(s.careerDaysOff ?? []), { day, paid: false }] }
+      : s;
+  return { ...state, money: state.money - EVENT_KINDS[kind].price, plannedEvent: { ...event, guestIds: partnerId?.startsWith('visitor_') ? [partnerId.slice(8), ...guestIds] : guestIds }, sims: state.sims.map(free) };
 }
 
 export const sharedWith = (a: SimCharacter, b: SimCharacter) => getCompatibility(a, b).shared;

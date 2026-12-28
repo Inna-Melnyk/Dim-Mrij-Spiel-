@@ -115,13 +115,13 @@ export type OutfitStyleId =
   | 'coat'
   | 'puffer';
 
-export type HatId = 'none' | 'hat' | 'cap' | 'beanie';
+export type HatId = 'none' | 'hat' | 'cap' | 'beanie' | 'veil';
 export type GlassesId = 'none' | 'glasses' | 'round' | 'sun';
 export type PatternId = 'none' | 'stripes' | 'dots' | 'check' | 'flowers';
 export type DetailId = 'earrings' | 'necklace' | 'flower' | 'freckles' | 'blush' | 'mole';
 
 /** What a person puts on for an occasion; the everyday clothes lie in the appearance itself */
-export type OutfitSlot = 'sleep' | 'sport' | 'party' | 'winter';
+export type OutfitSlot = 'sleep' | 'sport' | 'party' | 'wedding' | 'winter';
 export interface Outfit {
   outfitStyle: OutfitStyleId;
   topColor: string;
@@ -1159,7 +1159,7 @@ export interface PhoneState {
   pending: Array<{ simId: string; contactId: string; kind: 'howareyou' | 'thinking' | 'plans'; at: number }>;
 }
 
-export type PlannedEventKind = 'party' | 'birthday' | 'date';
+export type PlannedEventKind = 'party' | 'birthday' | 'date' | 'wedding';
 export interface PlannedEvent {
   id: string;
   kind: PlannedEventKind;
@@ -1167,6 +1167,32 @@ export interface PlannedEvent {
   guestIds: string[];
   /** Hours since day 0 */
   at: number;
+  /** Wedding: the one the host marries */
+  partnerId?: string;
+}
+
+/** A celebration that is going on at home; times are hours since day 0 */
+export interface LiveParty {
+  id: string;
+  kind: PlannedEventKind;
+  hostId: string;
+  guestIds: string[];
+  couple?: [string, string];
+  birthdayId?: string;
+  birthdayStage?: string;
+  start: number;
+  end: number;
+  /** Middle of the dance floor */
+  floor: { x: number; z: number };
+  /** Where the two stand, and which way the guests are */
+  altar?: { x: number; z: number; fx: number; fz: number };
+  /** How often each goal has happened */
+  done: Partial<Record<import('../data/party').PartyGoalId, number>>;
+  scene?: { id: import('../data/party').PartySceneId; phase: string; since: number; leads: string[] };
+  /** When the last confetti flew */
+  confetti?: number;
+  /** Asked when the guests have gone */
+  housing?: { simId: string; partnerId: string; wedding: boolean };
 }
 
 /** How close one family is to a neighbour; the neighbours themselves are shared by the whole town */
@@ -1233,6 +1259,7 @@ export interface GameState {
   town?: TownState;
   phone?: PhoneState;
   plannedEvent?: PlannedEvent | null;
+  party?: LiveParty;
   bills?: { due?: { amount: number; sinceDay: number }; powerOff?: boolean; autopay?: boolean };
   /** Something is burning */
   fire?: { furnitureId: string; x: number; z: number; power: number; since: number; firemenAt?: number; spread?: boolean };
