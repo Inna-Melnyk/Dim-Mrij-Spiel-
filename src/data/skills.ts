@@ -1,4 +1,4 @@
-import type { SkillKey, TraitId } from '../types/game';
+import type { SkillKey } from '../types/game';
 
 /** Everything the skill screens say about a skill. Every unlock listed here is applied by the engine. */
 
@@ -141,17 +141,6 @@ export const SKILL_GUIDE: Record<SkillKey, SkillGuide> = {
     ],
     how: 'Доріжка, гантелі, йога, басейн, пробіжка',
   },
-};
-
-/** Percent faster: what a character takes to */
-export const TRAIT_SKILLS: Record<TraitId, Partial<Record<SkillKey, number>>> = {
-  creative: { creativity: 35, writing: 20, music: 15 },
-  foodie: { cooking: 35 },
-  active: { fitness: 35, handiness: 15 },
-  genius: { logic: 35, programming: 20, writing: 15 },
-  friendly: { charisma: 35, parenting: 20 },
-  neat: { handiness: 35 },
-  gardener: { gardening: 35 },
 };
 
 // --- Writing ---------------------------------------------------------------------------------------

@@ -38,6 +38,7 @@ const talks = (s: SimCharacter) => {
   const st = getSimAgeGroup(s);
   return st !== 'newborn' && st !== 'infant' && st !== 'toddler' && !s.isNanny && !s.isDaycareTeacher && !s.isBurglar;
 };
+const kin = (rel: SimRelationship) => ['parent', 'child', 'sibling', 'spouse'].includes(rel.familyRole ?? 'none');
 const isTaken = (id: string, rels: SimRelationship[]) => rels.some((r) => isCouple(r) && (r.simAId === id || r.simBId === id));
 
 /** The subject two Sims are likely to fall out over. */
@@ -87,7 +88,9 @@ export function chooseSocial(sim: SimCharacter, sims: SimCharacter[], ctx: Auton
   const { o, rel, compat } = pick;
 
   const quarrelToday = rel.quarrelAt !== undefined && Math.floor(rel.quarrelAt / 24) === ctx.day;
+  const spirited = sim.traits.includes('hothead') ? 0.08 : 0;
   const trouble =
+    spirited +
     (mood === 'angry' ? 0.45 : mood === 'stressed' ? 0.18 : 0.015) +
     (compat.tier === 'opposite' ? 0.12 : compat.tier === 'different' ? 0.03 : 0) +
     (rel.friendship < 0 ? 0.2 : 0);
@@ -105,11 +108,20 @@ export function chooseSocial(sim: SimCharacter, sims: SimCharacter[], ctx: Auton
     const own = isCouple(rel);
     const free = !isTaken(sim.id, ctx.relationships) && !isTaken(o.id, ctx.relationships);
     const chance = own ? 0.4 : free && rel.romance >= 10 ? 0.22 : 0;
-    if (random() < chance * (mood === 'romantic' ? 1.6 : 1)) {
+    if (random() < chance * (mood === 'romantic' ? 1.6 : 1) * (sim.traits.includes('romantic') ? 1.8 : 1)) {
       return { target: o, id: own ? 'auto_tender' : 'auto_flirt', label: own ? 'Горнеться' : 'Фліртує', tone: 'romantic', friendship: 4, romance: own ? 9 : 7, animation: own ? 'hug' : 'flirt', mood: 'romantic' };
     }
   }
-  if ((mood === 'happy' || mood === 'excited') && random() < 0.4) {
+  if (sim.traits.includes('mischief') && random() < 0.4) {
+    const laughs = random() < 0.65 || o.traits.includes('cheerful') || o.traits.includes('mischief');
+    return laughs
+      ? { target: o, id: 'auto_prank', label: 'Розігрує', tone: 'funny', friendship: 9, romance: 0, animation: 'talk', mood: 'excited' }
+      : { target: o, id: 'auto_quarrel', label: 'Розіграш не вдався', tone: 'conflict', friendship: -6, romance: 0, animation: 'argue', mood: 'happy' };
+  }
+  if (sim.traits.includes('family') && kin(rel) && random() < 0.5) {
+    return { target: o, id: 'auto_family_hug', label: 'Обіймає рідних', tone: 'friendly', friendship: 9, romance: 0, animation: 'hug', mood: 'happy' };
+  }
+  if ((mood === 'happy' || mood === 'excited') && random() < (sim.traits.includes('cheerful') ? 0.75 : 0.4)) {
     return { target: o, id: 'auto_joke', label: 'Жартує', tone: 'funny', friendship: 8, romance: 0, animation: 'talk', mood: 'happy' };
   }
   // Mostly their own favourite subject; those who know each other better find the shared one

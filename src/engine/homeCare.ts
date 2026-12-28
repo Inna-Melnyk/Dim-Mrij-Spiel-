@@ -146,7 +146,7 @@ const POWER_OFF_DAYS = 3;
 const COLLECTOR_DAYS = 6;
 
 export const billAmount = (state: GameState): number =>
-  Math.round((25 + homeWorth(state) * 0.007 + 3 * state.house.furniture.filter(isElectric).length) / 5) * 5;
+  Math.round(((state.sims.some((s) => !s.isVisitor && s.traits.includes('thrifty')) ? 0.85 : 1) * (25 + homeWorth(state) * 0.007 + 3 * state.house.furniture.filter(isElectric).length)) / 5) * 5;
 /** What has to be paid now, the late fee included */
 export const billDue = (state: GameState): number => {
   const due = state.bills?.due;
@@ -312,7 +312,7 @@ export function homeCareStep(prev: GameState, res: SimulationStepResult, dt: num
     }
     if (f && !f.broken && !f.sturdy && state.day > 2 && !brokenToday && BREAKS.test(f.catalogId)) {
       const cheapness = Math.max(0.5, Math.min(1.6, 320 / Math.max(80, priceOf(f))));
-      if (Math.random() < 0.011 * cheapness * (golden ? 0.15 : 1) * careful * (state.day - (f.serviced ?? -99) < UPKEEP_DAYS ? 0.25 : 1)) {
+      if (Math.random() < 0.011 * (s.traits.includes('clumsy') ? 3 : 1) * cheapness * (golden ? 0.15 : 1) * careful * (state.day - (f.serviced ?? -99) < UPKEEP_DAYS ? 0.25 : 1)) {
         house = { ...house, furniture: house.furniture.map((x) => (x.instanceId === f.instanceId ? { ...x, broken: true } : x)) };
         brokenToday = true;
         if (PLUMBING.test(f.catalogId)) house = addMess(house, 'puddle', s.x, s.z);
@@ -471,7 +471,7 @@ export function homeCareStep(prev: GameState, res: SimulationStepResult, dt: num
         return send(s, repairAction(house, broken, s));
       }
       const mess = well && house.mess?.find((m) => !taken.has(m.id));
-      if (mess && Math.random() < (s.traits.includes('neat') ? 0.06 : 0.012)) {
+      if (mess && Math.random() < (s.traits.includes('neat') ? 0.06 : s.traits.includes('messy') ? 0 : 0.012)) {
         taken.add(mess.id);
         return send(s, cleanAction(mess));
       }

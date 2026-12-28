@@ -208,7 +208,7 @@ function realisticMinutes(action: SimAction): number | null {
   if (action.isWalkOnly || action.hobbyKind === 'change_look' || action.chainId) return null;
   if (action.hobbyKind === 'work_shift') return null; // runs until the level's closing hour (engine/gameLogic.ts)
   if (action.hobbyKind === 'daycare') return null; // until closing time
-  if (/^(repair|craft|writing|mentor|pupil|book_[a-z]+|course_[a-z]+|clean|fire|steal|snowman|pet_[a-z]+)_\d/.test(action.id)) return null; // set by engine/homeCare.ts and the menus
+  if (/^(repair|craft|writing|mentor|pupil|book_[a-z]+|course_[a-z]+|clean|fire|steal|snowman|stumble|spy|lie_in|mood_[a-z]+|pet_[a-z]+)_\d/.test(action.id)) return null; // set by engine/homeCare.ts and the menus
   if (action.hobbyKind === 'outing') return null; // data/outings.ts
   if (action.hobbyKind === 'phone_call') return 15;
   if (action.hobbyKind === 'escort' || action.hobbyKind === 'escorted') return null; // engine/daycareTrips.ts
@@ -234,7 +234,7 @@ export function applyTimeRules(action: SimAction, house: HouseLayout): SimAction
   if (action.hobbyKind === 'outing') return action;
 
   // Sleep / nap
-  if (action.animation === 'sleep') {
+  if (action.animation === 'sleep' && !action.id.startsWith('lie_in')) {
     const fullNight = isBed(furn?.catalogId) && (effects.energy ?? 0) >= 60;
     const minutes = fullNight ? FULL_SLEEP_MINUTES : isBed(furn?.catalogId) ? BED_NAP_MINUTES : SOFA_NAP_MINUTES;
     return {

@@ -1,3 +1,4 @@
+import { someTraits } from './character';
 import {
   ASPIRATIONS,
   EYE_COLORS,
@@ -6,10 +7,9 @@ import {
   OUTFIT_COLORS,
   OUTFIT_STYLES,
   SKIN_TONES,
-  TRAIT_META,
 } from '../data/catalog';
 import { createEmptySkills } from '../data/content';
-import { FamilyRoleId, SimCharacter, TraitId } from '../types/game';
+import { FamilyRoleId, SimCharacter } from '../types/game';
 
 const NAMES = {
   female: [
@@ -61,13 +61,11 @@ export function createNewSim(family: SimCharacter[], role: FamilyRoleId = 'none'
   const words = anchor?.name.trim().split(/\s+/) ?? [];
   const related = role === 'spouse' || role === 'child' || role === 'sibling';
   const last = related && words.length > 1 ? words[words.length - 1] : pick(SURNAMES);
-  const traits = Object.keys(TRAIT_META) as TraitId[];
-  const t1 = pick(traits);
   return {
     id: `sim_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
     name: `${first} ${last}`,
     aspiration: pick(ASPIRATIONS),
-    traits: [t1, pick(traits.filter((t) => t !== t1))],
+    traits: someTraits(3),
     appearance: {
       gender,
       ageGroup: isChild ? 'child' : 'young_adult',

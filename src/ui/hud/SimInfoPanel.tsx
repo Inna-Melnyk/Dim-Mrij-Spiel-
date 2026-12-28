@@ -1,4 +1,6 @@
 import React, { useRef, useState } from 'react';
+import { TRAITS } from '../../data/traits';
+import type { TraitId } from '../../types/game';
 import { SkillBar, SkillDetails } from '../SkillCard';
 import { SKILL_KEYS } from '../../engine/skills';
 import { WishesPanel } from './WishesPanel';
@@ -144,6 +146,7 @@ export const SimInfoPanel: React.FC<Props> = ({
   const tr = useT();
   const { t } = tr;
   const L = (uk: string, en: string) => (tr.lang === 'en' ? en : uk);
+  const [trait, setTrait] = useState<TraitId | null>(null);
   const [openSkill, setOpenSkill] = useState<SkillKey | null>(null);
   const drag = useRef<{ y: number; h: number; moved: boolean } | null>(null);
   // Needs always fit the low panel and never grow; the other sections share the adjustable height
@@ -1061,10 +1064,17 @@ export const SimInfoPanel: React.FC<Props> = ({
         </div>
         <div className="min-w-0 flex flex-wrap content-start gap-1">
           {sim.traits.map((id) => (
-            <span key={id} className="px-2 py-0.5 rounded-full bg-violet-500/18 text-violet-200 text-[10px] font-semibold">
-              {tr.trait(id)}
-            </span>
+            <button
+              key={id}
+              type="button"
+              aria-expanded={trait === id}
+              onClick={() => setTrait(trait === id ? null : id)}
+              className={`hud-press px-2 py-0.5 rounded-full text-[10px] font-semibold cursor-pointer ${trait === id ? 'bg-violet-500/45 text-white' : 'bg-violet-500/18 text-violet-200'}`}
+            >
+              {TRAITS[id]?.icon} {tr.trait(id)}
+            </button>
           ))}
+          {trait && sim.traits.includes(trait) && <span className="w-full px-0.5 text-[11px] leading-snug text-violet-100">{TRAITS[trait].description}</span>}
           {!isLittleOne(sim) && (
             <span className="w-full px-0.5 text-[11px] leading-snug text-slate-300">
               {L('Любить', 'Likes')}: {getPersonality(sim).likes.map((x) => TOPICS[x][tr.lang].toLowerCase()).join(', ')}

@@ -400,6 +400,21 @@ class SceneSound {
       }
       return;
     }
+    const cries: Partial<Record<string, () => Float32Array>> = {
+      vent: () => say(m.voice, 'angry', Math.random() < 0.4 ? 'no' : 'talk', 2, m.n),
+      cry: () => sigh(m.voice, 'sob', m.n),
+      giggle: () => laugh(m.voice, m.n),
+      jump: () => (Math.random() < 0.5 ? laugh(m.voice, m.n) : say(m.voice, 'excited', 'happy', 1, m.n)),
+      dream: () => sigh(m.voice, 'mmm', m.n),
+      stumble: () => say(m.voice, 'sad', 'ow', 0, m.n),
+      strut: () => sigh(m.voice, 'ooh', m.n),
+    };
+    const cry = cries[s.kind];
+    if (cry) {
+      m.n++;
+      again(this.speak(m, cry(), s, 0.65) + (s.kind === 'stumble' ? 4 : 1), 2);
+      return;
+    }
     if (s.kind === 'mourn') {
       again(this.speak(m, sigh(m.voice, 'sob', ++m.n), s, 0.5) + 4, 5);
       return;

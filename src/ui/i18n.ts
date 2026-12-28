@@ -1,4 +1,5 @@
-import { EMOTION_META, NEED_META, SKILL_META, TRAIT_META } from '../data/catalog';
+import { TRAITS } from '../data/traits';
+import { EMOTION_META, NEED_META, SKILL_META } from '../data/catalog';
 import { NeedKey, SimEmotionId, SkillKey, TraitId } from '../types/game';
 import { UiLang, useUiPrefs } from './uiPrefs';
 
@@ -276,16 +277,6 @@ const EMOTION_EN: Record<SimEmotionId, string> = {
   angry: 'Angry',
 };
 
-const TRAIT_EN: Record<TraitId, string> = {
-  creative: 'Creative',
-  foodie: 'Foodie',
-  active: 'Active',
-  genius: 'Genius',
-  friendly: 'Friendly',
-  neat: 'Neat',
-  gardener: 'Gardener',
-};
-
 const REL_EN: Record<string, string> = {
   Вороги: 'Enemies',
   Суперники: 'Rivals',
@@ -316,7 +307,7 @@ export function makeTranslator(lang: UiLang): Translator {
     need: (k) => (en ? NEED_EN[k] : NEED_META[k].label),
     skill: (k) => (en ? SKILL_EN[k] : SKILL_META[k].label),
     emotion: (k) => (en ? EMOTION_EN[k] : EMOTION_META[k].label),
-    trait: (k) => (en ? TRAIT_EN[k] : TRAIT_META[k].label),
+    trait: (k) => (en ? TRAITS[k].en : TRAITS[k].label),
     rel: (label) => (en ? REL_EN[label] ?? label : label),
   };
 }

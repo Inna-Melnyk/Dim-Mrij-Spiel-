@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { TRAIT_GROUPS, TRAIT_IDS, TraitGroup, TRAITS } from '../data/traits';
+import { toggleTrait } from '../engine/character';
 import { Plus, Trash2, UserCheck, X } from 'lucide-react';
 import {
   AGE_GROUP_OPTIONS,
@@ -15,7 +17,6 @@ import {
   OUTFIT_COLORS,
   OUTFIT_STYLES,
   SKIN_TONES,
-  TRAIT_META,
 } from '../data/catalog';
 import { createNewSim } from '../engine/newSim';
 import { AccessoryId, FamilyRoleId, SimCharacter, TraitId } from '../types/game';
@@ -64,16 +65,7 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
     });
   };
 
-  const toggleTrait = (trait: TraitId) => {
-    if (!activeSim) return;
-    const has = activeSim.traits.includes(trait);
-    if (has) {
-      if (activeSim.traits.length <= 1) return;
-      onUpdateSim({ ...activeSim, traits: activeSim.traits.filter((t) => t !== trait) });
-    } else if (activeSim.traits.length < 3) {
-      onUpdateSim({ ...activeSim, traits: [...activeSim.traits, trait] });
-    }
-  };
+  const pickTrait = (trait: TraitId) => onUpdateSim({ ...activeSim, traits: toggleTrait(activeSim.traits, trait) });
 
   const handleCreateSim = () => {
     if (household.length >= 6) return;
@@ -592,29 +584,37 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
                     {activeSim.traits.length} / 3
                   </span>
                 </div>
-                <div className="space-y-2">
-                  {(Object.keys(TRAIT_META) as TraitId[]).map((tid) => {
-                    const meta = TRAIT_META[tid];
-                    const selected = activeSim.traits.includes(tid);
-                    return (
-                      <button
-                        key={tid}
-                        type="button"
-                        onClick={() => toggleTrait(tid)}
-                        className={`w-full p-3 rounded-xl border text-left transition-colors cursor-pointer ${
-                          selected
-                            ? 'bg-emerald-600/20 border-emerald-400/70'
-                            : 'bg-white/4 border-white/10 hover:bg-white/8'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-semibold text-white">{meta.label}</span>
-                          {selected && <UserCheck className="w-4 h-4 text-emerald-400" />}
-                        </div>
-                        <p className="mt-1 text-xs text-slate-400">{meta.description}</p>
-                      </button>
-                    );
-                  })}
+                <div className="space-y-4">
+                  {(Object.keys(TRAIT_GROUPS) as TraitGroup[]).map((group) => (
+                    <div key={group}>
+                      <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">{TRAIT_GROUPS[group]}</div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {TRAIT_IDS.filter((t) => TRAITS[t].group === group).map((tid) => {
+                          const meta = TRAITS[tid];
+                          const selected = activeSim.traits.includes(tid);
+                          const full = !selected && toggleTrait(activeSim.traits, tid) === activeSim.traits;
+                          return (
+                            <button
+                              key={tid}
+                              type="button"
+                              aria-pressed={selected}
+                              disabled={full}
+                              onClick={() => pickTrait(tid)}
+                              className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-default ${
+                                selected ? 'bg-emerald-600/20 border-emerald-400/70' : 'bg-white/4 border-white/10 hover:bg-white/8'
+                              }`}
+                            >
+                              <span className="flex items-center gap-1.5 text-[13px] font-semibold text-white leading-tight">
+                                <span aria-hidden>{meta.icon}</span>
+                                {meta.label}
+                              </span>
+                              <span className="block mt-1 text-[11px] leading-snug text-slate-400">{meta.description}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
 

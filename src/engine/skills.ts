@@ -1,5 +1,6 @@
 import { CATALOG_MAP, SKILL_META } from '../data/catalog';
-import { SKILL_GUIDE, TRAIT_SKILLS, WRITING_MAP, WRITING_SITTING, WritingKind } from '../data/skills';
+import { TRAITS } from '../data/traits';
+import { SKILL_GUIDE, WRITING_MAP, WRITING_SITTING, WritingKind } from '../data/skills';
 import type { GameState, HouseLayout, PlacedFurniture, SimAction, SimCharacter, SimEmotionId, SimSkills, SkillKey } from '../types/game';
 import { addTally, finishedAction, hasPerk, withMood } from './dailyLife';
 import { getRelationship } from './gameLogic';
@@ -61,7 +62,8 @@ export function learningPace(
   if (sim.needs.hunger < 25) add('Голод', -25);
   add(
     'Характер',
-    sim.traits.reduce((n, t) => n + (TRAIT_SKILLS[t]?.[skill] ?? 0), 0)
+    (sim.traits.includes('gloomy') && ctx.emotion === 'sad' && /^(creativity|writing|music)$/.test(skill) ? 40 : 0) +
+      sim.traits.reduce((n, t) => n + (TRAITS[t]?.skills?.[skill] ?? 0), 0)
   );
   if (hasPerk(sim, 'quick_mind')) add('Нагорода «Світла голова»', 25);
   if (skill !== 'logic' && skillLevel(sim, 'logic') >= 10) add('Логіка 10', 10);

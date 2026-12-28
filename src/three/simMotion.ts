@@ -268,6 +268,18 @@ const BY_ID: Array<[RegExp, Kind]> = [
   [/^(self_breathe)/, 'breathe'],
   [/^talk_plant/, 'talk'],
   [/^unreachable/, 'puzzled'],
+  [/^stumble/, 'stumble'],
+  [/^spy/, 'spy'],
+  [/^lie_in/, 'sleep'],
+  [/^mood_vent/, 'vent'],
+  [/^mood_cry/, 'cry'],
+  [/^mood_calm/, 'breathe'],
+  [/^mood_jump/, 'jump'],
+  [/^mood_giggle/, 'giggle'],
+  [/^mood_strut/, 'strut'],
+  [/^mood_dream/, 'dream'],
+  [/^mood_fidget/, 'fidget'],
+  [/^mood_selftalk/, 'speech'],
 ];
 
 export function kindOf(
@@ -336,7 +348,7 @@ export const sitsDown = (kind: Kind, cid: string): boolean => {
 };
 /** These do not come closer to the furniture than where they stand */
 export const keepsPlace = (kind: Kind) =>
-  /^(idle|floor|talk|speech|mourn|sing|dance|stargaze|listen|teach|toss|breathe|puzzled|exercise|weights|eat|drink|read|phone|snack|candles|extinguish|warmhands)$/.test(
+  /^(stumble|spy|vent|cry|jump|giggle|strut|dream|fidget|idle|floor|talk|speech|mourn|sing|dance|stargaze|listen|teach|toss|breathe|puzzled|exercise|weights|eat|drink|read|phone|snack|candles|extinguish|warmhands)$/.test(
     kind
   );
 export const onFloor = (kind: Kind) => kind === 'floor' || kind === 'blocks' || kind === 'meditate';
@@ -437,6 +449,18 @@ function footing(
 
 const HIP_X = 0.1;
 
+/** Mood and character as the body shows them, each about -1..1 */
+export interface Bearing {
+  /** Chin and chest up, or everything hanging */
+  up: number;
+  /** Clenched and hasty, or loose */
+  tense: number;
+  /** Spring in the step */
+  bounce: number;
+  /** Swaying about, unsure on the feet */
+  sway: number;
+}
+
 export interface Moment {
   t: number;
   /** Different for every Sim, so they do not move in step */
@@ -459,6 +483,8 @@ export interface Moment {
   /** How tall the other one is compared with this Sim */
   other: number;
   toddlerWalk: number;
+  /** What the body shows of the mood and the character */
+  mood?: Bearing;
   /** 0..1: how far a movement with an end has got */
   phase?: number;
 }
@@ -1260,6 +1286,125 @@ const MOVES: Record<Kind, Move> = {
     p.headPitch = 0.42;
     p.headYaw = 0;
   },
+  // ---- moods ----
+  stumble(p, m) {
+    // Trips, waves both arms about, then pulls the clothes straight
+    const u = clamp(m.since / 1.1, 0, 1);
+    const fall = smooth(0, 0.35, u) * (1 - smooth(0.6, 1, u));
+    stand(p, m, true);
+    footing(p, m.scale, 0.02 + 0.13 * fall, [
+      { x: HIP_X, z: 0.3 * fall },
+      { x: HIP_X + 0.04, z: -0.3 * fall, y: 0.12 * fall, pitch: 0.7 * fall },
+    ]);
+    p.lean = 0.62 * fall;
+    p.headPitch = -0.35 * fall + 0.3 * smooth(1.1, 1.6, m.since);
+    p.sway = 0.1 * sin(m.t * 13) * fall;
+    sides.forEach((_, i) => setArm(p, i as 0 | 1, 1.1 * fall + 0.7 * sin(m.t * 15 + i * 2.4) * fall, 0.1 + 1.0 * fall, 0.3));
+    if (u >= 1) sides.forEach((s, i) => hand(p, i as 0 | 1, s * 0.13, 0.95 + 0.05 * sin(m.t * 9), 0.16, true));
+    p.rate = 17;
+  },
+  spy(p, m) {
+    // Arms crossed, leaning in, tapping with the foot
+    stand(p, m, true);
+    hand(p, 0, 0.12, 1.02, 0.15, true);
+    hand(p, 1, -0.12, 1.05, 0.17, true);
+    p.lean += 0.09;
+    p.headPitch = 0.06;
+    p.headYaw = 0.1 * sin(m.t * 0.7);
+    p.headRoll = 0.12;
+    p.legs[1].foot -= 0.28 * max(0, sin(m.t * 6.5));
+  },
+  vent(p, m) {
+    // Stamps, shakes the fists and shouts at the ceiling
+    const beat = frac(m.t * 0.9);
+    const n = Math.floor(m.t * 0.9) % 2;
+    const up = smooth(0, 0.45, beat) * (1 - smooth(0.62, 0.74, beat));
+    footing(p, m.scale, 0.03, [
+      { x: HIP_X + 0.04, z: 0.04, y: n === 0 ? 0.17 * up : 0 },
+      { x: HIP_X + 0.04, z: 0.04, y: n === 1 ? 0.17 * up : 0 },
+    ]);
+    const shake = 0.05 * sin(m.t * 17);
+    if (frac(m.t / 7) < 0.6) sides.forEach((s, i) => hand(p, i as 0 | 1, s * 0.24, 1.18 + shake * s, 0.27, true));
+    else sides.forEach((s, i) => hand(p, i as 0 | 1, s * 0.3, 1.62 + shake, 0.12, true));
+    p.lean = 0.08 + 0.05 * up;
+    p.headPitch = frac(m.t / 7) < 0.6 ? 0.12 : -0.32;
+    p.headYaw = 0.16 * sin(m.t * 5);
+    p.rate = 18;
+  },
+  cry(p, m) {
+    stand(p, m, true);
+    const sob = pulse(m.t, 1.5, 0.75, m.seed);
+    hand(p, 0, -0.055, 1.44, 0.17, true);
+    hand(p, 1, 0.055, 1.44, 0.17, true);
+    p.lean = 0.2 + 0.05 * sob;
+    p.headPitch = 0.42 + 0.08 * sob;
+    p.bodyY += 0.012 * sob;
+    p.side += 0.03 * sin(m.t * 0.6);
+    p.closeEyes = true;
+  },
+  jump(p, m) {
+    const u = frac(m.t * 1.35);
+    const air = max(0, sin(PI * smooth(0.22, 0.86, u)));
+    const squat = (1 - smooth(0, 0.24, u)) + smooth(0.84, 1, u);
+    footing(p, m.scale, 0.02 + 0.09 * squat, [
+      { x: HIP_X + 0.02, z: 0, pitch: 0.5 * air },
+      { x: HIP_X + 0.02, z: 0, pitch: 0.5 * air },
+    ]);
+    p.bodyY += 0.2 * air;
+    sides.forEach((_, i) => setArm(p, i as 0 | 1, 0.5 + 2.3 * air, 0.25, 0.35));
+    p.headPitch = -0.15 * air;
+    p.roll = 0.25 * sin(m.t * 1.1);
+    p.rate = 20;
+  },
+  giggle(p, m) {
+    stand(p, m, true);
+    const ha = abs(sin(m.t * 8.5)) * smooth(0.1, 0.5, 0.5 + 0.5 * sin(m.t * 0.9 + m.seed));
+    hand(p, 0, -0.06, 0.96, 0.15, true);
+    hand(p, 1, 0.05, 1.42 - 0.02 * ha, 0.19, true);
+    p.lean = 0.12 + 0.08 * ha;
+    p.bodyY += 0.014 * ha;
+    p.headPitch = 0.1 - 0.14 * ha;
+    p.headRoll = 0.08 * sin(m.t * 1.3);
+    p.rate = 18;
+  },
+  strut(p, m) {
+    stand(p, m);
+    const n = Math.floor(m.t / 3) % 2;
+    sides.forEach((s, i) => hand(p, i as 0 | 1, s * 0.18, 0.87, 0.04, true));
+    if (n) hand(p, 1, 0.2, 1.42 + 0.03 * sin(m.t * 6), 0.24, true);
+    p.lean = -0.08;
+    p.headPitch = -0.12 + 0.08 * sin(m.t * 2);
+    p.twist = 0.2 * sin(m.t * 0.9);
+  },
+  dream(p, m) {
+    stand(p, m);
+    hand(p, 0, 0.03, 1.13, 0.17, true);
+    hand(p, 1, -0.03, 1.17, 0.19, true);
+    p.sway = 0.05 * sin(m.t * 1.1);
+    p.side = -0.06 * sin(m.t * 1.1);
+    p.headRoll = 0.2 * sin(m.t * 0.55);
+    p.headPitch = -0.2;
+    p.closeEyes = frac(m.t / 6) < 0.3;
+  },
+  fidget(p, m) {
+    // Hops over the cracks in the floor, balances on one foot
+    const n = Math.floor(m.t / 2.6) % 3;
+    if (n === 1) {
+      const u = abs(sin(m.t * 4));
+      footing(p, m.scale, 0.03, [
+        { x: HIP_X, z: 0 },
+        { x: HIP_X + 0.02, z: -0.1, y: 0.24, pitch: 0.5 },
+      ]);
+      p.bodyY += 0.07 * u;
+      sides.forEach((_, i) => setArm(p, i as 0 | 1, 0.1, 1.2 + 0.2 * sin(m.t * 5 + i), 0.15));
+      p.sway = 0.07 * sin(m.t * 3);
+    } else {
+      stand(p, m);
+      sides.forEach((s, i) => hand(p, i as 0 | 1, s * 0.16, 1.02 + 0.13 * abs(sin(m.t * 3.4 + i * 1.57)), 0.27, true));
+      p.headPitch = -0.14 * sin(m.t * 6.8);
+    }
+    p.rate = 16;
+  },
   puzzled(p, m) {
     stand(p, m);
     hand(p, 1, 0.12, 1.55, 0.02, true);
@@ -1871,9 +2016,40 @@ function mirrored(p: Pose): Pose {
   return p;
 }
 
+/** Walks and waits the way the Sim feels */
+function bearing(p: Pose, m: Moment, b: Bearing, walks: boolean) {
+  const c = cos(2 * PI * m.walk.phase);
+  const s = sin(2 * PI * m.walk.phase);
+  const w = walks ? m.walk.blend : 0;
+  const down = max(0, -b.up);
+  const high = max(0, b.up);
+  const hard = max(0, b.tense);
+  p.lean += 0.17 * down - 0.055 * high + 0.1 * hard * (walks ? 1 : 0.4);
+  p.headPitch += 0.34 * down - 0.1 * high + 0.1 * hard - (walks ? 0.06 * hard : 0);
+  p.headYaw *= 1 - 0.5 * down;
+  p.headRoll += 0.09 * max(0, b.sway) * sin(m.t * 0.8 + m.seed);
+  p.bodyY += w * max(0, b.bounce) * 0.035 * abs(s);
+  p.sway += (w ? 0.05 * s * w : 0.03 * sin(m.t * 0.9 + m.seed)) * max(0, b.sway);
+  p.side -= (w ? 0.045 * s * w : 0) * max(0, b.sway);
+  p.roll *= 1 + 0.6 * high + 0.4 * max(0, b.bounce);
+  if (m.carry !== 'none') return;
+  sides.forEach((_, i) => {
+    if (p.hands[i]) return;
+    const a = p.arms[i];
+    if (walks) {
+      // Loose arms hang, angry ones pump with bent elbows
+      const amp = 1 - 0.65 * down + 0.45 * hard + 0.3 * high + 0.3 * max(0, b.bounce);
+      a.x *= amp;
+      a.elbow += 0.75 * hard * w + 0.12 * abs(c) * max(0, b.bounce);
+    } else a.elbow += 0.35 * hard;
+    a.z += 0.05 * high + 0.05 * hard - 0.02 * down;
+  });
+}
+
 export function poseFor(kind: Kind, m: Moment): Pose {
   const p = newPose();
   (MOVES[kind] ?? MOVES.idle)(p, m);
+  if (m.mood && (kind === 'walk' || kind === 'idle' || kind === 'talk' || kind === 'listen')) bearing(p, m, m.mood, kind === 'walk');
   if (m.carry !== 'none' && !p.prop && !p.item && /^(idle|sit|reach)$/.test(kind)) carrying(p);
   // The bottle belongs to the other hand of the model
   return kind.startsWith('care_') || kind.startsWith('baby_') ? p : mirrored(p);

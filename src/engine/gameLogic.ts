@@ -10,6 +10,7 @@ import { SKILL_GUIDE } from '../data/skills';
 import { comfortOf, copySkills, learningPace, musicPay, QUALITY_PAY, rollQuality, skillsStep, studyPace, tiredness } from './skills';
 import { addTally, dailyLifeStep, hasPerk, leavesWithin, perkDecay, pressingNeed } from './dailyLife';
 import { homeCareStep, usableHouse } from './homeCare';
+import { characterStep, has, paceOf, pastime, traitDecay } from './character';
 import { chooseSocial, defenders, friendIdea, incomingLetter, quarrelReason, TAKES_SIDES } from './autonomy';
 import {
   applySocial,
@@ -136,7 +137,6 @@ import {
   PAINTING_TECHNIQUES,
   SKILL_META,
   PROGRAMMING_PROJECTS,
-  TRAIT_META,
 } from '../data/catalog';
 import { createEmptySkills,
   ACHIEVEMENTS,
@@ -1439,7 +1439,9 @@ export function enqueueSimActions(
   if (newActions.length === 0) return sim;
   const existingQueue = sim.actionQueue ?? [];
 
-  if (!sim.currentAction) {
+  // What a Sim does just for fun gives way to the player at once
+  const forFun = sim.currentAction?.auto && !newActions[0].auto && existingQueue.length === 0;
+  if (!sim.currentAction || forFun) {
     const [first, ...rest] = newActions;
     const prepared = prepareActionStart(sim, first, house, allSims);
     return {
@@ -1816,7 +1818,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
   const res = stepWorld(prev, realDtSec);
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  const out = petsStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt);
+  const out = petsStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt);
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   return { ...out, state: { ...out.state, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }
@@ -1949,8 +1951,6 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
 
     const currentEmotion = getSimEmotion({ ...sim, needs, moodlets }, currentDayTime);
 
-    const hasNeat = sim.traits.includes('neat');
-    const hasActive = sim.traits.includes('active');
     const simStage = getSimAgeGroup(sim);
     const isElder = simStage === 'elder';
     const isPregnant = Boolean(sim.pregnancy);
@@ -1967,6 +1967,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       running?.hobbyKind === 'part_time_shift';
     const asleep = running?.animation === 'sleep';
     const bought = perkDecay(sim);
+    for (const [k, v] of Object.entries(traitDecay(sim, timeOfDay))) bought[k as keyof SimNeeds] = (bought[k as keyof SimNeeds] ?? 1) * v;
     Object.assign(
       needs,
       decayNeeds(needs, minutesTicked, {
@@ -1974,10 +1975,10 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         perNeed: {
 
           ...bought,
-          energy: (bought.energy ?? 1) * (hasActive ? 0.75 : 1) * tiredness(skills.fitness.level) * (isElder ? 1.22 : 1) * (isPregnant ? 1.22 : 1),
+          energy: (bought.energy ?? 1) * tiredness(skills.fitness.level) * (isElder ? 1.22 : 1) * (isPregnant ? 1.22 : 1),
           hunger: (bought.hunger ?? 1) * (isPregnant ? 1.35 : 1),
           bladder: (bought.bladder ?? 1) * (isPregnant ? 1.45 : 1),
-          hygiene: (bought.hygiene ?? 1) * (hasNeat ? 0.65 : 1),
+          hygiene: bought.hygiene ?? 1,
           ...(asleep ? SLEEP_DECAY : {}),
           ...(atWork ? AT_WORK_DECAY : {}),
           // Daycare looks after everything
@@ -2064,7 +2065,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
           : simWalkStage === 'elder'
           ? 1.6
           : 1.95;
-      let remainingStep = walkSpeed * dt;
+      let remainingStep = walkSpeed * (simWalkStage === 'toddler' ? 1 : paceOf(sim, currentEmotion.id)) * dt;
       while (path.length > 0 && remainingStep > 0.0001) {
         const wp = path[0];
         const wdx = wp.x - x;
@@ -2277,7 +2278,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
             const badMood =
               ['sad', 'stressed', 'angry', 'lonely'].includes(currentEmotion.id) ||
               Object.values(needs).some((v) => v < 20);
-            const delta = shiftPerformanceDelta({ goodMood, badMood, late }) + (hasPerk(sim, 'favourite') ? 4 : 0);
+            const delta = shiftPerformanceDelta({ goodMood, badMood, late }) + (hasPerk(sim, 'favourite') ? 4 : 0) + (has(sim, 'ambitious') ? 3 : 0);
             const perfBefore = careerPerformance;
             careerPerformance = Math.max(0, Math.min(100, careerPerformance + delta));
             careerShiftsAtLevel += 1;
@@ -3308,7 +3309,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       const leavesSoon = !sim.isVisitor && leavesWithin(sim, day, timeOfDay, 2.5);
       const night = timeOfDay >= 22 || timeOfDay < 5;
       const evening = timeOfDay >= 16 && timeOfDay < 22;
-      const pressing = pressingNeed(needs, { night, evening, leavesSoon });
+      const pressing = pressingNeed(needs, { night, evening, leavesSoon, awake: has(sim, 'owl') && (timeOfDay >= 21 || timeOfDay < 1.5) });
       const approachSomebody = () => {
         const act = chooseSocial({ ...sim, x, z, needs, moodlets }, prev.sims, {
           day,
@@ -3353,8 +3354,44 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         path = prep.path;
       };
       // Sims talk because they feel like it, not only when they are desperate; guests came for it
-      const chatty = timeOfDay >= 7 && timeOfDay < 23 && !isVisiting ? (isGuest(sim) ? 0.07 : 0.022) : 0;
+      const chatty = timeOfDay >= 7 && timeOfDay < 23 && !isVisiting ? (isGuest(sim) ? 0.07 : 0.022 * (has(sim, 'loner') ? 0.2 : has(sim, 'friendly') ? 2 : has(sim, 'mischief') || has(sim, 'family') ? 1.5 : 1)) : 0;
       if (chatty > 0 && lowestNeed[1] >= 32 && Math.random() < dt * chatty) approachSomebody();
+      // Free time: what this character likes
+      const likesToDo = () => {
+        const free = pastime({ ...sim, x, z, needs }, prev, usable, (c) => fitsAge(c, simStage));
+        if (!free) return;
+        let act: SimAction;
+        if ('act' in free) act = { ...free.act, auto: true };
+        else {
+          const seat = findBestSeatFor(navHouse, free.f, prev.sims, sim.id);
+          const at = seat ?? free.f;
+          const spot = findWalkableInteractionSpot(navHouse, at, x, z);
+          const { it } = free;
+          act = {
+            id: `${it.id}_${Date.now()}`,
+            label: it.label,
+            furnitureId: at.instanceId,
+            lookAtFurnitureId: seat ? free.f.instanceId : undefined,
+            targetX: spot.x,
+            targetZ: spot.z,
+            durationSec: it.durationSec,
+            elapsedSec: 0,
+            needEffects: it.needEffects,
+            skillGain: it.skillGain,
+            // Playing about teaches less than real practice
+            pace: 0.4,
+            statKey: it.statKey,
+            animation: seat ? 'sit' : it.animation,
+            auto: true,
+          };
+        }
+        const prep = prepareActionStart({ ...sim, x, z }, act, navHouse, prev.sims);
+        if (prep.action.id.startsWith('unreachable')) return;
+        currentAction = prep.action;
+        targetX = prep.targetX;
+        targetZ = prep.targetZ;
+        path = prep.path;
+      };
       if (currentAction) {
         // on the way to somebody
       } else if (!sim.isVisitor && pressing && Math.random() < dt * 0.34) {
@@ -3446,6 +3483,8 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
             path = prep.path;
           }
         }
+      } else if (!sim.isVisitor && !isVisiting && !night && !leavesSoon && Math.random() < dt * 0.03) {
+        likesToDo();
       } else if (Math.random() < dt * 0.05) {
         // Collision-free random wander to a guaranteed walkable cell!
         const wanderPt = pickRandomWalkablePoint(navHouse, x, z);
@@ -3623,11 +3662,12 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       const seen = jealousWitnesses(a, b, finalSims, relationships, (w) => seesPlace(w, b));
       for (const { witness, cheater } of seen) {
         const rel = getRelationship(relationships, witness.id, cheater.id);
+        const hurts = has(witness, 'jealous') ? 2 : 1;
         const hurt: SimRelationship = {
           ...rel,
-          friendship: Math.max(-100, rel.friendship + JEALOUSY.friendship),
-          romance: Math.max(0, rel.romance + JEALOUSY.romance),
-          trust: Math.max(0, (rel.trust ?? 50) + JEALOUSY.trust),
+          friendship: Math.max(-100, rel.friendship + JEALOUSY.friendship * hurts),
+          romance: Math.max(0, rel.romance + JEALOUSY.romance * hurts),
+          trust: Math.max(0, (rel.trust ?? 50) + JEALOUSY.trust * hurts),
           lastInteractionLabel: 'Ревнощі',
           updatedAt: Date.now(),
         };
@@ -3644,7 +3684,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         const other = cheater.id === a.id ? b : a;
         events.push({
           title: `${witness.name.split(' ')[0]} ревнує!`,
-          subtitle: `Побачив(ла) флірт: ${cheater.name.split(' ')[0]} і ${other.name.split(' ')[0]} · ♥ ${JEALOUSY.romance}`,
+          subtitle: `Побачив(ла) флірт: ${cheater.name.split(' ')[0]} і ${other.name.split(' ')[0]} · ♥ ${JEALOUSY.romance * hurts}`,
           kind: 'warning',
         });
       }

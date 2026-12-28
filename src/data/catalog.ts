@@ -24,7 +24,6 @@ import {
   SimEmotionId,
   SkillKey,
   SocialInteractionDef,
-  TraitId,
   WallStyle,
 } from '../types/game';
 
@@ -111,40 +110,6 @@ export const SKILL_META: Record<
     label: 'Виховання',
     description: 'Діти ростуть щасливішими й швидше вчаться.',
     color: '#fb7185',
-  },
-};
-
-export const TRAIT_META: Record<
-  TraitId,
-  { label: string; description: string }
-> = {
-  creative: {
-    label: 'Творчий',
-    description: 'Швидко вчиться малювати, писати й грати музику.',
-  },
-  foodie: {
-    label: 'Гурман',
-    description: 'Швидко вчиться готувати.',
-  },
-  active: {
-    label: 'Активний',
-    description: 'Швидко вчиться спорту, менше втомлюється.',
-  },
-  genius: {
-    label: 'Розумник',
-    description: 'Швидко вчиться логіки, програмування й письма.',
-  },
-  friendly: {
-    label: 'Дружелюбний',
-    description: 'Швидко вчиться спілкуватися й виховувати дітей.',
-  },
-  neat: {
-    label: 'Охайний',
-    description: 'Довше лишається чистим, швидко вчиться майструвати.',
-  },
-  gardener: {
-    label: 'Садівник',
-    description: 'Швидко вчиться доглядати сад.',
   },
 };
 
