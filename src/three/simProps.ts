@@ -30,6 +30,7 @@ export type HandProp =
   | 'teddy'
   | 'extinguisher'
   | 'marshmallow'
+  | 'cone'
   | 'fruit';
 
 /** Things that lie on the table (or the floor) in front of the Sim */
@@ -88,6 +89,13 @@ function buildHandProp(name: HandProp): THREE.Group {
         0.012
       );
       c.rotation.x = Math.PI / 2;
+      break;
+    }
+    case 'cone': {
+      down(0.036, 0.008, 0.12, mat('#d9a05b', 0.8), -0.03);
+      const scoop = (c: string, up: number) => addPart(g, new THREE.SphereGeometry(0.04, 12, 10), mat(c, 0.75), 0, HAND_Y, up);
+      scoop('#f9a8b8', 0.05);
+      scoop('#fff3df', 0.1);
       break;
     }
     case 'phone':

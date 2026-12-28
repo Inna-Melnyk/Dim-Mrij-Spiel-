@@ -274,7 +274,7 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
   kitchen: [
     { id: 'cabinets', label: 'Шафки', icon: Archive, items: ['kitchen_counter', 'kitchen_island', 'kitchen_sink', 'kitchen_tall_cabinet'] },
     { id: 'appliances', label: 'Техніка', icon: Refrigerator, items: ['kitchen_stove', 'fridge_smart', 'kitchen_dishwasher', 'microwave_cabinet', 'coffee_bar'] },
-    { id: 'tables', label: 'Столи', icon: Utensils, items: ['dining_table', 'dining_table_long', 'cafe_table'] },
+    { id: 'tables', label: 'Столи', icon: Utensils, items: ['dining_table', 'dining_table_long', 'cafe_table', 'cafe_set'] },
     { id: 'chairs', label: 'Стільці', icon: Armchair, items: ['dining_chair', 'bar_stool'] },
     { id: 'light', label: 'Світло', icon: Lamp, items: ['ceiling_pendant', 'ceiling_globes', 'ceiling_flush', 'ceiling_chandelier'] },
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['fruit_bowl', 'vase_flowers', 'garden_pot_herb', 'plant_monstera', 'art_stand'] },
@@ -313,7 +313,8 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
   ],
   garden: [
     { id: 'plants', label: 'Рослини', icon: Sprout, items: ['garden_tree', 'garden_hedge', 'flower_bed', 'garden_planter', 'garden_pot_herb'] },
-    { id: 'relax', label: 'Відпочинок', icon: Sun, items: ['outdoor_bench', 'sun_lounger', 'garden_swing', 'picnic_table', 'patio_table', 'bbq_grill'] },
+    { id: 'relax', label: 'Відпочинок', icon: Sun, items: ['outdoor_bench', 'sun_lounger', 'garden_swing', 'picnic_table', 'patio_table', 'bbq_grill', 'cafe_set'] },
+    { id: 'kids', label: 'Дитячий майданчик', icon: Puzzle, items: ['play_swing', 'kids_slide', 'sandbox'] },
     { id: 'pool', label: 'Басейн', icon: Waves, items: ['pool_ladder', 'pool_board', 'pool_slide', 'pool_ring', 'pool_mattress', 'pool_ball'] },
     { id: 'columns', label: 'Колони для альтанки', icon: Columns3, items: ['column_wood', 'column_brick', 'column_classic'] },
     { id: 'light', label: 'Світло', icon: Lamp, items: ['garden_lamp'] },

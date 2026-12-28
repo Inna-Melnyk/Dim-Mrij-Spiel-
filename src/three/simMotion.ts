@@ -103,6 +103,11 @@ export const SEATS: Record<string, Seat[]> = {
   bar_stool: [{ x: 0, z: 0, top: 0.505, rot: 0 }],
   loveseat: pair(0.37, { z: -0.02, top: 0.46, rot: 0, back: true }),
   garden_swing: pair(0.28, { z: -0.04, top: 0.505, rot: 0, back: true }),
+  cafe_set: [
+    { x: -0.62, z: 0, top: 0.472, rot: HALF, back: true, table: 0.758 },
+    { x: 0.62, z: 0, top: 0.472, rot: -HALF, back: true, table: 0.758 },
+  ],
+  play_swing: pair(0.42, { z: 0, top: 0.46, rot: 0 }),
   picnic_table: [
     ...pair(0.42, { z: 0.47, top: 0.46, rot: Math.PI, table: 0.74 }),
     ...pair(0.42, { z: -0.47, top: 0.46, rot: 0, table: 0.74 }),
@@ -227,14 +232,20 @@ const BY_ID: Array<[RegExp, Kind]> = [
   [/^(play_chess|study_chess|board_game|do_puzzles|play_solitaire)/, 'boardgame'],
   [/^(use_toilet|use_potty)/, 'toilet'],
   [/^(clean_toilet|clean_|scrub)/, 'scrub'],
-  [/^(swing_relax)/, 'swing'],
+  [/^(swing_relax|swing_ride)/, 'swing'],
+  [/^slide_kids/, 'kidslide'],
+  [/^venue_drink/, 'drink'],
+  [/^venue_(cone|ice)/, 'cone'],
+  [/^venue_brew/, 'brew'],
+  [/^venue_(order|serve)/, 'talk'],
+  [/^venue_listen/, 'listen'],
   [/^ride_horse/, 'ride'],
   [/^(play_drums|drum_practice)/, 'drums'],
   [/^(play_piano|practice_scales)/, 'piano'],
   [/^(play_guitar|compose_song|practice_guitar)/, 'guitar'],
   [/^(self_sing|karaoke)/, 'sing'],
   [/^serenade/, 'sing'],
-  [/^(play_blocks|play_toys)/, 'blocks'],
+  [/^(play_blocks|play_toys|play_sand)/, 'blocks'],
   [/^draw_crayons/, 'draw'],
   [/^(write_notes|study_)/, 'write'],
   [/^(make_bed)/, 'bedmake'],
@@ -254,7 +265,7 @@ const BY_ID: Array<[RegExp, Kind]> = [
   [/^(water_plant)/, 'water'],
   [/^(trim_hedge|tend_tree)/, 'trim'],
   [/^(hug_teddy)/, 'teddy'],
-  [/^(toss_coin|make_wish|feed_birds)/, 'toss'],
+  [/^(toss_coin|make_wish|feed_birds|feed_ducks|venue_tip)/, 'toss'],
   [/^(smell_)/, 'smell'],
   [/^(quick_snack|snack_)/, 'snack'],
   [/^(make_smoothie|chop_salad|make_sandwich)/, 'chop'],
@@ -348,7 +359,7 @@ export const sitsDown = (kind: Kind, cid: string): boolean => {
 };
 /** These do not come closer to the furniture than where they stand */
 export const keepsPlace = (kind: Kind) =>
-  /^(stumble|spy|vent|cry|jump|giggle|strut|dream|fidget|idle|floor|talk|speech|mourn|sing|dance|stargaze|listen|teach|toss|breathe|puzzled|exercise|weights|eat|drink|read|phone|snack|candles|extinguish|warmhands)$/.test(
+  /^(stumble|spy|vent|cry|jump|giggle|strut|dream|fidget|idle|floor|talk|speech|mourn|sing|dance|stargaze|listen|teach|toss|breathe|puzzled|exercise|weights|eat|drink|read|phone|snack|cone|candles|extinguish|warmhands)$/.test(
     kind
   );
 export const onFloor = (kind: Kind) => kind === 'floor' || kind === 'blocks' || kind === 'meditate';
@@ -888,6 +899,14 @@ const MOVES: Record<Kind, Move> = {
     hand(p, 0, -0.1, 0.97, 0.28);
     hand(p, 1, mix(0.06, 0.05, u), mix(1.09, 1.34, u), mix(0.28, 0.25, u));
     p.headPitch = 0.26 - 0.16 * u;
+  },
+  cone(p, m) {
+    if (m.seat) sitting(p, m);
+    else stand(p, m);
+    p.prop = 'cone';
+    const u = sip(m, 3.2, 1.7);
+    hand(p, 1, mix(0.14, 0.035, u), mix(1.06, 1.31, u), mix(0.27, 0.2, u), true);
+    p.headPitch = 0.08 * u + 0.04 * sin(m.t * 8) * u;
   },
   snack(p, m) {
     stand(p, m);

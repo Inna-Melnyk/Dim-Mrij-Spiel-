@@ -36,6 +36,7 @@ const SHARED_KEYS = [
   'agingEnabled',
   'lifespan',
   'visitingFriendId',
+  'townsfolk',
   'lastSavedAt',
 ] as const satisfies ReadonlyArray<keyof GameState>;
 

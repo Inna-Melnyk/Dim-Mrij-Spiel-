@@ -688,6 +688,9 @@ export interface SimCharacter {
   visitUntil?: number;
   /** The hired nanny (always a visitor as well) and the day-time she arrived. */
   isNanny?: boolean;
+  /** Somebody met at a place in town: works there, or is there for the day */
+  venueRole?: 'staff' | 'patron' | 'company';
+  venueJob?: import('../data/venues').VenueJob;
   nannySince?: number;
   /** A daycare teacher who has come to fetch a toddler (a visitor as well). */
   isDaycareTeacher?: boolean;
@@ -1159,6 +1162,7 @@ export type ParkedFamily = Omit<
   | 'agingEnabled'
   | 'lifespan'
   | 'visitingFriendId'
+  | 'townsfolk'
   | 'lastSavedAt'
 > & {
   /** null = in the reserve, without a home */
@@ -1229,6 +1233,10 @@ export interface GameState {
   unlockedAchievementIds: string[];
   friends: FriendProfile[];
   visitingFriendId: string | null;
+  /** The family is out at a place in town; `home` = those who stayed, living on out of sight */
+  venue?: { id: import('../data/venues').VenueId; since: number; home: SimCharacter[]; friendId?: string };
+  /** People of the town nobody knows well yet */
+  townsfolk?: Array<Pick<SimCharacter, 'id' | 'name' | 'appearance'>>;
   invitedFriendId: string | null;
   customScenarios: GameScenario[];
   activeScenarioId: string | null;

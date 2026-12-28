@@ -190,7 +190,16 @@ export const WISHES: WishDef[] = [
     points: 60,
     label: () => 'Завітати до сусідів',
     weight: (s, g) => (older(s) && g.friends.length ? 0.9 : 0),
-    met: (_s, g) => Boolean(g.visitingFriendId),
+    met: (_s, g) => Boolean(g.visitingFriendId) && !g.venue,
+  },
+  {
+    id: 'townday',
+    how: 'Телефон → «Вийти в місто»: кав’ярня або парк',
+    icon: '🌳',
+    points: 60,
+    label: () => 'Вийти в кав’ярню чи парк',
+    weight: (s) => (older(s) ? 0.9 : 0.6),
+    met: (s, g) => Boolean(g.venue) && g.sims.some((x) => x.id === s.id),
   },
   {
     id: 'friend',

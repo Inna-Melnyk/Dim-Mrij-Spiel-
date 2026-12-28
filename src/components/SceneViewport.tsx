@@ -58,6 +58,7 @@ import { soundEngine } from '../audio/soundEngine';
 import { seasonOf } from '../engine/seasons';
 import { cellsOf, isPoolThing, POOL_CELL_PRICE, POOL_ID, poolOf, shapeOf, snapToPool, strokeCells, waterCells, type PoolStroke } from '../engine/pool';
 import { buildMattress, flatGeometry, outlineOf, Splashes, tickPool, WATER_Y, type PoolCorner } from '../three/poolModel';
+import { kidSlidePlace } from '../three/venueModels';
 import { climbOut, POOL_KINDS, poolPlace, startTrip, type PoolPlace, type Trip } from '../three/poolMotion';
 import { getUiPrefs } from '../ui/uiPrefs';
 import { createRoomLightMask } from '../three/roomLightMask';
@@ -4758,6 +4759,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         // At the pool: in with a hop, whatever goes on in the water, and out over the rim again
         let water: PoolPlace | undefined;
         let poolT = 0;
+        let onSlide = false;
         {
           const pool = activeFurn && POOL_KINDS.test(kind) ? poolOf(p.house, activeFurn) : undefined;
           const key = pool ? `${sim.currentAction?.id}|${pool.gridX},${pool.gridZ},${Object.keys(shapeOf(pool)).length}` : '';
@@ -4826,6 +4828,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               entry.mattress.rotation.y = water.mattress.rot;
             }
           }
+        }
+
+        // Playground slide: up the ladder, down, and round to the ladder again
+        if (kind === 'kidslide' && activeFurn && !isMoving) {
+          const at = kidSlidePlace(elapsed + simIdx * 2.3);
+          mountToFurnLocal(activeFurn, at.x, at.y, at.z, at.rot);
+          water = { x: posX, y: posY, z: posZ, rot: rotY, pitch: at.pitch, pose: at.pose, phase: at.phase, exact: at.exact };
+          liePitch = at.pitch;
+          kind = at.pose;
+          onSlide = true;
         }
 
         // Asleep with no bed under them: flat on the floor
@@ -5013,11 +5025,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         rig.footwear(
           activeFurn && sleepingBedIds.has(activeFurn.instanceId) && kind === 'sleep'
             ? 'hidden'
-            : /^(bath|shower)$/.test(kind) || Boolean(water) || (kind === 'sleep' && isSleepingOnPillow)
+            : /^(bath|shower)$/.test(kind) || Boolean(water && !onSlide) || (kind === 'sleep' && isSleepingOnPillow)
             ? 'bare'
             : 'shoes'
         );
-        rig.swimwear(/^(bath|shower)$/.test(kind) || Boolean(water));
+        rig.swimwear(/^(bath|shower)$/.test(kind) || (Boolean(water) && !onSlide));
         layItem(rig, pose.item, pose.itemAt, carryColor);
         rig.held?.parts[0].getObjectByName('stream')?.scale.setScalar(pose.stream ? 0.9 + 0.1 * Math.sin(elapsed * 21) : 0.001);
         // What was carried here is put to use now
@@ -5214,6 +5226,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           fEntry.group.rotation.z = Math.sin(elapsed * 1.1 + fEntry.group.position.z) * 0.03 * k;
           fEntry.group.rotation.y = ((furnObj?.rotation ?? 0) * Math.PI) / 2 + (busy ? 0 : Math.sin(elapsed * 0.23 + fEntry.group.position.x) * 0.22);
         }
+        if (ud.tick) (ud.tick as (t: number) => void)(elapsed);
         if (ud.swing || furnObj?.catalogId === 'rocking_horse') {
           const amp = (ud.rideAmp as number | undefined) ?? 0;
           const wanted = riddenIds.has(fid) ? (ud.swing ? 0.2 : 0.11) : 0;

@@ -11,6 +11,7 @@ import {
 } from './models';
 
 import { buildPoolThing } from './poolModel';
+import { buildVenueThing } from './venueModels';
 
 type Hit = [number, number, number];
 
@@ -68,6 +69,8 @@ export function buildExtraFurniture(g: THREE.Group, id: string, color: string, m
 
   const poolHit = buildPoolThing(g, id, color);
   if (poolHit) return poolHit;
+  const venueHit = buildVenueThing(g, id, color, maxAniso);
+  if (venueHit) return venueHit;
 
   switch (id) {
     case 'side_table': {

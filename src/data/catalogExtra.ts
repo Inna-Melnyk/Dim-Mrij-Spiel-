@@ -13,6 +13,9 @@ const act = (
   extra: Partial<FurnitureInteraction> = {}
 ): FurnitureInteraction => ({ id, label, durationSec, needEffects, animation, ...extra });
 
+/** Not in the build panel: no pack with this name is ever installed */
+const TOWN_ONLY: Partial<FurnitureCatalogItem> = { packId: 'town_only' };
+
 const item = (
   id: string,
   name: string,
@@ -225,6 +228,30 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
     act('lie_mattress', 'Полежати на матраці', 6, { comfort: 40, fun: 18, energy: 6 }, 'swim'),
   ], [1, 2]),
   item('pool_ball', 'М’яч для води', 'garden', 20, ['#fb7185', '#a78bfa', '#34d399'], 'Легкий м’яч, що гойдається на хвилях.', []),
+  item('cafe_set', 'Кав’ярний столик', 'kitchen', 260, ['#b8844c', '#f1f5f9', '#334155', '#2f6f5e'], 'Круглий столик і два легкі стільці: на терасу чи до вікна.', [
+    act('cafe_sit', 'Посидіти вдвох', 5, { comfort: 16, social: 8, fun: 8 }, 'sit'),
+    act('tea_break', 'Випити чаю', 4, { comfort: 14, fun: 8, hunger: 6 }, 'idle'),
+  ], [2, 1]),
+  // Playground: for the yard at home and for the park
+  item('play_swing', 'Дитячі гойдалки', 'garden', 240, ['#e2725b', '#38bdf8', '#34d399', '#a78bfa'], 'Два місця: хто вище?', [
+    act('swing_ride', 'Гойдатися', 6, { fun: 46, energy: -4 }, 'sit'),
+  ], [2, 1]),
+  item('kids_slide', 'Дитяча гірка', 'garden', 380, ['#e2725b', '#38bdf8', '#34d399', '#f472b6'], 'Нагору драбинкою, вниз із вітерцем.', [
+    act('slide_kids', 'З’їжджати з гірки', 6, { fun: 56, energy: -8 }, 'play', { skillGain: { skill: 'fitness', xp: 10 } }),
+  ], [1, 3]),
+  item('sandbox', 'Пісочниця', 'garden', 120, ['#b8844c', '#5f8f73', '#5b8db8'], 'Замки, тунелі й паски з піску.', [
+    act('play_sand', 'Будувати замок', 6, { fun: 44, hygiene: -8 }, 'play', { skillGain: { skill: 'creativity', xp: 16 } }),
+  ], [2, 2]),
+  // Only in town: never offered in the build panel
+  item('venue_counter', 'Прилавок', 'kitchen', 0, ['#a9713f'], 'Тут замовляють каву й солодке.', [], [3, 1], TOWN_ONLY),
+  item('venue_backbar', 'Полиці кав’ярні', 'kitchen', 0, ['#a9713f'], 'Чашки, зерна й дошка з меню.', [], [3, 1], TOWN_ONLY),
+  item('venue_sign_cafe', 'Вивіска кав’ярні', 'garden', 0, ['#2f6f5e'], 'Кав’ярня «Ранок».', [], [2, 1], TOWN_ONLY),
+  item('venue_sign_park', 'Вивіска парку', 'garden', 0, ['#3d6b8c'], 'Міський парк Мрієва.', [], [2, 1], TOWN_ONLY),
+  item('venue_icecream', 'Візок із морозивом', 'garden', 0, ['#7fc8c2'], 'Ванільне, полуничне, шоколадне й фісташкове.', [], [2, 1], TOWN_ONLY),
+  item('venue_pond', 'Ставок', 'garden', 0, ['#3f8fa6'], 'Тут живуть качки.', [
+    act('feed_ducks', 'Годувати качок', 6, { fun: 34, comfort: 10, social: 6 }, 'idle'),
+    act('watch_pond', 'Дивитися на воду', 5, { comfort: 22, fun: 12 }, 'idle'),
+  ], [6, 4], TOWN_ONLY),
   item('memorial_urn', 'Пам’ятна урна', 'garden', 90, ['#cbd5e1', '#d4a94e', '#64748b'], 'Світла пам’ять про близьких попередніх поколінь.', [
     act('mourn_memorial', 'Вшанувати пам’ять', 6, { comfort: 8, social: 6 }, 'idle'),
     act('recall_memories', 'Згадати теплі миті', 5, { comfort: 14, fun: 4 }, 'idle'),

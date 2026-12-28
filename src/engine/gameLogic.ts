@@ -1,5 +1,7 @@
 import { formatDays, nextDayPhrase } from './weekdays';
 import { computeRoomIds } from './rooms';
+import { venueHouse, venueOf } from '../data/venues';
+import { leaveVenue, venueStep } from './venue';
 import { answerLetter, applyRemote, EVENT_KINDS, getContact, guestStay, neighbourSim, newsOf, visitorIdOf } from './contacts';
 import { CROP_SEASON, holidayOn, rollWeather, seasonOf } from './seasons';
 import { endScenario, SCENARIO_BONUS, scenarioExpired } from './scenarios';
@@ -699,7 +701,9 @@ export function migrateLotYard(house: HouseLayout): HouseLayout {
   return { ...house, furniture: [...house.furniture, ...additions], lotVersion: LOT_LAYOUT_VERSION };
 }
 
-export function hydrateGameState(parsed: GameState): GameState {
+export function hydrateGameState(saved: GameState): GameState {
+  // Whoever was out in town when the game was closed is at home again
+  const parsed = saved?.venue && Array.isArray(saved.sims) ? leaveVenue(saved) : saved;
   const fresh = createInitialGameState();
   const nobody = !Array.isArray(parsed?.sims) || (parsed.sims.length === 0 && !Array.isArray(parsed.town?.households));
   if (!parsed || !parsed.house || nobody) {
@@ -843,6 +847,8 @@ export function saveGameState(state: GameState, options?: { force?: boolean }): 
 }
 
 export function getActiveHouse(state: GameState): HouseLayout {
+  const venue = venueOf(state.visitingFriendId);
+  if (venue) return venueHouse(venue);
   if (state.visitingFriendId) {
     const friend = state.friends.find((f) => f.id === state.visitingFriendId);
     if (friend) return friend.house;
@@ -1815,6 +1821,10 @@ function awardSkillXp(
 }
 
 export function stepSimulation(prev: GameState, realDtSec: number): SimulationStepResult {
+  return prev.venue ? venueStep(prev, gameMinutesFor(realDtSec, prev.speed), (s) => stepPlace(s, realDtSec)) : stepPlace(prev, realDtSec);
+}
+
+function stepPlace(prev: GameState, realDtSec: number): SimulationStepResult {
   const res = stepWorld(prev, realDtSec);
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
@@ -3301,7 +3311,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       }
     } else if (!isWalkingNow && !currentAction && actionQueue.length > 0) {
       advanceToNextQueued();
-    } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny && !sim.isDaycareTeacher && !sim.isBurglar) {
+    } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny && !sim.isDaycareTeacher && !sim.isBurglar && sim.venueRole !== 'staff') {
       const usable = isVisiting ? navHouse : usableHouse(prev, navHouse);
       // Emotion- & need-aware autonomy (only when completely idle with empty queue!)
       const lowestNeed = (Object.entries(needs) as Array<[keyof typeof needs, number]>).sort((a, b) => a[1] - b[1])[0];
@@ -3354,7 +3364,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         path = prep.path;
       };
       // Sims talk because they feel like it, not only when they are desperate; guests came for it
-      const chatty = timeOfDay >= 7 && timeOfDay < 23 && !isVisiting ? (isGuest(sim) ? 0.07 : 0.022 * (has(sim, 'loner') ? 0.2 : has(sim, 'friendly') ? 2 : has(sim, 'mischief') || has(sim, 'family') ? 1.5 : 1)) : 0;
+      const chatty = sim.venueRole ? 0.03 : timeOfDay >= 7 && timeOfDay < 23 && (!isVisiting || prev.venue) ? (isGuest(sim) ? 0.07 : 0.022 * (has(sim, 'loner') ? 0.2 : has(sim, 'friendly') ? 2 : has(sim, 'mischief') || has(sim, 'family') ? 1.5 : 1)) : 0;
       if (chatty > 0 && lowestNeed[1] >= 32 && Math.random() < dt * chatty) approachSomebody();
       // Free time: what this character likes
       const likesToDo = () => {
@@ -3394,9 +3404,11 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       };
       if (currentAction) {
         // on the way to somebody
+      } else if (sim.venueRole === 'patron') {
+        // engine/venue.ts decides
       } else if (!sim.isVisitor && pressing && Math.random() < dt * 0.34) {
         // Hungry Sim autonomously cooks real food (fridge -> prep -> stove -> table -> eat) or eats served meal!
-        if (pressing === 'hunger') {
+        if (pressing === 'hunger' && !prev.venue) {
           const servedTable = usable.furniture.find(
             (f) => f.servedMeal && f.servedMeal.servingsLeft > 0 && !f.servedMeal.candlesLit
           );

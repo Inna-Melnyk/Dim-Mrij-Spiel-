@@ -99,7 +99,9 @@ export function townLifeStep(prev: GameState, res: SimulationStepResult, dt: num
   const events = res.events;
   const now = state.day * 24 + state.timeOfDay;
 
-  if (state.day !== prev.day && seasonOf(state.day) !== seasonOf(prev.day)) {
+  // With the family split between town and home the day turns at home
+  const elsewhere = prev.venue?.home.some((s) => !s.isVisitor);
+  if (!elsewhere && state.day !== prev.day && seasonOf(state.day) !== seasonOf(prev.day)) {
     const season = seasonOf(state.day);
     events.push({
       title: `${SEASON_META[season].icon} Настала ${SEASON_META[season].name.toLowerCase()}`.replace('Настала літо', 'Настало літо'),
@@ -108,7 +110,7 @@ export function townLifeStep(prev: GameState, res: SimulationStepResult, dt: num
     });
     if (state.house.snowman && season !== 'winter') state = { ...state, house: { ...state.house, snowman: undefined } };
   }
-  if (state.day === prev.day && prev.timeOfDay < 7 && state.timeOfDay >= 7) state = celebrate(state, events, now);
+  if (!elsewhere && state.day === prev.day && prev.timeOfDay < 7 && state.timeOfDay >= 7) state = celebrate(state, events, now);
 
   const before = new Map(prev.sims.map((s) => [s.id, s]));
   for (const sim of state.sims) {
