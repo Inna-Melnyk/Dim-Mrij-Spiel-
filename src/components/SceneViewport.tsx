@@ -57,6 +57,10 @@ import { getUiPrefs } from '../ui/uiPrefs';
 import { createRoomLightMask } from '../three/roomLightMask';
 import { ALWAYS_ON_AT_NIGHT_IDS, SWITCHABLE_LIGHT_IDS } from '../data/lighting';
 import { FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
+import { faceAt, freeFaces, sortPictures, sourceArt } from '../engine/gallery';
+import type { PictureSource, WallFace } from '../engine/gallery';
+import type { Practising } from '../engine/skills';
+import { buildFramedPicture, buildFreeSpot, PICTURE_Y } from '../three/gallery';
 import {
   canPlaceDoorOnWall,
   canPlaceFurniture,
@@ -143,6 +147,12 @@ interface SceneViewportProps {
   powerOff?: boolean;
   pets?: Pet[];
   onPetClick?: (id: string, screenX: number, screenY: number) => void;
+  /** Skill bars above those who are learning something */
+  practising?: Practising[];
+  /** A painting waiting for its place: free spots on the walls glow until one is tapped */
+  hanging?: PictureSource | null;
+  onHangAt?: (face: WallFace) => void;
+  onPictureClick?: (id: string, screenX: number, screenY: number) => void;
   /** Round signs over things that need the player */
   pins?: ScenePin[];
   onFloorClick: (gridX: number, gridZ: number, worldX: number, worldZ: number) => void;
@@ -474,6 +484,7 @@ function getCameraPresetTarget(
 
 export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
   const mountRef = useRef<HTMLDivElement>(null);
+  const skillElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const pinElsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const feedbackElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const [contextLost, setContextLost] = useState(false);
@@ -887,6 +898,14 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     // Dynamic groups
     const floorGroup = new THREE.Group();
     const wallGroup = new THREE.Group();
+    const pictureGroup = new THREE.Group();
+    const spotGroup = new THREE.Group();
+    scene.add(pictureGroup, spotGroup);
+    /** Walls standing at full height right now */
+    const tallWalls = new Set<string>();
+    let picturesFor: { house: HouseLayout; wallSig: string; hanging: unknown } | null = null;
+    let pictureSig = '';
+    let spotSig = '';
     const furnitureGroup = new THREE.Group();
     const simGroup = new THREE.Group();
     const ghostGroup = new THREE.Group();
@@ -1339,6 +1358,14 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
       }
       return null;
+    };
+
+    const findPictureHit = (): string | null => {
+      const hit = raycaster.intersectObjects(pictureGroup.children, true)[0];
+      if (!hit || hit.distance > nearestHouseBlocker() + 0.02) return null;
+      // What is really in front of it, not the generous touch area around a thing
+      const before = raycaster.intersectObjects(furnitureGroup.children, true).find((h) => isShownSolid(h.object));
+      return before && before.distance < hit.distance ? null : ((hit.object.parent?.userData.pictureId as string) ?? null);
     };
 
     const findWallOpeningHit = (): string | null => {
@@ -2188,6 +2215,21 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       raycaster.setFromCamera(pointer, camera);
       const p = propsRef.current;
 
+      // A painting is being hung: only the glowing spots count
+      if (p.hanging) {
+        const spot = raycaster.intersectObjects(spotGroup.children, true)[0]?.object.parent;
+        if (spot) p.onHangAt?.(spot.userData.face as WallFace);
+        return;
+      }
+      if (p.mode === 'build' ? p.buildTool.kind === 'select' || p.buildTool.kind === 'delete' : true) {
+        const pictureId = findPictureHit();
+        const sims = pictureId && p.mode === 'live' ? raycaster.intersectObjects(simGroup.children.filter((c) => c.visible), true) : [];
+        if (pictureId && sims.length === 0) {
+          p.onPictureClick?.(pictureId, ev.clientX, ev.clientY);
+          return;
+        }
+      }
+
       // 0. Build Mode: Hammer / Delete mode (1-tap delete roof, furniture, wall, or floor tile)
       if (p.mode === 'build' && p.buildTool.kind === 'delete') {
         if (p.wallMode === 'roof') {
@@ -2734,6 +2776,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         so.wallSig = wallSig;
         disposeObject3D(wallGroup);
         wallGroup.clear();
+        tallWalls.clear();
         so.windowBeams = [];
         so.doors = [];
 
@@ -2901,6 +2944,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               : isBackWall
               ? 2.4
               : 0.48;
+
+          if (height > 2) tallWalls.add(seg.id);
 
           const length = 1.06;
           const thick = 0.15;
@@ -3556,6 +3601,49 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             wallGroup.add(slab);
           }
         }
+      }
+
+      // 4b. Paintings on the walls, shown where the wall stands at full height
+      if (!picturesFor || picturesFor.house !== p.house || picturesFor.wallSig !== so.wallSig || picturesFor.hanging !== p.hanging) {
+        picturesFor = { house: p.house, wallSig: so.wallSig, hanging: p.hanging };
+        const segs = new Map(p.house.walls.map((w) => [w.id, w]));
+        const putOn = (g: THREE.Group, face: WallFace) => {
+          const at = faceAt(segs.get(face.wallId)!, face.side);
+          g.position.set(at.x + at.nx * 0.1, PICTURE_Y, at.z + at.nz * 0.1);
+          g.rotation.y = at.rotY;
+        };
+        const moving = p.hanging && 'pictureId' in p.hanging ? p.hanging.pictureId : undefined;
+        const shown = sortPictures(p.house).hung.filter((x) => tallWalls.has(x.wallId) && x.id !== moving);
+        const sig = shown.map((x) => `${x.id}@${x.wallId}${x.side}`).join(';');
+        if (sig !== pictureSig) {
+          pictureSig = sig;
+          disposeObject3D(pictureGroup);
+          pictureGroup.clear();
+          for (const x of shown) {
+            const g = buildFramedPicture(x.art, so.maxAniso);
+            g.userData.pictureId = x.id;
+            putOn(g, x);
+            pictureGroup.add(g);
+          }
+        }
+        const art = p.hanging ? sourceArt(p.house, p.hanging) : undefined;
+        const spots = art ? freeFaces(p.house, moving).filter((f) => tallWalls.has(f.wallId)) : [];
+        const nextSpots = spots.length ? `${art!.size}|${spots.map((f) => f.wallId + f.side).join(';')}` : '';
+        if (nextSpots !== spotSig) {
+          spotSig = nextSpots;
+          disposeObject3D(spotGroup);
+          spotGroup.clear();
+          for (const f of spots) {
+            const g = buildFreeSpot(art!);
+            g.userData.face = f;
+            putOn(g, f);
+            spotGroup.add(g);
+          }
+        }
+      }
+      if (spotGroup.children.length > 0) {
+        const pulse = 0.78 + Math.sin(elapsed * 4) * 0.2;
+        for (const g of spotGroup.children) ((g.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = pulse;
       }
 
       // 5. Sync Placed Furniture (including progressive Easel & Garden visual stages!)
@@ -4734,8 +4822,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
 
         const isSelected = sim.id === p.selectedSimId;
-        rig.marker.visible = isSelected;
-        if (isSelected) {
+        // While a skill grows its bar takes the place of the little house
+        const learning = p.practising?.some((x) => x.simId === sim.id) ?? false;
+        rig.marker.visible = isSelected && !learning;
+        if (isSelected || learning) {
           const mood = getSimMood(sim);
           const pMat = rig.marker.material as THREE.MeshPhysicalMaterial;
           pMat.color.set(mood.color);
@@ -5129,6 +5219,25 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
     }
 
+    function updateSkillBars() {
+      const list = propsRef.current.practising;
+      if (!list?.length) return;
+      const w = container?.clientWidth || window.innerWidth;
+      const h = container?.clientHeight || window.innerHeight;
+      for (const item of list) {
+        const el = skillElsRef.current.get(item.simId);
+        const rig = sceneObjectsRef.current.simMap.get(item.simId)?.rig;
+        if (!el || !rig) continue;
+        rig.marker.getWorldPosition(_projVec).project(camera);
+        const seen = rig.root.visible && _projVec.z <= 1;
+        el.style.visibility = seen ? 'visible' : 'hidden';
+        if (!seen) continue;
+        const sx = (_projVec.x * 0.5 + 0.5) * w;
+        const sy = (-_projVec.y * 0.5 + 0.5) * h;
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -60%)`;
+      }
+    }
+
     function updateFloatingFeedbacks() {
       const fbs = propsRef.current.floatingFeedbacks;
       if (fbs.length === 0) return;
@@ -5175,6 +5284,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       if (composer) composer.render();
       else renderer.render(scene, camera);
       updatePins();
+      updateSkillBars();
       updateFloatingFeedbacks();
       if (isSoftwareGl) {
         afterDraw(tick);
@@ -5234,6 +5344,35 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             >
               <span aria-hidden>{pin.icon}</span>
             </button>
+          ))}
+        </div>
+      )}
+
+      {!!props.practising?.length && (
+        <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+          {props.practising.map((s) => (
+            <div
+              key={s.simId}
+              ref={(node) => {
+                if (node) skillElsRef.current.set(s.simId, node);
+                else skillElsRef.current.delete(s.simId);
+              }}
+              role="progressbar"
+              aria-label={`${s.label}: рівень ${s.level + 1}`}
+              aria-valuenow={Math.floor(s.pct)}
+              style={{ visibility: 'hidden' }}
+              className="absolute top-0 left-0 flex items-center gap-1.5 h-6 px-2 rounded-full bg-[#101b1a]/92 border border-white/25 shadow-lg text-[12px] leading-none font-extrabold text-white tabular-nums will-change-transform"
+            >
+              <span>{s.level}</span>
+              {/* A new key per level: the bar starts again from the left instead of running back */}
+              <span key={`${s.label}${s.level}`} className="block w-16 h-2.5 rounded-full bg-white/20 overflow-hidden">
+                <span
+                  className="block h-full rounded-full transition-[width] duration-500 ease-linear"
+                  style={{ width: `${s.pct}%`, backgroundColor: s.color }}
+                />
+              </span>
+              <span className="text-white/65">{s.level + 1}</span>
+            </div>
           ))}
         </div>
       )}

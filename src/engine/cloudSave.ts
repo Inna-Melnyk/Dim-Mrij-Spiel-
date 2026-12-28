@@ -82,6 +82,7 @@ export function sanitizeGameStateForCloud(state: GameState): GameState {
       name: houseName,
       furniture: (state.house.furniture ?? []).slice(0, 200),
       walls: (state.house.walls ?? []).slice(0, 350),
+      pictures: state.house.pictures?.slice(0, 60),
       floorTiles: state.house.floorTiles ?? {},
     },
   };
