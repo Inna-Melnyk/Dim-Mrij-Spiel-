@@ -707,7 +707,7 @@ export class Splashes {
     this.points.frustumCulled = false;
     this.points.visible = false;
     this.group.add(this.points);
-    const ring = new THREE.RingGeometry(0.86, 1, 40);
+    const ring = new THREE.RingGeometry(0.93, 1, 48);
     ring.rotateX(-Math.PI / 2);
     for (let i = 0; i < 24; i++) {
       const mesh = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: '#f2fdff', transparent: true, depthWrite: false }));
@@ -764,7 +764,7 @@ export class Splashes {
       r.mesh.visible = u < 1;
       if (u >= 1) continue;
       r.mesh.scale.setScalar(0.12 + r.size * Math.sqrt(u));
-      (r.mesh.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - u);
+      (r.mesh.material as THREE.MeshBasicMaterial).opacity = 0.19 * (1 - u);
     }
   }
 }
