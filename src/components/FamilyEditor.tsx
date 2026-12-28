@@ -3,6 +3,7 @@ import { Check, X } from 'lucide-react';
 import { memberRelationship } from '../engine/town';
 import { createNewSim } from '../engine/newSim';
 import { AGE_STAGE_META, getSimAgeGroup } from '../engine/lifecycle';
+import { soundEngine } from '../audio/soundEngine';
 import { FamilyStage } from '../three/familyStage';
 import { SimCharacter, SimRelationship } from '../types/game';
 import { CasDrawer } from './CasDrawer';
@@ -37,6 +38,10 @@ export const FamilyEditor: React.FC<Props> = ({ initial, note, onDone, onCancel 
   const hostRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<FamilyStage | null>(null);
 
+  useEffect(() => {
+    soundEngine.setCreating(true);
+    return () => soundEngine.setCreating(false);
+  }, []);
   useEffect(() => {
     if (!hostRef.current) return;
     const stage = new FamilyStage(hostRef.current, setSelected);

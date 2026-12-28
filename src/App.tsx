@@ -7,6 +7,7 @@ import { digPool, fillPool, isPoolThing, POOL_CELL_PRICE, POOL_ID, refundOf, set
 import { isRoofRectSupported, postHoldsRoof } from './engine/roofSupport';
 import { Flag, Home, Settings } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import { sceneSound } from './audio/sceneSound';
 import { soundEngine } from './audio/soundEngine';
 import { BuildPanel } from './ui/build/BuildPanel';
 import { applyTimeRules, awayPlace, MAX_CATCHUP_REAL_SEC, MAX_REAL_STEP_SEC, MEAL_TOTAL_MINUTES } from './engine/gameTime';
@@ -382,7 +383,6 @@ export default function App() {
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('isometric');
   const [cameraTrigger, setCameraTrigger] = useState(0);
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>(null);
-  const [muted, setMuted] = useState(false);
 
   const [buildTool, setBuildTool] = useState<BuildToolState>({
     kind: 'select',
@@ -1000,6 +1000,19 @@ export default function App() {
       ),
     [state.claimedEventIds, state.stats]
   );
+  // Music for the place the player is in
+  useEffect(() => {
+    soundEngine.setPlace(screen === 'town' ? 'town' : activeDrawer === 'cas' ? 'create' : mode === 'build' ? 'build' : 'home');
+  }, [screen, mode, activeDrawer]);
+  const isEvening = state.timeOfDay >= 20 || state.timeOfDay < 6;
+  useEffect(() => soundEngine.setEvening(isEvening), [isEvening]);
+  const letters = unreadMessages(state);
+  const lettersBefore = useRef(letters);
+  useEffect(() => {
+    if (letters > lettersBefore.current && screen === 'home') soundEngine.signal('message');
+    lettersBefore.current = letters;
+  }, [letters, screen]);
+
   const activeSim = useMemo(
     () => state.sims.find((s) => s.id === state.selectedSimId) ?? state.sims[0],
     [state.sims, state.selectedSimId]
@@ -1036,6 +1049,7 @@ export default function App() {
     // The label is kept for callers; the queue itself is shown as pictograms, so no toast is needed.
     (simId: string, actions: SimAction[], _queueNoticeLabel?: string) => {
       if (actions.length === 0) return;
+      sceneSound.answer(simId);
       setState((prev) => {
         const house = getActiveHouse(prev);
         return {
@@ -4727,11 +4741,6 @@ export default function App() {
           }}
           onLoadFromCloud={() => {
             void handleLoadFromCloud();
-          }}
-          muted={muted}
-          onToggleMute={() => {
-            soundEngine.muted = !muted;
-            setMuted(!muted);
           }}
           onSaveNow={() => {
             storageReadyRef.current = true;

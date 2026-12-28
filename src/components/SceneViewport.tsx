@@ -52,7 +52,9 @@ class AoVisibilityPass extends Pass {
     }
   }
 }
+import { sceneSound } from '../audio/sceneSound';
 import { soundEngine } from '../audio/soundEngine';
+import { seasonOf } from '../engine/seasons';
 import { cellsOf, isPoolThing, POOL_CELL_PRICE, POOL_ID, poolOf, shapeOf, snapToPool, strokeCells, waterCells, type PoolStroke } from '../engine/pool';
 import { buildMattress, flatGeometry, outlineOf, Splashes, tickPool, WATER_Y, type PoolCorner } from '../three/poolModel';
 import { climbOut, POOL_KINDS, poolPlace, startTrip, type PoolPlace, type Trip } from '../three/poolMotion';
@@ -226,6 +228,12 @@ const ROOF_GRID_Y = 2.42;
  * diffuse light instead of a bright circle on the floor under the fitting.
  */
 const CEILING_LIGHT_Y = 2.75;
+
+/** What a step on this floor sounds like */
+const FLOOR_SOUND = new Map<string, 'wood' | 'tile' | 'soft'>(
+  FLOOR_STYLES.map((f) => [f.id, /wood|herring|deck/.test(f.pattern) ? 'wood' : f.pattern === 'carpet' ? 'soft' : 'tile'])
+);
+const floorSound = (id: string) => FLOOR_SOUND.get(id) ?? 'tile';
 
 /**
  * Build-mode grid over the whole lot: a light tint, clearly visible cell lines (thin quads, so they
@@ -529,6 +537,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     walkRipple?: THREE.Mesh;
     walkRippleAge: number;
     furnitureMap: Map<string, { sig: string; group: THREE.Group }>;
+    /** Cells under a roof */
+    indoor?: Set<string>;
     simMap: Map<
       string,
       {
@@ -3048,6 +3058,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         so.doors = [];
 
         const indoorCells = getEnclosedIndoorCells(p.house);
+        so.indoor = indoorCells;
 
         // Hide static entrance flowers automatically wherever rooms or floor tiles are built
         for (const ft of so.flowerTuftItems) {
@@ -4202,6 +4213,18 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const safeDt = Math.max(0.001, Math.min(dt, 0.06));
       const limbDamp = 1 - Math.exp(-safeDt * 13);
       splashes.update(safeDt);
+      {
+        const e = camera.matrixWorld.elements;
+        const { x, z } = controls.target;
+        sceneSound.begin({
+          x, z, far: camera.position.distanceTo(controls.target), rx: e[0], rz: e[2],
+          paused: p.speed === 0, fast: p.speed, build: p.mode === 'build',
+          indoors: Boolean(so.indoor?.has(`${Math.floor(x)},${Math.floor(z)}`)),
+          hour: p.timeOfDay, weather, season: seasonOf(p.day ?? 1),
+        });
+        for (const pet of p.pets ?? [])
+          if (!pet.away) sceneSound.pet({ id: pet.id, kind: pet.kind, x: pet.x, z: pet.z, act: pet.act?.id, hungry: pet.needs.food < 25, loved: pet.needs.love > 70 });
+      }
 
       // Process older Sims (caregivers) first so newborns/infants can ride seamlessly in their arms on the same frame
       const orderedSims = p.sims
@@ -4921,6 +4944,22 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         } else if (!water && entry.walkBlend > 0.12 && !seat && Math.abs(liePitch) < 0.5) {
           kind = cidOnBelt ? kind : 'walk';
         }
+        if (rig.root.visible && !awayOffLot) {
+          const cell = `${Math.floor(entry.vx)},${Math.floor(entry.vz)}`;
+          const style = p.house.floorTiles[cell];
+          const speaksTo = sim.currentAction?.socialPayload;
+          sceneSound.sim({
+            id: sim.id, x: entry.vx, z: entry.vz, kind, since,
+            age: sim.appearance.ageGroup, gender: sim.appearance.gender,
+            emotion: getSimEmotion(sim, simHoursNow).id,
+            walk: entry.walkPhase, walking: entry.walkBlend > 0.3,
+            floor: style ? floorSound(style) : weather === 'snow' ? 'snow' : 'grass',
+            wet: Boolean(entry.wet), furnitureId: activeFurn?.instanceId, catalogId: activeFurn?.catalogId,
+            partner: speaksTo?.targetSimId, tone: speaksTo?.tone, skill: sim.skills.music?.level ?? 1,
+            asleep: isSimSleeping, selected: sim.id === p.selectedSimId, visitor: sim.isVisitor,
+            unhappy: isBabyStage && !activeBabyCare && Math.min(sim.needs.hunger, sim.needs.hygiene, sim.needs.energy, sim.needs.social) < 35,
+          });
+        }
         const pose = poseFor(kind, {
           t: water && poolT ? poolT : elapsed,
           phase: water?.phase,
@@ -5024,6 +5063,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           rig.leftBrow.rotation.z = 0;
           rig.rightBrow.rotation.z = 0;
           rig.mouth.scale.set(1, 1, 1);
+        }
+
+        const speaking = sceneSound.mouth(sim.id);
+        if (speaking !== null) {
+          rig.mouth.scale.y *= 0.8 + 2.6 * speaking;
+          rig.mouth.scale.x *= 1 - 0.22 * speaking;
         }
 
         const isSelected = sim.id === p.selectedSimId;
@@ -5136,6 +5181,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           fEntry.group.rotation.z += (targetRockZ - fEntry.group.rotation.z) * limbDamp;
         }
         const busy = busyFurniture.get(fid);
+        if (furnObj) {
+          const { x, z } = fEntry.group.position;
+          const c = furnObj.catalogId;
+          if (c === 'garden_fountain') sceneSound.loop(`thing ${fid}`, 'fountain', 0.6, { x, z });
+          else if (c === 'fireplace_hygge' || c === 'living_fireplace') sceneSound.loop(`thing ${fid}`, 'fire', 0.7, { x, z });
+          else if (c === 'bbq_grill' && busy) sceneSound.loop(`thing ${fid}`, 'fire', 0.5, { x, z });
+          else if (activeTvIds.has(fid)) sceneSound.tv(fid, { x, z });
+          if (p.fire?.furnitureId === fid) sceneSound.fire({ x, z }, p.house.furniture.some((f) => f.catalogId === 'smoke_detector'));
+        }
         if (ud.foam) (ud.foam as THREE.Group).visible = busy === 'bath';
         if (ud.guitar) (ud.guitar as THREE.Group).visible = busy !== 'guitar';
         if (ud.spray) {
@@ -5527,6 +5581,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       if (wantEnhanced !== enhanced) applyGraphicsMode(wantEnhanced);
       if (composer) composer.render();
       else renderer.render(scene, camera);
+      sceneSound.end();
       updatePins();
       updateSkillBars();
       updateFloatingFeedbacks();
@@ -5541,6 +5596,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     return () => {
       disposed = true;
       cancelAnimationFrame(frameId);
+      sceneSound.silence();
       gateVehicles.disposeAll();
       clearTimeout(frameId);
       window.removeEventListener('resize', onResize);
