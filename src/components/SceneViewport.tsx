@@ -56,10 +56,25 @@ import { soundEngine } from '../audio/soundEngine';
 import { getUiPrefs } from '../ui/uiPrefs';
 import { createRoomLightMask } from '../three/roomLightMask';
 import { ALWAYS_ON_AT_NIGHT_IDS, SWITCHABLE_LIGHT_IDS } from '../data/lighting';
-import { FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
+import { CATALOG_MAP, FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
 import { faceAt, freeFaces, sortPictures, sourceArt } from '../engine/gallery';
 import type { PictureSource, WallFace } from '../engine/gallery';
 import type { Practising } from '../engine/skills';
+import {
+  applyPose,
+  keepsPlace,
+  kindOf,
+  LOOSE_CHAIRS,
+  poseFor,
+  SEATS,
+  sitsDown,
+  strideOf,
+  workSpot,
+  type Kind,
+  type Seat,
+} from '../three/simMotion';
+import { SWING_PIVOT_Y } from '../three/modelsExtra';
+import { holdProp, layItem } from '../three/simProps';
 import { buildFramedPicture, buildFreeSpot, PICTURE_Y } from '../three/gallery';
 import {
   canPlaceDoorOnWall,
@@ -396,11 +411,8 @@ function appearanceSig(appearance: object): string {
   return sig;
 }
 
-// Sim rig proportions used for sitting (body units, see buildSimRig in three/models.ts)
-const SIT_HIP_Y = 0.74; // leg pivot height
-const SIT_PELVIS_BOTTOM = 0.655; // lowest point of the hips
-const SIT_THIGH_LEN = 0.35;
-const SIT_SHIN_LEN = 0.392; // knee to sole
+/** How tall people are at each age (see buildSimCharacterModel) */
+const AGE_SCALE: Record<string, number> = { newborn: 0.28, infant: 0.34, toddler: 0.5, child: 0.72, teen: 0.9, elder: 0.97 };
 
 const _vec3A = new THREE.Vector3();
 const _skyDayTop = new THREE.Color('#4a90d9');
@@ -519,6 +531,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         vPitch: number;
         walkPhase: number;
         walkBlend: number;
+        /** Speed over the ground in body lengths, smoothed */
+        pace: number;
+        /** What the Sim is doing and for how many seconds */
+        stage: string;
+        since: number;
+        /** The seat taken on a piece of furniture */
+        slot?: { id: string; n: number };
+        slotFor?: string;
+        bedSide?: number;
         inited: boolean;
       }
     >;
@@ -1093,7 +1114,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       /**
        * Touch strokes wait before painting anything: the first finger of a two-finger zoom or
        * rotate lands a moment before the second one and must not paint the wall under it.
-       * Set while waiting; null once the stroke is committed.
+       * Set while waiting; null once the stroke is commiddled.
        */
       pending: { faces: Array<{ wallId: string; side: 'A' | 'B' }>; startMs: number; startX: number; startY: number } | null;
     } | null = null;
@@ -3902,6 +3923,20 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const activeTvIds = new Set<string>();
       const activeDeskIds = new Set<string>();
       const rockingCribIds = new Set<string>();
+      const busyFurniture = new Map<string, Kind>();
+      const floaters = new Map<string, { drift: number; bob: number; z: number }>();
+      const riddenIds = new Set<string>();
+      const easelTurn = new Map<string, number>();
+      // Who is being talked to, hugged…: they answer with their own movement
+      const reactions = new Map<string, { kind: Kind; from: string }>();
+      for (const s of p.sims) {
+        const act = s.currentAction;
+        const to = act?.socialPayload?.targetSimId;
+        if (!act || !to || (s.path?.length ?? 0) > 0) continue;
+        const k = kindOf({ id: act.id, animation: act.animation, hobbyKind: act.hobbyKind, socialId: act.socialPayload?.defId ?? act.id }, undefined);
+        const back: Kind = /^(hug|kiss|slowdance|dance)$/.test(k) ? k : k === 'argue' ? 'defend' : k === 'backrub' ? 'relaxing' : 'listen';
+        reactions.set(to, { kind: back, from: s.id });
+      }
       const activeBabyCareByBabyId = new Map<
         string,
         {
@@ -3956,6 +3991,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             vPitch: prevEntry ? prevEntry.vPitch : 0,
             walkPhase: prevEntry ? prevEntry.walkPhase : simIdx * 1.3,
             walkBlend: prevEntry ? prevEntry.walkBlend : 0,
+            pace: prevEntry ? prevEntry.pace : 0,
+            stage: prevEntry ? prevEntry.stage : '',
+            since: prevEntry ? prevEntry.since : 0,
+            slot: prevEntry?.slot,
+            slotFor: prevEntry?.slotFor,
+            bedSide: prevEntry?.bedSide,
             inited: Boolean(prevEntry?.inited),
           };
           so.simMap.set(sim.id, entry);
@@ -3990,11 +4031,44 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         let posZ = sim.z;
         let rotY = sim.rotationY;
         let liePitch = 0;
-        let sitBodyY = 0;
-        // How far the thighs tilt down from horizontal so the feet reach the floor when sitting
-        let sitLegDrop = 0;
         let curlLegsInCrib = false;
         let headYawTarget = 0;
+        const reaction = !isMoving && !sim.currentAction ? reactions.get(sim.id) : undefined;
+        const partnerId = reaction?.from ?? sim.currentAction?.socialPayload?.targetSimId;
+        let kind: Kind = isMoving
+          ? 'walk'
+          : reaction
+          ? reaction.kind
+          : kindOf(
+              !sim.currentAction ? undefined : {
+                id: sim.currentAction.id,
+                animation: sim.currentAction.animation,
+                hobbyKind: sim.currentAction.hobbyKind,
+                socialId: sim.currentAction.socialPayload ? sim.currentAction.socialPayload.defId ?? sim.currentAction.id : undefined,
+              },
+              activeFurn?.catalogId
+            );
+        // How long this has been going on (somebody we have just met has been at it for ages)
+        const stage = `${kind}|${activeFurn?.instanceId ?? ''}`;
+        if (entry.stage !== stage) {
+          entry.since = entry.inited ? 0 : 99;
+          entry.stage = stage;
+        } else entry.since += safeDt;
+        const since = entry.since;
+        if (!activeFurn) {
+          entry.slot = undefined;
+          entry.bedSide = undefined;
+        } else if (entry.slot && entry.slotFor !== activeFurn.instanceId) {
+          entry.slot = undefined;
+          entry.bedSide = undefined;
+        }
+        entry.slotFor = activeFurn?.instanceId;
+        const cidOnBelt = activeFurn?.catalogId === 'treadmill_pro';
+        let seat: Seat | null = null as Seat | null;
+        let workAhead = { y: 0.95, z: 0.45 };
+        let panAhead: { x: number; y: number; z: number } | null = null;
+        let canvasY = 1.2;
+        let pushDown = 0;
 
         const mountLocal = (lx: number, ly: number, lz: number, rotOffset: number) => {
           if (!activeFurn) return;
@@ -4015,20 +4089,6 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           rotY = fRot + rotOffset;
         };
 
-        /**
-         * Sit ON a seat whose top surface is `seatTopY` above the floor (measured from the furniture
-         * models). The bottom of the rig's pelvis sits 0.655 body units above its feet and is scaled
-         * by age, so a toddler and an adult both rest on the cushion instead of sinking into it.
-         * Thighs then tilt down a little (up to ~17 degrees) so the feet get closer to the floor.
-         */
-        const sitOn = (seatTopY: number) => {
-          sitBodyY = seatTopY + 0.008 - SIT_PELVIS_BOTTOM * simHeightScale;
-          const hipAboveFloor = SIT_HIP_Y * simHeightScale + sitBodyY;
-          const footGap = hipAboveFloor - SIT_SHIN_LEN * simHeightScale;
-          sitLegDrop = Math.asin(Math.max(0, Math.min(0.29, footGap / (SIT_THIGH_LEN * simHeightScale))));
-        };
-
-        const slotSign = simIdx % 2 === 0 ? -1 : 1;
         const simAge = sim.appearance.ageGroup ?? 'young_adult';
         const isNewborn = simAge === 'newborn';
         const isInfant = simAge === 'infant';
@@ -4057,20 +4117,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           rotY = fRot + rotOffset;
         };
 
-        const simHeightScale =
-          simAge === 'newborn'
-            ? 0.28
-            : simAge === 'infant'
-            ? 0.34
-            : simAge === 'toddler'
-            ? 0.5
-            : simAge === 'child'
-            ? 0.72
-            : simAge === 'teen'
-            ? 0.9
-            : simAge === 'elder'
-            ? 0.97
-            : 1.0;
+        const simHeightScale = AGE_SCALE[simAge] ?? 1;
         const simHeadScale =
           simAge === 'newborn'
             ? 1.24
@@ -4136,13 +4183,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             posY =
               activeBabyCare.caregiverY +
               activeBabyCare.caregiverBodyY +
-              0.885 * activeBabyCare.caregiverScale;
+              0.92 * activeBabyCare.caregiverScale;
             rotY = activeBabyCare.caregiverRotY + Math.PI / 2;
             liePitch = -Math.PI / 2 + (activeBabyCare.kind === 'rock' ? 0.2 : 0.34);
           } else if (activeBabyCare && activeBabyCare.kind === 'tummy_time') {
             // Belly-down on the floor facing the kneeling caregiver
-            posX = activeBabyCare.caregiverX + Math.sin(activeBabyCare.caregiverRotY) * 0.56;
-            posZ = activeBabyCare.caregiverZ + Math.cos(activeBabyCare.caregiverRotY) * 0.56;
+            posX = activeBabyCare.caregiverX + Math.sin(activeBabyCare.caregiverRotY) * 0.6;
+            posZ = activeBabyCare.caregiverZ + Math.cos(activeBabyCare.caregiverRotY) * 0.6;
             posY = 0.078;
             rotY = activeBabyCare.caregiverRotY + Math.PI;
             liePitch = Math.PI / 2 - 0.1;
@@ -4190,20 +4237,69 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             }
           } else {
             // Crawling infant moving across the floor!
-            posY = 0.088;
-            liePitch = Math.PI / 2 - 0.12;
+            posY = 0.15;
+            liePitch = Math.PI / 2 - 0.05;
           }
         } else if (activeFurn) {
           const cid = activeFurn.catalogId;
-          if (anim === 'sleep' && (cid === 'bed_double' || cid === 'bed_queen')) {
+          const fp = getFurnitureFootprint(cid, activeFurn.gridX, activeFurn.gridZ, activeFurn.rotation);
+          const fRot = (activeFurn.rotation * Math.PI) / 2;
+          const cosR = Math.cos(fRot);
+          const sinR = Math.sin(fRot);
+          const offX = sim.x - (activeFurn.gridX + fp.w / 2);
+          const offZ = sim.z - (activeFurn.gridZ + fp.d / 2);
+          // Where the Sim came from, seen from the furniture (+z = its front)
+          const ax = offX * cosR - offZ * sinR;
+          const az = offX * sinR + offZ * cosR;
+          const turned = activeFurn.rotation % 2 === 1;
+          const hw = (turned ? fp.d : fp.w) / 2;
+          const hd = (turned ? fp.w : fp.d) / 2;
+          const isBedLike = cid.startsWith('bed_');
+          busyFurniture.set(activeFurn.instanceId, kind);
+
+          // The first place nobody else has taken
+          const takeSlot = (id: string, count: number) => {
+            if (entry.slot?.id === id) return entry.slot.n;
+            const taken = new Set<number>();
+            for (const o of so.simMap.values()) if (o !== entry && o.slot?.id === id) taken.add(o.slot.n);
+            let n = 0;
+            while (n < count && taken.has(n)) n++;
+            entry.slot = { id, n };
+            return n;
+          };
+          const sitAt = (furn: typeof activeFurn, st: Seat) => {
+            // Shorter legs: sit closer to the edge, so the knees still bend over it
+            const fwd = st.wide ? 0 : 0.35 * (1 - simHeightScale) * (st.table ? 0.5 : 1);
+            mountToFurnLocal(furn, st.x + Math.sin(st.rot) * fwd, 0, st.z + Math.cos(st.rot) * fwd, st.rot);
+            seat = st;
+          };
+          const bedEdge = (): Seat => {
+            const top = cid === 'bed_kids' ? 0.45 : cid === 'bed_single' ? 0.54 : 0.59;
+            const side = Math.sign(ax) || 1;
+            return Math.abs(ax) > hw - 0.05
+              ? { x: side * (hw - 0.18), z: 0.2, top, rot: (side * Math.PI) / 2 }
+              : { x: Math.max(-hw + 0.45, Math.min(hw - 0.45, ax)), z: hd - 0.2, top, rot: 0 };
+          };
+
+          if (anim === 'sleep' && isBedLike && since < 0.9) {
+            // First sits down on the edge, then lies down
+            sitAt(activeFurn, bedEdge());
+            kind = 'sit';
+          } else if (anim === 'sleep' && (cid === 'bed_double' || cid === 'bed_queen')) {
             // Tucked cozily INSIDE bed on mattress sheet, head cleanly ON TOP of pillow, body under duvet!
-            sleepingBedIds.add(activeFurn.instanceId);
-            mountSleepingOnBed(slotSign * 0.44, 0.645, -0.58);
+            if (since > 1.7) sleepingBedIds.add(activeFurn.instanceId);
+            const half = takeSlot(activeFurn.instanceId, 2) === 0 ? 1 : -1;
+            // Alone: the nearer half. Two: one each
+            if (entry.bedSide === undefined) entry.bedSide = Math.abs(ax) > hw - 0.05 ? Math.sign(ax) : half;
+            for (const o of so.simMap.values()) {
+              if (o !== entry && o.slot?.id === activeFurn.instanceId && o.bedSide === entry.bedSide && entry.slot!.n > o.slot.n) entry.bedSide = -entry.bedSide;
+            }
+            mountSleepingOnBed(entry.bedSide * 0.44, 0.645, -0.58);
           } else if (anim === 'sleep' && cid === 'bed_single') {
-            sleepingBedIds.add(activeFurn.instanceId);
+            if (since > 1.7) sleepingBedIds.add(activeFurn.instanceId);
             mountSleepingOnBed(0, 0.61, -0.6);
           } else if (anim === 'sleep' && cid === 'bed_kids') {
-            sleepingBedIds.add(activeFurn.instanceId);
+            if (since > 1.7) sleepingBedIds.add(activeFurn.instanceId);
             mountSleepingOnBed(0, 0.515, -0.58);
           } else if (anim === 'sleep' && (cid === 'baby_crib' || cid === 'baby_bassinet')) {
             // A toddler napping in the crib: lie along the crib with the head on its pillow
@@ -4242,82 +4338,101 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             const lx = 0.66 - (headLocalY * cosA - baseHeadZ * sinA) * simHeightScale;
             mountLocal(lx, ly, cid === 'sofa_lshape' ? -0.46 : 0.06, -Math.PI / 2);
             liePitch = -Math.PI / 2 + sofaAlpha;
-          } else if (anim === 'sit' && cid === 'sofa_modern') {
-            mountLocal(slotSign * 0.4, 0, 0.06, 0);
-            sitOn(0.47);
-          } else if (anim === 'sit' && cid === 'sofa_lshape') {
-            mountLocal(simIdx % 2 === 0 ? 0.36 : -0.48, 0, simIdx % 2 === 0 ? -0.44 : 0.16, 0);
-            sitOn(0.47);
-          } else if (anim === 'sit' && cid === 'armchair_fjord') {
-            mountLocal(0, 0, 0.06, 0);
-            sitOn(0.45);
-          } else if (anim === 'sit' && (cid === 'armchair_classic' || cid === 'pouf_round' || cid === 'dining_chair' || cid === 'bar_stool')) {
-            mountLocal(0, 0, cid === 'armchair_classic' ? 0.06 : 0, 0);
-            sitOn(cid === 'pouf_round' ? 0.4 : cid === 'armchair_classic' ? 0.5 : 0.505);
-          } else if (anim === 'sit' && (cid === 'loveseat' || cid === 'garden_swing')) {
-            mountLocal(slotSign * 0.37, 0, 0.06, 0);
-            sitOn(cid === 'garden_swing' ? 0.66 : 0.46);
-          } else if (anim === 'sit' && cid === 'picnic_table') {
-            mountLocal(slotSign * 0.4, 0, 0.45, Math.PI);
-            sitOn(0.46);
-          } else if (anim === 'sit' && cid === 'toilet_classic') {
-            mountLocal(0, 0, 0.08, 0);
-            sitOn(0.44);
-          } else if ((anim === 'type' || anim === 'sit') && cid === 'school_desk') {
-            // Sit in front of the school desk, legs clear of the drawer pedestal on the left
-            mountLocal(0.14, 0, 0.44, Math.PI);
-            sitOn(0.443);
-          } else if (anim === 'sit' && cid === 'toddler_potty') {
-            mountLocal(0, 0, 0.01, 0);
-            sitOn(0.255); // top of the seat ring, not the bowl inside
-          } else if (anim === 'type' && cid === 'desk_simple') {
-            mountLocal(0, 0, 0.28, Math.PI);
-            sitOn(0.475);
-          } else if (anim === 'sit' && cid === 'outdoor_bench') {
-            mountLocal(slotSign * 0.4, 0, 0.06, 0);
-            sitOn(0.475);
-          } else if ((anim === 'sit' || anim === 'eat') && cid === 'dining_table') {
-            mountLocal(slotSign * 0.46, 0, 0.46, Math.PI);
-            sitOn(0.475);
-          } else if ((anim === 'sit' || anim === 'eat') && cid === 'patio_table') {
-            if (simIdx % 2 === 0) mountLocal(0, 0, 0.72, Math.PI);
-            else mountLocal(0.72, 0, 0, -Math.PI / 2);
-            sitOn(0.47);
-          } else if ((anim === 'sit' || anim === 'type' || anim === 'play') && cid === 'desk_computer') {
-            mountLocal(-0.1, 0, 0.4, Math.PI);
-            sitOn(0.505);
-          } else if ((anim === 'sit' || anim === 'play') && cid === 'piano_grand') {
-            mountLocal(0, 0, 0.76, Math.PI);
-            sitOn(0.525);
-          } else if (anim === 'sit' && cid === 'toilet_modern') {
-            mountLocal(0, 0, 0.08, 0);
-            sitOn(0.48);
-          } else if (anim === 'wash' && cid === 'bathtub_spa') {
-            mountLocal(-0.24, 0.06, 0, Math.PI / 2);
-            sitBodyY = -0.34;
-          } else if (anim === 'wash' && cid === 'shower_cabin') {
-            mountLocal(0, 0.1, 0, 0);
-          } else if (anim === 'swim' && cid === 'outdoor_pool') {
-            const swimAng = elapsed * 0.65 + simIdx * 2.1;
-            mountLocal(Math.cos(swimAng) * 0.58, 0.22, Math.sin(swimAng) * 0.26, -swimAng);
-            liePitch = Math.PI / 2 - 0.15;
-          } else if (anim === 'workout' && cid === 'treadmill_pro') {
-            mountLocal(0, 0.15, 0.06, Math.PI);
-          } else if (cid === 'bed_double' || cid === 'bed_queen' || cid === 'bed_single' || cid === 'bed_kids') {
-            // Sitting on edge of bed
-            mountLocal(0, 0, 0.72, 0);
-            sitOn(cid === 'bed_kids' ? 0.45 : cid === 'bed_single' ? 0.54 : 0.59);
+          } else if (kind === 'bath') {
+            // Small ones sit higher, so the head stays out of the water
+            const tub: Seat = { x: -0.2, z: 0, top: 0.14 + 0.34 * (1 - simHeightScale), rot: Math.PI / 2 };
+            sitAt(activeFurn, tub);
+            mountLocal(tub.x, 0, 0, tub.rot);
+          } else if (kind === 'shower' && cid === 'shower_cabin') {
+            mountLocal(0, 0.1, -0.02, 0);
+          } else if (cid === 'outdoor_pool') {
+            const lane = takeSlot(activeFurn.instanceId, 2) === 0 ? 0.34 : -0.34;
+            const len = 0.8 * simHeightScale;
+            if (kind === 'float') {
+              // On the back on an air mattress: the feet point the way the Sim looks
+              const drift = Math.sin(elapsed * 0.22 + lane * 4) * 0.09;
+              const bob = Math.sin(elapsed * 1.2 + lane * 5) * 0.012;
+              mountLocal(0.02 + len * Math.cos(drift), 0.45 + bob, lane - len * Math.sin(drift), Math.PI / 2 + drift);
+              liePitch = -Math.PI / 2 + 0.03;
+              if (since > 0.25) floaters.set(`${activeFurn.instanceId}:${lane > 0 ? 0 : 1}`, { drift, bob, z: lane });
+            } else {
+              // Laps: there, turn, back again
+              const cyc = ((elapsed + simIdx * 2.3) % 13) / 13;
+              const half = cyc < 0.5 ? cyc * 2 : (cyc - 0.5) * 2;
+              const reach = Math.max(0.22, 1.2 - 0.98 * simHeightScale);
+              const ease = (u: number) => u * u * (3 - 2 * u);
+              const go = ease(Math.min(1, half / 0.72));
+              const turn = ease(Math.max(0, (half - 0.72) / 0.28));
+              const dir = cyc < 0.5 ? 1 : -1;
+              const mid = dir * reach * (2 * go - 1);
+              const heading = (dir > 0 ? 0 : Math.PI) + turn * Math.PI;
+              const tuck = Math.sin(turn * Math.PI);
+              const middle = len + 0.25 * tuck * simHeightScale;
+              pushDown = tuck;
+              mountLocal(mid - Math.cos(heading) * middle, 0.12, lane * (1 - 0.85 * tuck) + Math.sin(heading) * middle, Math.PI / 2 + heading);
+              // The head stays above the water at any height
+              liePitch = Math.PI / 2 - Math.asin(Math.min(0.5, 0.29 / (1.46 * simHeightScale)));
+            }
+          } else if (cid === 'treadmill_pro') {
+            mountLocal(0, 0.135, 0.02, Math.PI);
+          } else if (kind === 'pushups' && CATALOG_MAP[cid]?.isWalkable) {
+            pushDown = 0.5 - 0.5 * Math.cos(elapsed * 2.6);
+            mountLocal(0, 0.08 * simHeightScale, -0.62 * simHeightScale, 0);
+            liePitch = Math.PI / 2 - (0.34 - 0.22 * pushDown);
+          } else if (CATALOG_MAP[cid]?.isWalkable) {
+            mountLocal(0, 0.03, 0, 0);
           } else {
-            // Standing interaction: face straight toward the furniture center!
-            const fp = getFurnitureFootprint(
-              activeFurn.catalogId,
-              activeFurn.gridX,
-              activeFurn.gridZ,
-              activeFurn.rotation
-            );
-            const fcx = activeFurn.gridX + fp.w / 2;
-            const fcz = activeFurn.gridZ + fp.d / 2;
-            rotY = Math.atan2(fcx - sim.x, fcz - sim.z);
+            const work = workSpot(cid);
+            const own = SEATS[cid];
+            if (sitsDown(kind, cid)) {
+              const n = own ? takeSlot(activeFurn.instanceId, own.length) : 0;
+              if (own?.[n]) sitAt(activeFurn, own[n]);
+              else if (isBedLike) sitAt(activeFurn, bedEdge());
+              else if (cid.includes('table') || cid === 'kitchen_counter') {
+                // A table without a seat of its own: a chair that stands next to it
+                let best: { furn: typeof activeFurn; d: number } | null = null;
+                for (const c of p.house.furniture) {
+                  if (!LOOSE_CHAIRS.has(c.catalogId)) continue;
+                  const dx = c.gridX + 0.5 - (activeFurn.gridX + fp.w / 2);
+                  const dz = c.gridZ + 0.5 - (activeFurn.gridZ + fp.d / 2);
+                  if (Math.abs(dx) > fp.w / 2 + 0.6 || Math.abs(dz) > fp.d / 2 + 0.6) continue;
+                  let used = false;
+                  for (const o of so.simMap.values()) if (o !== entry && o.slot?.id === c.instanceId) used = true;
+                  const d = Math.hypot(c.gridX + 0.5 - sim.x, c.gridZ + 0.5 - sim.z);
+                  if (!used && (!best || d < best.d)) best = { furn: c, d };
+                }
+                if (best) {
+                  entry.slot = { id: best.furn.instanceId, n: 0 };
+                  const st = SEATS[best.furn.catalogId][0];
+                  sitAt(best.furn, st);
+                  const toTable = Math.atan2(activeFurn.gridX + fp.w / 2 - posX, activeFurn.gridZ + fp.d / 2 - posZ) - rotY;
+                  if (Math.cos(toTable) > 0.35) seat = { ...st, table: work.y };
+                }
+              }
+            }
+            if (!seat) {
+              // Standing (or down on the floor) in front of it, close enough to reach
+              const sideOn = Math.abs(ax) > hw && Math.abs(az) <= hd + 0.02;
+              const face = sideOn ? (ax > 0 ? -Math.PI / 2 : Math.PI / 2) : az >= 0 ? Math.PI : 0;
+              const near = Math.max(Math.abs(ax) - hw, Math.abs(az) - hd) < 1.1;
+              if (near && !keepsPlace(kind) && cid !== 'tv_console') {
+                const gap = work.gap + (kind === 'blocks' ? 0.12 : 0);
+                const along = (v: number, h: number) => (h <= 0.5 ? 0 : Math.max(-h + 0.4, Math.min(h - 0.4, v)));
+                if (sideOn) mountLocal(Math.sign(ax) * (hw + gap), 0, along(az, hd), face);
+                else mountLocal(along(ax, hw), 0, (az >= 0 ? 1 : -1) * (hd + gap), face);
+                workAhead = { y: work.y / simHeightScale, z: work.reach / simHeightScale };
+              } else {
+                rotY = Math.atan2(-offX, -offZ);
+              }
+              if (cid === 'easel_art') {
+                easelTurn.set(activeFurn.instanceId, rotY + Math.PI);
+                const size = activeFurn.easelState?.size;
+                canvasY = 0.8 + 0.41 * (size === 'large' ? 1.36 : size === 'small' ? 0.62 : 1);
+              }
+              if (cid === 'kitchen_stove' && !sideOn && az > 0) {
+                panAhead = { x: 0.22 / simHeightScale, y: 1.0 / simHeightScale, z: (hd + work.gap - 0.18) / simHeightScale };
+              }
+            }
           }
 
           // When sitting on a sofa/armchair watching the TV, gently turn head toward the TV!
@@ -4343,6 +4458,26 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
         }
 
+        // Friends come close for a hug or a kiss
+        const partner = !isMoving && /^(hug|kiss|backrub|slowdance)$/.test(kind) ? p.sims.find((o) => o.id === partnerId) : undefined;
+        if (partner) {
+          const dx = partner.x - sim.x;
+          const dz = partner.z - sim.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 0.05 && d < 2) {
+            const small = partner.appearance.ageGroup === 'toddler' || partner.appearance.ageGroup === 'child';
+            const want = kind === 'hug' ? (small ? 0.36 : 0.3) : 0.38;
+            // The one who does it walks up; two of them share the way
+            const step = Math.max(0, d - want) * (reaction ? 0 : 1);
+            posX += (dx / d) * step;
+            posZ += (dz / d) * step;
+            rotY = Math.atan2(dx, dz);
+          }
+        }
+
+        // Turns the back for a massage
+        if (kind === 'relaxing') rotY += Math.PI;
+
         // Asleep with no bed under them: flat on the floor
         if (!isMoving && !activeFurn && !isBabyStage && anim === 'sleep') {
           liePitch = -Math.PI / 2;
@@ -4361,7 +4496,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           entry.vPitch = liePitch;
           entry.inited = true;
         } else {
-          const posRate = isHeldInArms ? 28 : isMoving ? 10.5 : 13.5;
+          // Settling down and getting up take a moment
+          const posRate = isHeldInArms ? 28 : isMoving ? 4.5 + 6 * Math.min(1, since / 0.5) : kind === 'swim' ? 12 : 5.5;
           const posAlpha = 1 - Math.exp(-safeDt * posRate);
           entry.vx += (posX - entry.vx) * posAlpha;
           entry.vy += (posY - entry.vy) * posAlpha;
@@ -4370,22 +4506,41 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           let rDiff = rotY - entry.vRotY;
           while (rDiff > Math.PI) rDiff -= Math.PI * 2;
           while (rDiff < -Math.PI) rDiff += Math.PI * 2;
-          entry.vRotY += rDiff * (1 - Math.exp(-safeDt * (isHeldInArms ? 26 : 11.5)));
-          entry.vPitch += (liePitch - entry.vPitch) * (1 - Math.exp(-safeDt * (isHeldInArms ? 22 : 10.5)));
+          entry.vRotY += rDiff * (1 - Math.exp(-safeDt * (isHeldInArms ? 26 : isMoving ? 9 : 7)));
+          entry.vPitch += (liePitch - entry.vPitch) * (1 - Math.exp(-safeDt * (isHeldInArms ? 22 : kind === 'pushups' ? 16 : 6)));
         }
 
-        const horizSpeed = Math.hypot(entry.vx - prevVx, entry.vz - prevVz) / safeDt;
-        const visualWalking = !isHeldInArms && !isLyingInCrib && (isMoving || horizSpeed > 0.25);
-        const targetWalkBlend = visualWalking ? Math.min(1, Math.max(0.32, horizSpeed / 2.4)) : 0;
-        entry.walkBlend += (targetWalkBlend - entry.walkBlend) * (1 - Math.exp(-safeDt * 10.5));
+        const horizSpeed = Math.hypot(entry.vx - prevVx, entry.vz - prevVz) / Math.max(0.001, dt);
+        const stepping = !isHeldInArms && !isLyingInCrib && !seat && Math.abs(liePitch) < 0.5;
+        const visualWalking = isMoving || (stepping && horizSpeed > 0.25);
+        const beltSpeed = cidOnBelt ? (kind === 'belt_run' ? 3.9 : kind === 'belt_walk' ? 1.5 : 0) : 0;
+        entry.pace += ((beltSpeed || horizSpeed / simHeightScale) - entry.pace) * (1 - Math.exp(-safeDt * 7));
+        const targetWalkBlend = beltSpeed ? 1 : visualWalking ? Math.min(1, entry.pace / 1.1) : 0;
+        entry.walkBlend += (targetWalkBlend - entry.walkBlend) * (1 - Math.exp(-safeDt * 9));
         if (entry.walkBlend > 0.02) {
-          entry.walkPhase += safeDt * (4.6 + Math.min(4.2, horizSpeed * 1.95));
+          // One cycle of steps for every stride of ground covered: the feet do not slide
+          const covered = beltSpeed ? beltSpeed * safeDt : (horizSpeed / simHeightScale) * dt;
+          entry.walkPhase = (entry.walkPhase + covered / strideOf(entry.pace)) % 1000;
         }
 
-        rig.root.position.set(entry.vx, entry.vy, entry.vz);
+        // Swing and rocking horse carry their rider along
+        const rideAngle =
+          seat && activeFurn && (kind === 'swing' || kind === 'ride')
+            ? ((so.furnitureMap.get(activeFurn.instanceId)?.group.userData.rideAngle as number | undefined) ?? 0)
+            : 0;
+        let rideY = 0;
+        let rideAhead = 0;
+        if (rideAngle && kind === 'swing') {
+          const y0 = entry.vy - 0.032 - SWING_PIVOT_Y;
+          const z0 = seat!.z;
+          rideY = y0 * Math.cos(rideAngle) - z0 * Math.sin(rideAngle) - y0;
+          rideAhead = y0 * Math.sin(rideAngle) + z0 * Math.cos(rideAngle) - z0;
+        }
+        if (since > 0.5 && seat && activeFurn && (kind === 'swing' || kind === 'ride')) riddenIds.add(activeFurn.instanceId);
+
+        rig.root.position.set(entry.vx + Math.sin(entry.vRotY) * rideAhead, entry.vy + rideY, entry.vz + Math.cos(entry.vRotY) * rideAhead);
         rig.root.rotation.y = entry.vRotY;
-        rig.bodyGroup.rotation.x = entry.vPitch;
-        rig.bodyGroup.position.x = 0;
+        rig.bodyGroup.rotation.x = entry.vPitch + (kind === 'ride' ? -rideAngle : rideAngle);
 
         // Show/hide hand-held food, ingredient & baby bottle props
         const carryProp = sim.carryingProp ?? sim.currentAction?.carryProp ?? 'none';
@@ -4394,25 +4549,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           !isMoving && sim.currentAction?.hobbyKind === 'baby_care' && Boolean(sim.currentAction.targetSimId);
         const careKind = isDoingBabyCare ? sim.currentAction?.babyCareKind ?? 'coo' : null;
         const isBottleFeeding = careKind === 'feed' || careKind === 'first_food';
-        rig.heldIngredients.visible = carryProp === 'ingredients';
-        rig.heldPlate.visible = carryProp === 'plate';
         rig.babyBottle.visible = isBottleFeeding;
         if (carryProp === 'plate') {
           (rig.heldPlateFood.material as THREE.MeshStandardMaterial).color.set(carryColor);
         }
-
-        // Compute smooth target limb poses and damp smoothly every frame
-        let tLeftLeg = 0;
-        let tRightLeg = 0;
-        let tLeftKnee = 0;
-        let tRightKnee = 0;
-        let tLeftArm = 0.04 * Math.sin(elapsed * 2);
-        let tRightArm = -0.04 * Math.sin(elapsed * 2);
-        let tLeftArmZ = 0;
-        let tRightArmZ = 0;
-        let tBodyY = 0;
-        let tBodySwayZ = 0;
-        let tBodyRollY = 0;
 
         // Peaceful deep sleep cycle: rests calmly on one side for ~30-44s, then smoothly turns (~3.6s) to the other side
         const isSimSleeping = isBabyStage
@@ -4444,292 +4584,81 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const sleepBreath = Math.sin(elapsed * 1.25 + simIdx * 1.1);
 
         if (isBabyStage) {
-          if (isHeldInArms) {
-            // Cozy curled posture in caregiver's arms
-            tLeftLeg = -0.35;
-            tRightLeg = -0.35;
-            tLeftKnee = 0.58;
-            tRightKnee = 0.58;
-            tLeftArm = -0.32 + Math.sin(elapsed * 2.5) * 0.08;
-            tRightArm = -0.32 - Math.sin(elapsed * 2.5) * 0.08;
-            tLeftArmZ = -0.18;
-            tRightArmZ = 0.18;
-          } else if (activeBabyCare?.kind === 'tummy_time') {
-            // Tummy time on floor: pushing gently on arms and kicking legs!
-            tLeftLeg = -0.2 + Math.sin(elapsed * 5.2) * 0.25;
-            tRightLeg = -0.2 - Math.sin(elapsed * 5.2) * 0.25;
-            tLeftKnee = 0.45 + Math.sin(elapsed * 5.2) * 0.2;
-            tRightKnee = 0.45 - Math.sin(elapsed * 5.2) * 0.2;
-            tLeftArm = -0.65;
-            tRightArm = -0.65;
-          } else if (isLyingInCrib || liePitch < -0.5) {
-            if (isSimSleeping) {
-              const turnRight = Math.max(0, sleepTurn);
-              const turnLeft = Math.max(0, -sleepTurn);
-              tLeftLeg = -0.14 - turnRight * 0.08;
-              tRightLeg = -0.14 - turnLeft * 0.08;
-              tLeftKnee = 0.34 + turnRight * 0.1;
-              tRightKnee = 0.34 + turnLeft * 0.1;
-              tLeftArm = -0.12 - turnRight * 0.1 + sleepBreath * 0.02;
-              tRightArm = -0.12 - turnLeft * 0.1 - sleepBreath * 0.02;
-              tBodyY = sleepBreath * 0.004 + sleepTurnVel * 0.004;
-              tBodyRollY = sleepTurn * 0.14;
-              tBodySwayZ = sleepTurn * 0.008;
-            } else {
-              // Awake & happy kicking in crib (especially when comforted, rocked, or smiled at!)
-              const kickSpeed = activeBabyCare ? 5.6 : 2.8;
-              const kickAmp = activeBabyCare ? 0.28 : 0.14;
-              tLeftLeg = -0.34 + Math.sin(elapsed * kickSpeed) * kickAmp;
-              tRightLeg = -0.34 - Math.sin(elapsed * kickSpeed) * kickAmp;
-              tLeftKnee = 0.56 + Math.sin(elapsed * kickSpeed) * (kickAmp * 0.9);
-              tRightKnee = 0.56 - Math.sin(elapsed * kickSpeed) * (kickAmp * 0.9);
-              tLeftArm = -0.45 + Math.sin(elapsed * 3.4) * (activeBabyCare ? 0.24 : 0.1);
-              tRightArm = -0.45 - Math.sin(elapsed * 3.4) * (activeBabyCare ? 0.24 : 0.1);
-            }
-          } else {
-            // Crawling infant on floor
-            const ph = entry.walkPhase * 1.15;
-            const crawlSwing = Math.sin(ph) * 0.45;
-            tLeftLeg = -0.4 + crawlSwing;
-            tRightLeg = -0.4 - crawlSwing;
-            tLeftKnee = 0.95;
-            tRightKnee = 0.95;
-            tLeftArm = -1.1 - crawlSwing * 0.7;
-            tRightArm = -1.1 + crawlSwing * 0.7;
-          }
-        } else if (isDoingBabyCare && careKind) {
-          if (careKind === 'feed' || careKind === 'first_food') {
-            // Cradling baby on left arm while right hand holds bottle to baby's mouth
-            tLeftArm = -1.08;
-            tLeftArmZ = -0.34;
-            tRightArm = -1.18 - Math.sin(elapsed * 2.6) * 0.06;
-            tRightArmZ = 0.34;
-            tBodySwayZ = Math.sin(elapsed * 1.6) * 0.035;
-            tBodyY = Math.sin(elapsed * 3.2) * 0.008;
-          } else if (careKind === 'rock') {
-            // Cradling baby across chest in both arms and swaying rhythmically
-            tLeftArm = -1.04 + Math.sin(elapsed * 2.2) * 0.04;
-            tLeftArmZ = -0.32;
-            tRightArm = -1.04 - Math.sin(elapsed * 2.2) * 0.04;
-            tRightArmZ = 0.32;
-            tLeftLeg = Math.sin(elapsed * 2.2) * 0.06;
-            tRightLeg = -Math.sin(elapsed * 2.2) * 0.06;
-            tLeftKnee = 0.1 + Math.abs(Math.sin(elapsed * 2.2)) * 0.08;
-            tRightKnee = 0.1 + Math.abs(Math.sin(elapsed * 2.2)) * 0.08;
-            tBodyY = -0.02 + Math.sin(elapsed * 4.4) * 0.022;
-            tBodySwayZ = Math.sin(elapsed * 2.2) * 0.085;
-          } else if (careKind === 'diaper') {
-            // Standing over crib/bassinet changing diaper with rhythmic alternating hands
-            tLeftArm = -0.82 + Math.sin(elapsed * 5.2) * 0.18;
-            tRightArm = -0.82 - Math.sin(elapsed * 5.2) * 0.18;
-            tBodyY = -0.02;
-          } else if (careKind === 'crib_rock') {
-            // Child (or teen+) gently rocking the crib rail with both hands
-            tLeftArm = -0.86 + Math.sin(elapsed * 3.8) * 0.12;
-            tRightArm = -0.86 + Math.sin(elapsed * 3.8) * 0.12;
-            tBodyY = Math.sin(elapsed * 3.8) * 0.014;
-            tBodySwayZ = Math.sin(elapsed * 3.8) * 0.042;
+          kind = isHeldInArms
+            ? 'baby_arms'
+            : activeBabyCare?.kind === 'tummy_time'
+            ? 'baby_tummy'
+            : isLyingInCrib || liePitch < -0.5
+            ? isSimSleeping
+              ? 'baby_asleep'
+              : 'baby_awake'
+            : 'baby_crawl';
+        } else if (careKind) {
+          kind =
+            careKind === 'feed' || careKind === 'first_food'
+              ? 'care_feed'
+              : careKind === 'rock'
+              ? 'care_rock'
+              : careKind === 'diaper'
+              ? 'care_crib'
+              : careKind === 'crib_rock'
+              ? 'care_cribrock'
+              : careKind === 'tummy_time'
+              ? 'care_tummy'
+              : 'care_coo';
+          if (careKind === 'crib_rock') {
             if (activeFurn) {
               rockingCribIds.add(activeFurn.instanceId);
             } else {
-              const targetBabyObj = p.sims.find((s) => s.id === sim.currentAction?.targetSimId);
+              const targetBabyObj = p.sims.find((o) => o.id === sim.currentAction?.targetSimId);
               const isTargetNb = targetBabyObj?.appearance.ageGroup === 'newborn';
+              const cribs = furnLookup(p.house.furniture).byCatalog;
               const fallbackCrib =
-                furnLookup(p.house.furniture).byCatalog.get(isTargetNb ? 'baby_bassinet' : 'baby_crib') ??
-                (furnLookup(p.house.furniture).byCatalog.get('baby_bassinet') ?? furnLookup(p.house.furniture).byCatalog.get('baby_crib'));
+                cribs.get(isTargetNb ? 'baby_bassinet' : 'baby_crib') ?? cribs.get('baby_bassinet') ?? cribs.get('baby_crib');
               if (fallbackCrib) rockingCribIds.add(fallbackCrib.instanceId);
             }
-          } else if (careKind === 'smile' || careKind === 'coo') {
-            // Smiling and gently waving/talking beside crib without picking baby up
-            tLeftArm = -0.22;
-            tRightArm = -1.08 + Math.sin(elapsed * 4.6) * 0.28;
-            tBodySwayZ = Math.sin(elapsed * 2.3) * 0.025;
-          } else if (careKind === 'tummy_time') {
-            // Kneeling warmly beside the infant on the floor
-            tLeftKnee = 1.15;
-            tRightKnee = 1.15;
-            tLeftLeg = -0.55;
-            tRightLeg = -0.55;
-            tBodyY = -0.34;
-            tLeftArm = -0.68 + Math.sin(elapsed * 3.2) * 0.16;
-            tRightArm = -0.68 - Math.sin(elapsed * 3.2) * 0.16;
           }
-        } else if (anim === 'walk' || (anim === 'idle' && entry.walkBlend > 0.08)) {
-          const wb = Math.max(entry.walkBlend, anim === 'walk' ? 0.45 : 0);
-          const ph = entry.walkPhase;
-          const isToddler = sim.appearance.ageGroup === 'toddler';
-          const walkLvl = sim.toddlerSkills?.walking?.level ?? 1;
-          const swing = Math.sin(ph) * (isToddler ? 0.38 : 0.46) * wb;
-          tLeftLeg = swing;
-          tRightLeg = -swing;
-          tLeftKnee = Math.max(0, -Math.sin(ph - 0.35)) * (isToddler ? 0.52 : 0.72) * wb;
-          tRightKnee = Math.max(0, Math.sin(ph - 0.35)) * (isToddler ? 0.52 : 0.72) * wb;
-          if (carryProp !== 'none') {
-            tLeftArm = -0.82;
-            tRightArm = -0.82;
-          } else if (isToddler && walkLvl <= 2) {
-            // Cute beginner toddler balance pose with arms slightly forward
-            tLeftArm = -0.45 - swing * 0.45;
-            tRightArm = -0.45 + swing * 0.45;
-          } else {
-            tLeftArm = -swing * 0.62;
-            tRightArm = swing * 0.62;
-          }
-          const swayAmp = isToddler ? Math.max(0.036, 0.125 - (walkLvl - 1) * 0.022) : 0.032;
-          tBodyY = Math.abs(Math.sin(ph)) * (isToddler ? 0.044 : 0.036) * wb;
-          tBodySwayZ = Math.sin(ph) * swayAmp * wb;
-        } else if (anim === 'workout') {
-          const run = Math.sin(elapsed * 14) * 0.68;
-          tLeftLeg = run;
-          tRightLeg = -run;
-          tLeftKnee = Math.max(0, -run) * 0.95;
-          tRightKnee = Math.max(0, run) * 0.95;
-          tLeftArm = -run * 0.8;
-          tRightArm = run * 0.8;
-          tBodyY = Math.abs(Math.sin(elapsed * 14)) * 0.075;
-        } else if (anim === 'dance') {
-          const beat = elapsed * 8.4;
-          tLeftLeg = Math.sin(beat) * 0.28;
-          tRightLeg = -Math.sin(beat) * 0.28;
-          tLeftKnee = 0.15;
-          tRightKnee = 0.15;
-          tLeftArm = -1.15 + Math.sin(beat) * 0.45;
-          tRightArm = -1.15 - Math.sin(beat) * 0.45;
-          rig.bodyGroup.position.x = Math.sin(beat * 0.5) * 0.06;
-          tBodyY = Math.abs(Math.sin(beat)) * 0.065;
-        } else if (anim === 'swim') {
-          const stroke = elapsed * 5.2;
-          tLeftLeg = Math.sin(stroke * 2) * 0.32;
-          tRightLeg = -Math.sin(stroke * 2) * 0.32;
-          tLeftKnee = 0.18;
-          tRightKnee = 0.18;
-          tLeftArm = -2.4 + Math.sin(stroke) * 0.65;
-          tRightArm = -2.4 + Math.cos(stroke) * 0.65;
-          tBodyY = Math.sin(stroke) * 0.025;
-        } else if (anim === 'sleep') {
-          // Calm sleeping posture that occasionally and smoothly turns to the other side
-          const turnRight = Math.max(0, sleepTurn);
-          const turnLeft = Math.max(0, -sleepTurn);
-          tLeftLeg = -0.02 - turnRight * 0.1;
-          tRightLeg = -0.02 - turnLeft * 0.1;
-          tLeftKnee = 0.05 + turnRight * 0.18;
-          tRightKnee = 0.05 + turnLeft * 0.18;
-          tLeftArm = -0.05 - turnRight * 0.1 + sleepBreath * 0.012;
-          tRightArm = -0.05 - turnLeft * 0.1 - sleepBreath * 0.012;
-          tLeftArmZ = 0.04 + turnRight * 0.04;
-          tRightArmZ = -0.04 - turnLeft * 0.04;
-          tBodyY = sleepBreath * 0.004 + sleepTurnVel * 0.004;
-          tBodyRollY = sleepTurn * 0.26;
-          tBodySwayZ = sleepTurn * 0.01;
-          if (curlLegsInCrib) {
-            // Knees drawn up so a toddler fits inside the crib instead of poking through its end
-            tLeftLeg = -0.95;
-            tRightLeg = -0.95;
-            tLeftKnee = 1.45;
-            tRightKnee = 1.45;
-          }
-        } else if (anim === 'eat') {
-          tLeftLeg = -Math.PI / 2 + sitLegDrop;
-          tRightLeg = -Math.PI / 2 + sitLegDrop;
-          tLeftKnee = Math.PI / 2 - sitLegDrop;
-          tRightKnee = Math.PI / 2 - sitLegDrop;
-          tLeftArm = -0.58;
-          const biteCycle = Math.sin(elapsed * 4.2);
-          tRightArm = -0.75 - Math.max(0, biteCycle) * 0.72;
-          tBodyY = sitBodyY || -0.22 * simHeightScale;
-        } else if (anim === 'type') {
-          tLeftLeg = -Math.PI / 2 + sitLegDrop;
-          tRightLeg = -Math.PI / 2 + sitLegDrop;
-          tLeftKnee = Math.PI / 2 - sitLegDrop;
-          tRightKnee = Math.PI / 2 - sitLegDrop;
-          tLeftArm = -0.82 + Math.sin(elapsed * 11) * 0.1;
-          tRightArm = -0.82 + Math.cos(elapsed * 12) * 0.1;
-          tBodyY = sitBodyY || -0.22 * simHeightScale;
-        } else if (anim === 'sit') {
-          tLeftLeg = -Math.PI / 2 + sitLegDrop;
-          tRightLeg = -Math.PI / 2 + sitLegDrop;
-          tLeftKnee = Math.PI / 2 - sitLegDrop;
-          tRightKnee = Math.PI / 2 - sitLegDrop;
-          tLeftArm = -0.35 + (lookAtFurn ? Math.sin(elapsed * 1.8) * 0.06 : 0);
-          tRightArm = -0.35 - (lookAtFurn ? Math.sin(elapsed * 1.8) * 0.06 : 0);
-          tBodyY = sitBodyY || -0.22 * simHeightScale;
-        } else if (anim === 'wash' && activeFurn?.catalogId === 'bathtub_spa') {
-          tLeftLeg = -1.38;
-          tRightLeg = -1.38;
-          tLeftKnee = 0.25;
-          tRightKnee = 0.25;
-          tLeftArm = -0.55 + Math.sin(elapsed * 3) * 0.15;
-          tRightArm = -0.55 - Math.sin(elapsed * 3) * 0.15;
-          tBodyY = sitBodyY;
-        } else if (anim === 'play' && (activeFurn?.catalogId === 'piano_grand' || activeFurn?.catalogId === 'desk_computer')) {
-          tLeftLeg = -Math.PI / 2 + sitLegDrop;
-          tRightLeg = -Math.PI / 2 + sitLegDrop;
-          tLeftKnee = Math.PI / 2 - sitLegDrop;
-          tRightKnee = Math.PI / 2 - sitLegDrop;
-          tLeftArm = -0.88 + Math.sin(elapsed * 9) * 0.15;
-          tRightArm = -0.88 + Math.cos(elapsed * 10) * 0.15;
-          tBodyY = sitBodyY || -0.22 * simHeightScale;
-        } else if (anim === 'cook' || anim === 'paint' || anim === 'play' || anim === 'garden' || anim === 'wash') {
-          tLeftKnee = anim === 'garden' ? 0.35 : 0;
-          tRightKnee = anim === 'garden' ? 0.35 : 0;
-          tLeftArm = -0.82 + Math.sin(elapsed * 6) * 0.18;
-          tRightArm = -0.82 + Math.cos(elapsed * 7) * 0.25;
-          tBodyY = anim === 'garden' ? -0.14 : 0;
-        } else if (anim === 'talk') {
-          tLeftArm = -0.38 + Math.sin(elapsed * 5) * 0.28;
-          tRightArm = -0.38 - Math.sin(elapsed * 5.3) * 0.28;
-        } else if (anim === 'hug') {
-          tLeftArm = -1.05 + Math.sin(elapsed * 3.5) * 0.1;
-          tRightArm = -1.05 + Math.sin(elapsed * 3.5) * 0.1;
-          tBodyY = Math.sin(elapsed * 3.5) * 0.025;
-        } else if (anim === 'flirt') {
-          tLeftArm = -0.25 + Math.sin(elapsed * 4) * 0.15;
-          tRightArm = -1.1 + Math.sin(elapsed * 6.5) * 0.35;
-          tBodyY = Math.abs(Math.sin(elapsed * 4)) * 0.025;
-        } else if (anim === 'argue') {
-          tLeftArm = -0.7 + Math.sin(elapsed * 12) * 0.48;
-          tRightArm = -0.7 - Math.sin(elapsed * 12) * 0.48;
-          rig.bodyGroup.position.x = Math.sin(elapsed * 18) * 0.025;
-          tBodyY = Math.abs(Math.sin(elapsed * 10)) * 0.03;
-        } else if (anim === 'meditate') {
-          tLeftLeg = -1.28;
-          tRightLeg = -1.28;
-          tLeftKnee = 1.68;
-          tRightKnee = 1.68;
-          tLeftArm = -0.46 + Math.sin(elapsed * 1.5) * 0.04;
-          tRightArm = -0.46 + Math.sin(elapsed * 1.5) * 0.04;
-          tBodyY = -0.34 + Math.sin(elapsed * 1.5) * 0.014;
-        } else if (anim === 'stargaze') {
-          tLeftArm = -0.14 + Math.sin(elapsed * 1.2) * 0.05;
-          tRightArm = -0.52 + Math.sin(elapsed * 0.9) * 0.14;
-          tBodySwayZ = Math.sin(elapsed * 0.85) * 0.018;
+        } else if (entry.walkBlend > 0.12 && !seat && Math.abs(liePitch) < 0.5) {
+          kind = cidOnBelt ? kind : 'walk';
         }
-
-        const bodyRollDamp = isSimSleeping ? 1 - Math.exp(-safeDt * 2.2) : limbDamp;
-        rig.leftLeg.rotation.x += (tLeftLeg - rig.leftLeg.rotation.x) * limbDamp;
-        rig.rightLeg.rotation.x += (tRightLeg - rig.rightLeg.rotation.x) * limbDamp;
-        rig.leftKnee.rotation.x += (tLeftKnee - rig.leftKnee.rotation.x) * limbDamp;
-        rig.rightKnee.rotation.x += (tRightKnee - rig.rightKnee.rotation.x) * limbDamp;
-        rig.leftArm.rotation.x += (tLeftArm - rig.leftArm.rotation.x) * limbDamp;
-        rig.rightArm.rotation.x += (tRightArm - rig.rightArm.rotation.x) * limbDamp;
-        rig.leftArm.rotation.z += (tLeftArmZ - rig.leftArm.rotation.z) * limbDamp;
-        rig.rightArm.rotation.z += (tRightArmZ - rig.rightArm.rotation.z) * limbDamp;
-        rig.bodyGroup.position.y += (tBodyY - rig.bodyGroup.position.y) * limbDamp;
-        rig.bodyGroup.rotation.y += (tBodyRollY - rig.bodyGroup.rotation.y) * bodyRollDamp;
-        rig.bodyGroup.rotation.z += (tBodySwayZ - rig.bodyGroup.rotation.z) * bodyRollDamp;
+        const pose = poseFor(kind, {
+          t: elapsed,
+          seed: simIdx * 1.37,
+          scale: simHeightScale,
+          since,
+          seat,
+          pan: panAhead,
+          work: workAhead,
+          walk: { phase: entry.walkPhase, speed: entry.pace, blend: entry.walkBlend },
+          age: simAge,
+          gendered: sim.appearance.outfitStyle === 'dress',
+          watching: Boolean(lookAtFurn) || Boolean(activeBabyCare),
+          carry: carryProp,
+          sleep: { side: sleepTurn, turning: kind === 'pushups' || kind === 'swim' ? pushDown : sleepTurnVel, breath: sleepBreath, curled: curlLegsInCrib },
+          canvas: canvasY,
+          other: partner ? (AGE_SCALE[partner.appearance.ageGroup ?? ''] ?? 1) / simHeightScale : 1,
+          toddlerWalk: sim.toddlerSkills?.walking?.level ?? 1,
+        });
+        applyPose(rig, pose, safeDt, { scale: simHeightScale, slowTurn: isSimSleeping });
+        holdProp(rig, pose.prop);
+        // Nobody goes to bed or into the bath with shoes on
+        rig.footwear(
+          activeFurn && sleepingBedIds.has(activeFurn.instanceId) && kind === 'sleep'
+            ? 'hidden'
+            : /^(bath|shower|swim|float)$/.test(kind) || (kind === 'sleep' && isSleepingOnPillow)
+            ? 'bare'
+            : 'shoes'
+        );
+        rig.swimwear(/^(bath|shower|swim|float)$/.test(kind));
+        layItem(rig, pose.item, pose.itemAt, carryColor);
+        rig.held?.parts[0].getObjectByName('stream')?.scale.setScalar(pose.stream ? 0.9 + 0.1 * Math.sin(elapsed * 21) : 0.001);
+        // What was carried here is put to use now
+        const handsFree = !pose.prop && !pose.item;
+        rig.heldIngredients.visible = carryProp === 'ingredients' && handsFree;
+        rig.heldPlate.visible = carryProp === 'plate' && handsFree;
 
         // Publish active caregiver world state so held babies match arms & sway on this exact frame!
         if (isDoingBabyCare && careKind && sim.currentAction?.targetSimId && !isBabyStage) {
-          const cgScale =
-            simAge === 'toddler'
-              ? 0.5
-              : simAge === 'child'
-              ? 0.72
-              : simAge === 'teen'
-              ? 0.9
-              : simAge === 'elder'
-              ? 0.97
-              : 1.0;
           activeBabyCareByBabyId.set(sim.currentAction.targetSimId, {
             kind: careKind,
             caregiverX: entry.vx,
@@ -4738,7 +4667,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             caregiverRotY: entry.vRotY,
             caregiverBodyY: rig.bodyGroup.position.y,
             caregiverSwayZ: rig.bodyGroup.rotation.z,
-            caregiverScale: cgScale,
+            caregiverScale: simHeightScale,
             cribId: activeFurn?.instanceId,
           });
         }
@@ -4746,44 +4675,19 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         // Expressive real-time facial animations driven by Sim's current emotion & sleep state
         const emo = getSimEmotion(sim, simHoursNow);
         const isAwakeBlink = ((elapsed + simIdx * 1.73) % 4.3) < 0.13;
-        const eyesClosed = isSimSleeping || anim === 'meditate' || isAwakeBlink;
+        const eyesClosed = isSimSleeping || pose.closeEyes || isAwakeBlink;
         rig.openEyes.visible = !eyesClosed;
         rig.closedEyes.visible = eyesClosed;
 
         const desiredHeadYaw = isSimSleeping
           ? sleepTurn * (isLyingInCrib ? 0.26 : 0.28)
-          : anim === 'meditate'
-          ? 0
-          : anim === 'stargaze'
-          ? Math.sin(elapsed * 0.65) * 0.24
-          : careKind === 'smile' || careKind === 'coo'
-          ? Math.sin(elapsed * 2.2) * 0.16
-          : lookAtFurn
-          ? headYawTarget + Math.sin(elapsed * 1.1) * 0.04
-          : Math.sin(elapsed * 1.4 + sim.x) * 0.09;
+          : (lookAtFurn ? headYawTarget : 0) + pose.headYaw;
         const desiredHeadPitch =
-          isBabyStage && activeBabyCare?.kind === 'tummy_time'
-            ? -0.62 - Math.sin(elapsed * 2.2) * 0.1
-            : isBabyStage && canInfantCrawl && isMoving
-            ? -0.58
-            : isDoingBabyCare
-            ? careKind === 'tummy_time'
-              ? 0.42
-              : 0.28
-            : isSimSleeping
+          isSleepingOnPillow || isSimSleeping
             ? (isSleepingOnPillow ? (isLyingInCrib ? 0.06 : 0.1) : 0.04) +
-              sleepBreath * 0.01 +
-              sleepTurnVel * 0.018
-            : isSleepingOnPillow
-            ? isLyingInCrib
-              ? 0.06
-              : 0.1
-            : anim === 'stargaze'
-            ? -0.42
-            : anim === 'meditate'
-            ? 0.08
-            : 0;
-        const desiredHeadRoll = isSimSleeping ? -sleepTurn * (isLyingInCrib ? 0.06 : 0.09) : 0;
+              (isSimSleeping ? sleepBreath * 0.01 + sleepTurnVel * 0.018 : 0)
+            : pose.headPitch;
+        const desiredHeadRoll = isSimSleeping ? -sleepTurn * (isLyingInCrib ? 0.06 : 0.09) : pose.headRoll;
         const desiredHeadZ = baseHeadZ + sleepHeadLiftZ;
         const headSleepDamp = isSimSleeping ? 1 - Math.exp(-safeDt * 2.4) : limbDamp;
         rig.headGroup.rotation.y += (desiredHeadYaw - rig.headGroup.rotation.y) * headSleepDamp;
@@ -4850,11 +4754,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             ? 0.72
             : anim === 'sleep'
             ? 1.15
-            : anim === 'meditate'
-            ? Math.min(1.65, standingMarkerY - 0.3)
-            : anim === 'sit' || anim === 'eat' || anim === 'type'
-            ? Math.min(1.85, standingMarkerY - 0.18)
-            : standingMarkerY;
+            : standingMarkerY + Math.min(0, rig.bodyGroup.position.y);
           rig.marker.position.y = baseMarkerY + Math.sin(elapsed * 3.2) * 0.075;
         }
       }
@@ -4928,6 +4828,47 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const isRocking = rockingCribIds.has(fid);
           const targetRockZ = isRocking ? Math.sin(elapsed * 3.8) * 0.048 : 0;
           fEntry.group.rotation.z += (targetRockZ - fEntry.group.rotation.z) * limbDamp;
+        }
+        const busy = busyFurniture.get(fid);
+        if (ud.foam) (ud.foam as THREE.Group).visible = busy === 'bath';
+        if (ud.guitar) (ud.guitar as THREE.Group).visible = busy !== 'guitar';
+        if (ud.spray) {
+          const spray = ud.spray as THREE.Group;
+          spray.visible = busy === 'shower';
+          if (spray.visible) spray.children.forEach((d, i) => (d.position.y = 1.76 - ((elapsed * 2.4 + i * 0.317) % 1) * 1.55));
+        }
+        // The bear itself is in somebody's arms
+        if (furnObj?.catalogId === 'teddy_bear') fEntry.group.scale.setScalar(busy === 'teddy' ? 0.001 : 1);
+        if (ud.floating) {
+          // The ring floats in the empty pool and waits on the edge while somebody is in the water
+          const ring = ud.floating as THREE.Mesh;
+          const aside = busy ? 1 : 0;
+          const move = 1 - Math.exp(-safeDt * 3);
+          ring.position.x += ((aside ? -1.3 : -1.02) - ring.position.x) * move;
+          ring.position.z += ((aside ? 0.78 : 0.5) - ring.position.z) * move;
+          ring.position.y += ((aside ? 0.46 : 0.36 + Math.sin(elapsed * 1.3) * 0.012) - ring.position.y) * move;
+          (ud.mattresses as THREE.Group[]).forEach((bed, n) => {
+            const f = floaters.get(`${fid}:${n}`);
+            bed.visible = Boolean(f);
+            if (!f) return;
+            bed.position.set(0.02, 0.365 + f.bob, f.z);
+            bed.rotation.y = f.drift;
+          });
+        }
+        if (ud.swing || furnObj?.catalogId === 'rocking_horse') {
+          const amp = (ud.rideAmp as number | undefined) ?? 0;
+          const wanted = riddenIds.has(fid) ? (ud.swing ? 0.2 : 0.11) : 0;
+          ud.rideAmp = Math.abs(wanted - amp) < 0.0005 ? wanted : amp + (wanted - amp) * (1 - Math.exp(-safeDt * 1.1));
+          ud.rideAngle = (ud.rideAmp as number) * Math.sin(elapsed * (ud.swing ? 2.1 : 4.2));
+          if (ud.swing) (ud.swing as THREE.Group).rotation.x = ud.rideAngle as number;
+          else fEntry.group.rotation.z = ud.rideAngle as number;
+        }
+        if (furnObj?.catalogId === 'easel_art') {
+          // The easel is turned towards whoever paints
+          const rest = (furnObj.rotation * Math.PI) / 2;
+          let d = (easelTurn.get(fid) ?? rest) - fEntry.group.rotation.y;
+          d = Math.atan2(Math.sin(d), Math.cos(d));
+          if (Math.abs(d) > 0.001) fEntry.group.rotation.y += d * (1 - Math.exp(-safeDt * 4));
         }
         if (ud.duvetResting && ud.duvetSleeping) {
           const isOccupied = sleepingBedIds.has(fid);

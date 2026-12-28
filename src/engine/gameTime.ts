@@ -146,7 +146,7 @@ const MINUTES_BY_ID: Record<string, number> = {
   run_workout: 45, lift_weights: 40, do_yoga: 45, stretch_rug: 20, swim_laps: 45, dance_stereo: 30,
   meditate_mat: 30, sunbathe: 60,
   // bath & care
-  bubble_bath: 45, quick_shower: 15, rain_shower: 15, wash_up: 10, skincare_routine: 20,
+  bubble_bath: 45, rain_shower: 15, wash_up: 10, skincare_routine: 20,
   dry_towel: 5, wash_hands_double: 5, wash_hands_kitchen: 10, load_dishes: 15,
   get_ready: 20, charm_mirror: 10, mirror_pose: 10, practice_speech: 30,
   // food & drinks outside the cooking chain
