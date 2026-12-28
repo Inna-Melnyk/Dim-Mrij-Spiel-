@@ -137,7 +137,7 @@ export const SLEEP_DECAY: Partial<Record<keyof SimNeeds, number>> = { bladder: 0
 /** Exact lengths for single interactions, by interaction id (prefix before the timestamp). */
 const MINUTES_BY_ID: Record<string, number> = {
   // screens & reading
-  watch_movie: 120, watch_cooking: 60, play_games: 60, chat_friends: 30, practice_coding: 90,
+  watch_movie: 120, watch_cooking: 60, play_games: 60, chat_friends: 30, meet_peer: 40, practice_coding: 90,
   read_novel: 60, read_logic: 60, read_bedside: 30, read_shelf: 45, write_notes: 60,
   // music & games
   play_guitar: 45, compose_song: 90, play_piano: 60, play_drums: 45, listen_music: 30,
@@ -179,7 +179,7 @@ const MINUTES_BY_ID: Record<string, number> = {
   admire_bassinet: 8, baby_feed: 14, baby_diaper: 10, baby_rock: 15, baby_coo: 10,
   baby_crib_rock: 12, baby_smile: 6, baby_tummy_time: 18, baby_first_food: 16,
   cafe_sit: 30, swing_ride: 25, slide_kids: 25, play_sand: 40, feed_ducks: 15, watch_pond: 20,
-  use_potty: 12, teach_walking: 22, teach_talking: 20, teach_potty: 18, teach_thinking: 20, teach_imagination: 20,
+  use_potty: 12, teach_walking: 30, teach_talking: 30, teach_potty: 20, teach_thinking: 30, teach_imagination: 30, soc_tod: 12,
   toddler_walk: 20, toddler_talk: 18, toddler_imagine: 20, toddler_potty: 12, toddler_blocks: 25,
   study_school_desk: 30, do_homework: 45, school_project: 65, help_homework: 35,
   // short social moments (the rest use their animation's length)
@@ -211,6 +211,7 @@ function realisticMinutes(action: SimAction): number | null {
   if (action.hobbyKind === 'daycare') return null; // until closing time
   if (/^(repair|craft|writing|mentor|pupil|book_[a-z]+|course_[a-z]+|clean|fire|steal|snowman|stumble|spy|lie_in|venue_[a-z]+|mood_[a-z]+|pet_[a-z]+)_\d/.test(action.id)) return null; // set by engine/homeCare.ts and the menus
   if (action.hobbyKind === 'outing') return null; // data/outings.ts
+  if (action.hobbyKind === 'toddler_lesson') return null; // as long as the grown-up goes on (engine/toddler.ts)
   if (action.hobbyKind === 'phone_call') return 15;
   if (action.hobbyKind === 'escort' || action.hobbyKind === 'escorted') return null; // engine/daycareTrips.ts
   if (action.hobbyKind === 'school_day') return null; // keeps child 360m / teen 270m schedule
@@ -318,11 +319,11 @@ export const practiceHoursForLevel = (level: number): number => Math.max(1, leve
 export const xpPerPracticeMinute = (level: number): number => 100 / (practiceHoursForLevel(level) * MINUTES_PER_HOUR);
 
 /**
- * Toddler skills (levels 1..5) grow faster than adult ones: half an hour of practice per level,
- * so 1->2 takes 30 min and 4->5 takes 2 h. Teaching with a parent is 1.5x, using a toy/potty 1.2x.
+ * Toddler skills (levels 1..5) grow faster than adult ones: an hour of practice per level,
+ * so 1->2 takes 1 h and 4->5 takes 4 h. Teaching with a parent is 1.5x, using a toy/potty 1.2x, alone 0.5x.
  */
 export function toddlerXpForMinutes(level: number, minutes: number, efficiency = 1): number {
-  const hours = Math.max(1, level) * 0.5;
+  const hours = Math.max(1, level);
   return (Math.max(0, minutes) * 100 * efficiency) / (hours * MINUTES_PER_HOUR);
 }
 

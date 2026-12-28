@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { TRAITS } from '../../data/traits';
 import type { TraitId } from '../../types/game';
+import { LEVEL_NOW } from '../../engine/toddler';
 import { SkillBar, SkillDetails } from '../SkillCard';
 import { SKILL_KEYS } from '../../engine/skills';
 import { WishesPanel } from './WishesPanel';
@@ -300,6 +301,9 @@ export const SimInfoPanel: React.FC<Props> = ({
                     />
                   ))}
                 </span>
+                {(k === 'walking' || k === 'talking') && (
+                  <span className="block mt-1 text-[11px] leading-tight text-slate-400">{LEVEL_NOW[k][prog.level - 1]}</span>
+                )}
               </div>
             );
           })}

@@ -104,8 +104,8 @@ const BY_ANIMATION: Partial<Record<SimAction['animation'], LucideIcon>> = {
 
 /** Picks a small pictogram for what the Sim is doing: food, computer, chair, sofa, bed, shower, work… */
 export function getActionIcon(action: SimAction, house: HouseLayout): LucideIcon {
-  if (action.hobbyKind === 'daycare' || action.hobbyKind === 'escort' || action.hobbyKind === 'escorted' || action.hobbyKind === 'baby_care' || action.hobbyKind === 'teach_toddler') return Baby;
-  if (action.hobbyKind === 'toddler_practice') {
+  if (action.hobbyKind === 'daycare' || action.hobbyKind === 'escort' || action.hobbyKind === 'escorted' || action.hobbyKind === 'baby_care' || action.hobbyKind === 'teach_toddler' || (action.hobbyKind === 'toddler_lesson' && !action.toddlerSkill)) return Baby;
+  if (action.hobbyKind === 'toddler_practice' || action.hobbyKind === 'toddler_lesson') {
     if (action.toddlerSkill === 'potty') return Toilet;
     if (action.toddlerSkill === 'walking') return Footprints;
     if (action.toddlerSkill === 'talking') return MessageCircle;

@@ -114,7 +114,7 @@ export const SEATS: Record<string, Seat[]> = {
   ],
   toilet_classic: [{ x: 0, z: 0.09, top: 0.46, rot: 0 }],
   toilet_modern: [{ x: 0, z: 0.1, top: 0.48, rot: 0 }],
-  toddler_potty: [{ x: 0, z: 0.01, top: 0.255, rot: 0 }],
+  toddler_potty: [{ x: 0, z: -0.15, top: 0.255, rot: 0 }],
   school_desk: [{ x: 0.14, z: 0.46, top: 0.443, rot: Math.PI, table: 0.77 }],
   desk_simple: [{ x: 0, z: 0.29, top: 0.475, rot: Math.PI, back: true, table: 0.77 }],
   desk_computer: [{ x: -0.1, z: 0.48, top: 0.505, rot: Math.PI, back: true, table: 0.8 }],
@@ -211,6 +211,16 @@ export type Kind = string;
 
 const BY_ID: Array<[RegExp, Kind]> = [
   [/^wave_/, 'wave'],
+  [/^teach_walking/, 'cheeron'],
+  [/^(teach_talking|soc_tod)/, 'teachtalk'],
+  [/^(teach_imagination)/, 'storytime'],
+  [/^(teach_potty)/, 'helplittle'],
+  [/^teach_thinking/, 'blocks'],
+  [/^lesson_potty/, 'toilet'],
+  [/^lesson_thinking/, 'blocks'],
+  [/^(lesson_talking|toddler_talk)/, 'prattle'],
+  [/^lesson_/, 'floor'],
+  [/^toddler_imagine/, 'prattle'],
   [/^(bubble_bath|bath_duck)/, 'bath'],
   [/^(rain_shower|sing_shower)/, 'shower'],
   [/^(float_pool|lie_mattress)/, 'float'],
@@ -363,7 +373,7 @@ export const keepsPlace = (kind: Kind) =>
   /^(stumble|spy|vent|cry|jump|giggle|strut|dream|fidget|idle|floor|talk|speech|mourn|sing|dance|stargaze|listen|teach|toss|breathe|puzzled|exercise|weights|eat|drink|read|phone|snack|cone|candles|extinguish|warmhands)$/.test(
     kind
   );
-export const onFloor = (kind: Kind) => kind === 'floor' || kind === 'blocks' || kind === 'meditate';
+export const onFloor = (kind: Kind) => /^(teachtalk|storytime|prattle)$/.test(kind) || kind === 'floor' || kind === 'blocks' || kind === 'meditate';
 
 // ---------------------------------------------------------------------------------------------
 // Tools
@@ -1769,6 +1779,37 @@ const MOVES: Record<Kind, Move> = {
     stand(p, m);
     hand(p, 1, 0.4 + 0.12 * sin(m.t * 7.5), 1.66, 0.12, true);
     p.headRoll = 0.06;
+  },
+  /** Down on one knee with open arms: come to me! */
+  cheeron(p, m) {
+    kneeling(p, m, 0.22);
+    const s = sin(m.t * 3.2);
+    sides.forEach((k, i) => hand(p, i as 0 | 1, k * (0.26 + 0.03 * s), 0.98 + 0.03 * s, 0.46, true));
+    p.headPitch = 0.22 + 0.05 * s;
+  },
+  helplittle(p, m) {
+    kneeling(p, m, 0.4);
+    const s = sin(m.t * 1.8);
+    sides.forEach((k, i) => hand(p, i as 0 | 1, k * 0.14, 0.94 + 0.03 * s * k, 0.42, true));
+    p.headPitch = 0.25 + 0.04 * s;
+  },
+  teachtalk(p, m) {
+    floorSit(p, m, 0.16);
+    gestures(p, m, 0.9);
+    p.headPitch += 0.2;
+  },
+  storytime(p, m) {
+    floorSit(p, m, 0.1);
+    reading(p, m);
+    // Looks up from the book at the listener now and then
+    p.headPitch *= 1 - pulse(m.t, 6, 1.8, m.seed);
+  },
+  /** A little one sitting on the floor and telling something with both hands */
+  prattle(p, m) {
+    floorSit(p, m, 0.02);
+    gestures(p, m, 1.2);
+    p.headPitch -= 0.14;
+    p.bodyY += 0.006 * abs(sin(m.t * 4.2));
   },
   listen(p, m) {
     stand(p, m);

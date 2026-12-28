@@ -32,6 +32,8 @@ export interface HeardSim {
   asleep: boolean;
   selected?: boolean;
   visitor?: boolean;
+  /** How well a toddler talks, 1..5 */
+  speech?: number;
   /** A little one who needs something */
   unhappy?: boolean;
 }
@@ -71,6 +73,8 @@ interface Mind {
   next: number;
   n: number;
   speech?: Speech;
+  /** How well a toddler talks */
+  words?: number;
 }
 
 const LOOP_OF: Record<string, [name: string, gain: number, rate?: number]> = {
@@ -114,7 +118,7 @@ const BEATS: Record<string, [name: string, every: number, vary: number, gain: nu
   bath: ['stroke', 3.2, 2.4, 0.3],
   blocks: ['pop', 2.2, 1.6, 0.5],
 };
-const TALKS = /^(talk|flirt|argue|speech|teach|phone|comfort|joke|gossip)$/;
+const TALKS = /^(teachtalk|storytime|prattle|cheeron|talk|flirt|argue|speech|teach|phone|comfort|joke|gossip)$/;
 const MOOD: Partial<Record<SimEmotionId, Mood>> = {
   happy: 'happy',
   excited: 'excited',
@@ -357,6 +361,13 @@ class SceneSound {
     if (t < m.next) return;
     const again = (every: number, vary: number) => (m.next = t + every + Math.random() * vary);
 
+    m.words = s.speech;
+    if (s.age === 'toddler' && !s.asleep && !TALKS.test(s.kind) && (s.unhappy || s.speech! <= 2)) {
+      // Cries for whatever it cannot name yet
+      if (s.unhappy) again(this.speak(m, s.speech! <= 2 ? babyCry(m.voice, ++m.n) : say(m.voice, 'sad', 'no', 1, ++m.n), s, 0.55) + 3, 5);
+      else again(this.speak(m, babble(m.voice, ++m.n), s, 0.4) + 8, 12);
+      return;
+    }
     if (s.age === 'newborn' || s.age === 'infant') {
       if (s.asleep) again(3, 2);
       else if (s.unhappy) again(this.speak(m, babyCry(m.voice, ++m.n), s, 0.62) + 0.6, 2);
@@ -394,7 +405,9 @@ class SceneSound {
         again(
           this.speak(
             m,
-            say(m.voice, MOOD[s.emotion] ?? 'calm', 'talk', 1 + Math.floor(Math.random() * long), ++m.n, Math.random() < 0.3),
+            s.speech === 1
+              ? babble(m.voice, ++m.n)
+              : say(m.voice, MOOD[s.emotion] ?? 'calm', 'talk', s.speech ? s.speech - 2 : 1 + Math.floor(Math.random() * long), ++m.n, Math.random() < 0.3),
             s,
             0.62
           ) + (s.kind === 'phone' ? 2.5 : 0.7),
@@ -455,6 +468,8 @@ class SceneSound {
     const joke = (s.tone === 'funny' && (answers || Math.random() < 0.3)) || (mood === 'happy' && Math.random() < 0.15);
     const x = joke
       ? laugh(m.voice, m.n)
+      : m.words === 1
+      ? babble(m.voice, m.n)
       : answers && Math.random() < 0.5
         ? say(m.voice, mood, mood === 'angry' ? 'no' : 'yes', 0, m.n)
         : say(

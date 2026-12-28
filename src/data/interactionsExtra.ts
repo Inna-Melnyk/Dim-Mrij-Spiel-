@@ -76,6 +76,7 @@ export const MORE_INTERACTIONS: Record<string, FurnitureInteraction[]> = {
   treadmill_pro: [act('walk_treadmill', 'Ходьба', { fun: 10, energy: -6, hygiene: -6 }, 'workout', { skillGain: { skill: 'fitness', xp: 16 }, statKey: 'workoutsDone' })],
   dumbbell_rack: [act('pushups_rug', 'Віджимання', { fun: 6, energy: -8, hygiene: -6 }, 'workout', { skillGain: { skill: 'fitness', xp: 12 }, statKey: 'workoutsDone' })],
   desk_computer: [
+    act('meet_peer', 'Познайомитися з ровесником', { social: 30, fun: 12 }, 'type', { skillGain: { skill: 'charisma', xp: 12 } }),
     act('watch_videos', 'Дивитися відео', { fun: 28 }, 'type'),
     act('browse_web', 'Серфити в мережі', { fun: 18, social: 4 }, 'type', { skillGain: { skill: 'logic', xp: 6 } }),
     act('write_blog', 'Вести блог', { fun: 12, social: 8 }, 'type', { skillGain: { skill: 'writing', xp: 16 } }),
