@@ -1,3 +1,5 @@
+import { mixer } from '../audio/mixer';
+import { soundEngine } from '../audio/soundEngine';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { careerLevelDef } from '../engine/career';
@@ -182,6 +184,7 @@ export class GateVehicles {
       car.group.position.set(ROAD_IN_X, 0, LANE_Z);
       this.scene.add(car.group);
       this.cars.set(key, car);
+      mixer.shot('car', { bus: 'world', gain: 0.9, rate: 1.4 });
     }
 
     for (const [id, car] of this.cars) {
@@ -191,7 +194,10 @@ export class GateVehicles {
       const before = car.group.position.x;
       if (car.phase === 'arriving') {
         car.group.position.x = car.stopX + (ROAD_IN_X - car.stopX) * (1 - k) ** 2.4;
-        if (k >= 1) this.enter(car, 'waiting');
+        if (k >= 1) {
+          this.enter(car, 'waiting');
+          soundEngine.signal('horn');
+        }
       } else if (car.phase === 'waiting') {
         if (car.idle > HOLD_SEC) this.enter(car, 'leaving');
       } else {

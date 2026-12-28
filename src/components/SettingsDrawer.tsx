@@ -12,8 +12,6 @@ import {
   RotateCcw,
   Save,
   Upload,
-  Volume2,
-  VolumeX,
   Wifi,
   WifiOff,
   X,
@@ -30,6 +28,7 @@ import { readBeforeTownCopy } from '../engine/persistence';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { GameState, LifespanMode } from '../types/game';
 import { PWAInstallButton } from './PWAControls';
+import { SoundSettings } from '../ui/hud/SoundSettings';
 import { InterfaceSettings } from '../ui/hud/InterfaceSettings';
 
 export type CloudSyncStatus = 'signed_out' | 'syncing' | 'synced' | 'error' | 'quota';
@@ -50,8 +49,6 @@ interface SettingsDrawerProps {
   onSignInCloud: () => void;
   onSignOutCloud: () => void;
   onLoadFromCloud: () => void;
-  muted: boolean;
-  onToggleMute: () => void;
   onSaveNow: () => void;
   onToggleAging: () => void;
   onChangeLifespan: (mode: LifespanMode) => void;
@@ -70,8 +67,6 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onSignInCloud,
   onSignOutCloud,
   onLoadFromCloud,
-  muted,
-  onToggleMute,
   onSaveNow,
   onToggleAging,
   onChangeLifespan,
@@ -310,19 +305,6 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={onToggleMute}
-              className="min-h-[42px] px-4 rounded-xl bg-white/8 hover:bg-white/14 text-xs font-semibold text-slate-100 flex items-center gap-2 cursor-pointer"
-            >
-              {muted ? (
-                <VolumeX className="w-4 h-4 text-rose-300" />
-              ) : (
-                <Volume2 className="w-4 h-4 text-emerald-300" />
-              )}
-              {muted ? 'Звук вимкнено' : 'Звук увімкнено'}
-            </button>
-
             <PWAInstallButton />
           </div>
         </div>
@@ -396,6 +378,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           );
         })()}
 
+        <SoundSettings />
         <InterfaceSettings />
 
         {/* Controls hint */}

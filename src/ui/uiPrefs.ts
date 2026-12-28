@@ -18,6 +18,11 @@ export interface UiPrefs {
   panelHeight: number;
   /** Soft shadows, ambient occlusion and smoothed edges. Costs some GPU time. */
   enhancedGraphics: boolean;
+  sound: boolean;
+  /** 0 .. 1 */
+  volMusic: number;
+  volVoice: number;
+  volFx: number;
 }
 
 const KEY = 'dim-mrij-ui-prefs-v1';
@@ -31,8 +36,9 @@ function defaultScale(): number {
   return w < 600 ? 0.9 : 1; // phones and small tablets start a little smaller
 }
 
-const DEFAULTS: UiPrefs = { hudScale: 1, portraitScale: 1, lang: 'uk', openSection: 'needs', panelHeight: PANEL_MIN_H, enhancedGraphics: true };
+const DEFAULTS: UiPrefs = { hudScale: 1, portraitScale: 1, lang: 'uk', openSection: 'needs', panelHeight: PANEL_MIN_H, enhancedGraphics: true, sound: true, volMusic: 0.7, volVoice: 0.8, volFx: 0.8 };
 
+const volume = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : fallback);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 function load(): UiPrefs {
@@ -47,6 +53,10 @@ function load(): UiPrefs {
         openSection: SECTIONS.includes(p.openSection as HudSection) ? (p.openSection as HudSection) : 'needs',
         panelHeight: clamp(Number(p.panelHeight) || PANEL_MIN_H, PANEL_MIN_H, PANEL_MAX_H),
         enhancedGraphics: p.enhancedGraphics !== false,
+        sound: p.sound !== false,
+        volMusic: volume(p.volMusic, DEFAULTS.volMusic),
+        volVoice: volume(p.volVoice, DEFAULTS.volVoice),
+        volFx: volume(p.volFx, DEFAULTS.volFx),
       };
     }
   } catch {
@@ -69,6 +79,10 @@ export function setUiPrefs(patch: Partial<UiPrefs>): void {
     /* ignore */
   }
   listeners.forEach((l) => l());
+}
+
+export function subscribeUiPrefs(cb: () => void): void {
+  listeners.add(cb);
 }
 
 export function useUiPrefs(): UiPrefs {
