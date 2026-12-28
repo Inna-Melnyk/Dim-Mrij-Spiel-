@@ -251,6 +251,9 @@ const SKILL_EN: Record<SkillKey, string> = {
   gardening: 'Gardening',
   programming: 'Programming',
   music: 'Music',
+  handiness: 'Handiness',
+  writing: 'Writing',
+  parenting: 'Parenting',
 };
 
 const EMOTION_EN: Record<SimEmotionId, string> = {

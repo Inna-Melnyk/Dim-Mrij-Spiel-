@@ -17,7 +17,9 @@ import {
   MealRecipeId,
   NeedKey,
   OutfitStyleId,
+  PaintingSizeId,
   PaintingStyleId,
+  PaintingTechniqueId,
   ProgrammingProjectTypeId,
   SimEmotionId,
   SkillKey,
@@ -53,103 +55,96 @@ export const EMOTION_META: Record<
 
 export const SKILL_META: Record<
   SkillKey,
-  { label: string; description: string; color: string; perkAt5: string; perkAt10: string }
+  { label: string; description: string; color: string }
 > = {
   cooking: {
     label: 'Кулінарія',
     description: 'Смачніші страви швидше відновлюють голод і приносять настрій.',
     color: '#f59e0b',
-    perkAt5: '+30% ситності страв',
-    perkAt10: 'Шеф-кухар: авторські страви дають +§80',
   },
   creativity: {
     label: 'Творчість',
-    description: 'Чим вища навичка, тим майстерніші та дорожчі картини на мольберті.',
+    description: 'Картини на продаж. Іноді виходить справжній шедевр.',
     color: '#c084fc',
-    perkAt5: 'Доступні шедеври та ціна ×1.5',
-    perkAt10: 'Маестро: золоті шедеври за §600+',
   },
   fitness: {
     label: 'Фітнес',
     description: 'Витривалість зменшує втому та заряджає бадьорістю.',
     color: '#ef4444',
-    perkAt5: 'Повільніша витрата енергії',
-    perkAt10: 'Атлет: тренування підвищують комфорт',
   },
   logic: {
     label: 'Логіка',
-    description: 'Робота за комп’ютером, шахи та читання приносять вищі гонорари.',
+    description: 'Гострий розум швидше вчиться з книжок.',
     color: '#38bdf8',
-    perkAt5: '+40% доходу від фрилансу',
-    perkAt10: 'Архітектор систем: §350 за проєкт',
   },
   charisma: {
     label: 'Харизма',
     description: 'Швидше зміцнюйте дружбу та романтику під час спілкування.',
     color: '#34d399',
-    perkAt5: '+40% до приросту відносин',
-    perkAt10: 'Душа компанії: миттєва симпатія',
   },
   gardening: {
     label: 'Садівництво',
     description: 'Вирощуйте полуницю, квіти та преміум-врожай із вищою ціною продажу.',
     color: '#84cc16',
-    perkAt5: 'Органічний врожай +50% до ціни',
-    perkAt10: 'Майстер ботаніки: преміум-троянди §480+',
   },
   programming: {
     label: 'Програмування',
     description: 'Створюйте застосунки, ігри та ІТ-рішення для високих гонорарів.',
     color: '#06b6d4',
-    perkAt5: '+45% доходу за ІТ-проєкти',
-    perkAt10: 'Техлід: розробка стартапу за §520',
   },
   music: {
     label: 'Музика',
-    description: 'Гра на гітарі та піаніно надихає оточуючих і відкриває кар’єру музиканта.',
+    description: 'Грати, писати пісні та заробляти на них.',
     color: '#ec4899',
-    perkAt5: 'Концертні виступи +§180',
-    perkAt10: 'Віртуоз: авторські хіти та захват гостей',
+  },
+  handiness: {
+    label: 'Майстерність',
+    description: 'Лагодити й покращувати речі в домі власними руками.',
+    color: '#fb923c',
+  },
+  writing: {
+    label: 'Письменство',
+    description: 'Статті та книги, які приносять гроші ще довго після роботи.',
+    color: '#a3e635',
+  },
+  parenting: {
+    label: 'Виховання',
+    description: 'Діти ростуть щасливішими й швидше вчаться.',
+    color: '#fb7185',
   },
 };
 
 export const TRAIT_META: Record<
   TraitId,
-  { label: string; description: string; boostedSkill?: SkillKey }
+  { label: string; description: string }
 > = {
   creative: {
     label: 'Творчий',
-    description: '+35% досвіду в Творчості та натхнення біля мольберта.',
-    boostedSkill: 'creativity',
+    description: 'Швидко вчиться малювати, писати й грати музику.',
   },
   foodie: {
     label: 'Гурман',
-    description: '+35% досвіду в Кулінарії та більше радості від їжі.',
-    boostedSkill: 'cooking',
+    description: 'Швидко вчиться готувати.',
   },
   active: {
     label: 'Активний',
-    description: '+35% досвіду в Фітнесі та вища витривалість.',
-    boostedSkill: 'fitness',
+    description: 'Швидко вчиться спорту, менше втомлюється.',
   },
   genius: {
     label: 'Розумник',
-    description: '+35% досвіду в Логіці та вищий дохід від проєктів.',
-    boostedSkill: 'logic',
+    description: 'Швидко вчиться логіки, програмування й письма.',
   },
   friendly: {
     label: 'Дружелюбний',
-    description: '+35% досвіду в Харизмі та швидше зближення з друзями.',
-    boostedSkill: 'charisma',
+    description: 'Швидко вчиться спілкуватися й виховувати дітей.',
   },
   neat: {
     label: 'Охайний',
-    description: 'Гігієна знижується повільніше, приємніше підтримувати затишок.',
+    description: 'Довше лишається чистим, швидко вчиться майструвати.',
   },
   gardener: {
     label: 'Садівник',
-    description: '+35% досвіду в Садівництві та щедріший врожай.',
-    boostedSkill: 'gardening',
+    description: 'Швидко вчиться доглядати сад.',
   },
 };
 
@@ -489,53 +484,57 @@ export const CAREERS: CareerDef[] = [
 export interface PaintingStyleDef {
   id: PaintingStyleId;
   label: string;
-  sampleTitle: string;
+  titles: string[];
   baseValue: number;
-  durationSec: number;
   minSkill: number;
 }
 
+/** What a picture shows. The painter picks one at random among those already mastered. */
 export const PAINTING_STYLES: PaintingStyleDef[] = [
-  {
-    id: 'landscape',
-    label: 'Карпатський пейзаж',
-    sampleTitle: 'Світанок у горах',
-    baseValue: 110,
-    durationSec: 10,
-    minSkill: 1,
-  },
-  {
-    id: 'floral',
-    label: 'Квітковий натюрморт',
-    sampleTitle: 'Букет літніх квітів',
-    baseValue: 125,
-    durationSec: 10,
-    minSkill: 1,
-  },
-  {
-    id: 'abstract',
-    label: 'Сучасна абстракція',
-    sampleTitle: 'Геометрія настрою',
-    baseValue: 140,
-    durationSec: 11,
-    minSkill: 2,
-  },
-  {
-    id: 'sunset',
-    label: 'Морський захід сонця',
-    sampleTitle: 'Золотий обрій',
-    baseValue: 170,
-    durationSec: 12,
-    minSkill: 3,
-  },
-  {
-    id: 'masterpiece',
-    label: 'Авторський шедевр',
-    sampleTitle: 'Зоряна симфонія',
-    baseValue: 260,
-    durationSec: 14,
-    minSkill: 5,
-  },
+  { id: 'landscape', label: 'Гори', baseValue: 110, minSkill: 1, titles: ['Світанок у горах', 'Карпатська стежка', 'Тиша над долиною'] },
+  { id: 'floral', label: 'Букет', baseValue: 125, minSkill: 1, titles: ['Букет літніх квітів', 'Півонії в синій вазі', 'Подарунок без нагоди'] },
+  { id: 'fruit', label: 'Фрукти', baseValue: 105, minSkill: 1, titles: ['Недільний сніданок', 'Груші й світло', 'Кошик із саду'] },
+  { id: 'cat', label: 'Кіт', baseValue: 130, minSkill: 1, titles: ['Кіт, який усе знає', 'Полуднева дрімота', 'Вусатий сусід'] },
+  { id: 'field', label: 'Поле', baseValue: 140, minSkill: 2, titles: ['Поле сонця', 'Жовте море', 'Дорога додому'] },
+  { id: 'abstract', label: 'Фігури', baseValue: 140, minSkill: 2, titles: ['Геометрія настрою', 'Композиція № 7', 'Рух навпаки'] },
+  { id: 'winter', label: 'Зима', baseValue: 160, minSkill: 3, titles: ['Перший сніг', 'Хутір узимку', 'Димок над дахом'] },
+  { id: 'sunset', label: 'Захід', baseValue: 170, minSkill: 3, titles: ['Золотий обрій', 'Вітрило додому', 'День іде спати'] },
+  { id: 'forest', label: 'Осінь', baseValue: 180, minSkill: 4, titles: ['Мідні дерева', 'Шурхіт жовтня', 'Лісова стежка'] },
+  { id: 'lighthouse', label: 'Маяк', baseValue: 195, minSkill: 4, titles: ['Маяк на краю літа', 'Світло для своїх', 'Солоний вітер'] },
+  { id: 'portrait', label: 'Портрет', baseValue: 220, minSkill: 5, titles: ['Незнайомка', 'Погляд крізь роки', 'Рудий понеділок'] },
+  { id: 'city', label: 'Місто', baseValue: 230, minSkill: 5, titles: ['Місто не спить', 'Сто вікон', 'Дощ на бульварі'] },
+  { id: 'masterpiece', label: 'Зорі', baseValue: 260, minSkill: 6, titles: ['Зоряна симфонія', 'Танець сузір’їв', 'Небо над селом'] },
+  { id: 'castle', label: 'Замок', baseValue: 280, minSkill: 7, titles: ['Замок із легенди', 'Остання вежа', 'Король без корони'] },
+  { id: 'planets', label: 'Космос', baseValue: 310, minSkill: 8, titles: ['Парад планет', 'Тиша космосу', 'Далекий дім'] },
+];
+
+export interface PaintingOption<T> {
+  id: T;
+  label: string;
+  minSkill: number;
+  price: number;
+  time: number;
+}
+
+export const PAINTING_TECHNIQUES: PaintingOption<PaintingTechniqueId>[] = [
+  { id: 'oil', label: 'Олія', minSkill: 1, price: 1, time: 1 },
+  { id: 'watercolor', label: 'Акварель', minSkill: 1, price: 0.9, time: 0.8 },
+  { id: 'pencil', label: 'Олівець', minSkill: 1, price: 0.75, time: 0.6 },
+  { id: 'pastel', label: 'Пастель', minSkill: 1, price: 0.95, time: 0.9 },
+  { id: 'popart', label: 'Поп-арт', minSkill: 2, price: 1.1, time: 1 },
+  { id: 'ink', label: 'Туш', minSkill: 3, price: 1.05, time: 0.7 },
+  { id: 'minimal', label: 'Мінімалізм', minSkill: 3, price: 1.1, time: 0.8 },
+  { id: 'impression', label: 'Імпресіонізм', minSkill: 4, price: 1.25, time: 1.15 },
+  { id: 'stained', label: 'Вітраж', minSkill: 5, price: 1.3, time: 1.2 },
+  { id: 'cubism', label: 'Кубізм', minSkill: 6, price: 1.4, time: 1.2 },
+  { id: 'mosaic', label: 'Мозаїка', minSkill: 7, price: 1.5, time: 1.35 },
+  { id: 'neon', label: 'Неон', minSkill: 8, price: 1.6, time: 1.2 },
+];
+
+export const PAINTING_SIZES: PaintingOption<PaintingSizeId>[] = [
+  { id: 'small', label: 'Маленька', minSkill: 1, price: 0.55, time: 0.5 },
+  { id: 'medium', label: 'Середня', minSkill: 1, price: 1, time: 1 },
+  { id: 'large', label: 'Велика', minSkill: 3, price: 1.9, time: 1.7 },
 ];
 
 export interface GardenCropDef {

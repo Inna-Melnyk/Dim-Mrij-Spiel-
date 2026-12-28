@@ -207,7 +207,7 @@ function realisticMinutes(action: SimAction): number | null {
   if (action.isWalkOnly || action.hobbyKind === 'change_look' || action.chainId) return null;
   if (action.hobbyKind === 'work_shift') return null; // runs until the level's closing hour (engine/gameLogic.ts)
   if (action.hobbyKind === 'daycare') return null; // until closing time
-  if (/^(repair|clean|fire|steal|snowman|pet_[a-z]+)_\d/.test(action.id)) return null; // set by engine/homeCare.ts and the menus
+  if (/^(repair|craft|writing|mentor|pupil|book_[a-z]+|course_[a-z]+|clean|fire|steal|snowman|pet_[a-z]+)_\d/.test(action.id)) return null; // set by engine/homeCare.ts and the menus
   if (action.hobbyKind === 'outing') return null; // data/outings.ts
   if (action.hobbyKind === 'phone_call') return 15;
   if (action.hobbyKind === 'escort' || action.hobbyKind === 'escorted') return null; // engine/daycareTrips.ts
@@ -336,7 +336,9 @@ const HOBBY_SKILL: Partial<Record<NonNullable<SimAction['hobbyKind']>, SkillKey>
   cook_prep: 'cooking',
   cook_stove: 'cooking',
   do_homework: 'logic',
-  help_homework: 'charisma',
+  help_homework: 'parenting',
+  baby_care: 'parenting',
+  teach_toddler: 'parenting',
 };
 
 /** The skill a running action trains (the career skill for work is resolved by the caller). */

@@ -12,6 +12,7 @@ import {
   TopicId,
   TraitId,
 } from '../types/game';
+import { skillLock, socialBoost } from './skills';
 import { AGE_STAGE_META, areBloodRelatives, canSimsRomance, getSimAgeGroup } from './lifecycle';
 
 // --- Personality ---------------------------------------------------------------------------------
@@ -173,6 +174,9 @@ export function socialLock(
     if (F < 0) return 'Спершу помиріться';
     if (rel.refused?.day === day && rel.refused.id === def.id) return 'Відмова, завтра знову';
   }
+
+  const unskilled = skillLock(actor, def.needsSkill);
+  if (unskilled) return unskilled;
 
   switch (def.id) {
     case 'date_evening':
@@ -344,7 +348,7 @@ export function applySocial(
     EVERYDAY *
     meta.growth *
     PACE[ctx.lifespan] *
-    (ctx.charisma >= 5 ? 1.2 : 1) *
+    socialBoost(ctx.charisma) *
     (badMood ? 0.6 : 1) *
     REPEAT[Math.min(used, REPEAT.length - 1)];
   const room = (cap: number, had: number) => Math.max(0, cap * meta.growth * PACE[ctx.lifespan] - had);

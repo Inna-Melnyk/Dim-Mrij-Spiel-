@@ -1062,13 +1062,9 @@ export function buildFurnitureModel(
       const pState = dynamicState?.easelState;
       if (pState && pState.progress > 0) {
         const stage = getPaintingStage(pState.progress);
-        const artTex = getDynamicPaintingTexture(
-          pState.style,
-          stage,
-          pState.skillLevel,
-          pState.seed,
-          maxAniso
-        );
+        const artTex = getDynamicPaintingTexture(pState, stage, maxAniso);
+        const big = pState.size === 'large' ? 1.36 : pState.size === 'small' ? 0.62 : 1;
+        const artY = 0.8 + 0.41 * big;
         const artMat = new THREE.MeshStandardMaterial({
           map: artTex,
           roughness: stage === 5 ? 0.48 : 0.82,
@@ -1077,22 +1073,24 @@ export function buildFurnitureModel(
         const sideMat = makeStandard('#ebe3d2', 0.85, 0);
         const canvasMesh = addPart(
           g,
-          new THREE.BoxGeometry(0.66, 0.82, 0.036),
+          new THREE.BoxGeometry(0.66 * big, 0.82 * big, 0.036),
           [sideMat, sideMat, sideMat, sideMat, artMat, sideMat] as unknown as THREE.Material,
           0,
-          1.21,
+          artY,
           0.14
         );
         canvasMesh.rotation.x = -0.12;
 
-        // Ornate brass frame appears when a masterpiece (skill 6+) reaches 100%
-        if (stage === 5 && pState.skillLevel >= 6) {
+        // Good work gets a wooden frame, a masterpiece a golden one
+        if (stage === 5 && (pState.quality === 'great' || pState.quality === 'masterpiece')) {
+          const best = pState.quality === 'masterpiece';
+          const rim = best ? 0.1 : 0.05;
           const frameBack = addPart(
             g,
-            new RoundedBoxGeometry(0.72, 0.88, 0.028, 2, 0.01),
-            brassMat,
+            new RoundedBoxGeometry(0.66 * big + rim, 0.82 * big + rim, 0.028, 2, 0.01),
+            best ? brassMat : woodDark,
             0,
-            1.21,
+            artY,
             0.125
           );
           frameBack.rotation.x = -0.12;

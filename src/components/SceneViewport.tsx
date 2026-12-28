@@ -3572,7 +3572,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       for (const pf of p.house.furniture) {
         const easelSig = pf.easelState
-          ? `${pf.easelState.style}:${getPaintingStage(pf.easelState.progress)}:${Math.min(10, Math.floor(pf.easelState.skillLevel))}:${pf.easelState.seed}`
+          ? `${pf.easelState.style}:${getPaintingStage(pf.easelState.progress)}:${Math.min(10, Math.floor(pf.easelState.skillLevel))}:${pf.easelState.seed}:${pf.easelState.technique ?? ''}:${pf.easelState.size ?? ''}:${pf.easelState.progress >= 100 ? pf.easelState.quality : ''}`
           : 'empty';
         const gardenSig = pf.gardenState
           ? `${pf.gardenState.crop}:${getGardenStage(pf.gardenState.progress)}:${pf.gardenState.watered ? 1 : 0}`

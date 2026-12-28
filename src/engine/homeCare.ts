@@ -8,6 +8,7 @@ import { createEmptySkills } from '../data/content';
 import { AGE_STAGE_META, getSimAgeGroup } from './lifecycle';
 import { LOT_GATE_CELL } from './lot';
 import { buildNavGrid, findPathWorld, findWalkableInteractionSpot, isCellWalkable } from './pathfinding';
+import { repairMinutes, skillLevel, UPKEEP_DAYS } from './skills';
 import { getWeekday } from './weekdays';
 
 /**
@@ -78,10 +79,10 @@ export function repairAction(house: HouseLayout, f: PlacedFurniture, sim: SimCha
     furnitureId: f.instanceId,
     targetX: spot.x,
     targetZ: spot.z,
-    durationSec: hasPerk(sim, 'golden_hands') ? 20 : 45,
+    durationSec: repairMinutes(sim),
     elapsedSec: 0,
     needEffects: { fun: -6, hygiene: -10 },
-    skillGain: { skill: 'logic', xp: 16 },
+    skillGain: { skill: 'handiness', xp: 16 },
     animation: 'garden',
   };
 }
@@ -268,6 +269,7 @@ export function homeCareStep(prev: GameState, res: SimulationStepResult, dt: num
   let fire = state.fire;
   let bills = state.bills;
   let cash = state.money;
+  const careful = sims.some((s) => !s.isVisitor && skillLevel(s, 'handiness') >= 7) ? 0.5 : 1;
   const golden = sims.some((s) => !s.isVisitor && hasPerk(s, 'golden_hands'));
   const cheer = (emotion: 'stressed' | 'sad' | 'happy', label: string, hours: number) => {
     sims = sims.map((s) => (s.isVisitor || awayPlace(s) || !canHelp(s) ? s : withMood(s, emotion, label, now, hours)));
@@ -308,9 +310,9 @@ export function homeCareStep(prev: GameState, res: SimulationStepResult, dt: num
     if (done.hobbyKind === 'eat_meal' && !CATALOG_MAP[f?.catalogId ?? '']?.isYardStructure && Math.random() < 0.3) {
       house = addMess(house, 'crumbs', s.x, s.z);
     }
-    if (f && !f.broken && state.day > 2 && !brokenToday && BREAKS.test(f.catalogId)) {
+    if (f && !f.broken && !f.sturdy && state.day > 2 && !brokenToday && BREAKS.test(f.catalogId)) {
       const cheapness = Math.max(0.5, Math.min(1.6, 320 / Math.max(80, priceOf(f))));
-      if (Math.random() < 0.011 * cheapness * (golden ? 0.15 : 1)) {
+      if (Math.random() < 0.011 * cheapness * (golden ? 0.15 : 1) * careful * (state.day - (f.serviced ?? -99) < UPKEEP_DAYS ? 0.25 : 1)) {
         house = { ...house, furniture: house.furniture.map((x) => (x.instanceId === f.instanceId ? { ...x, broken: true } : x)) };
         brokenToday = true;
         if (PLUMBING.test(f.catalogId)) house = addMess(house, 'puddle', s.x, s.z);
@@ -319,7 +321,7 @@ export function homeCareStep(prev: GameState, res: SimulationStepResult, dt: num
     }
     if (f && done.hobbyKind === 'cook_stove' && !fire && state.day > 2) {
       const level = s.skills.cooking.level;
-      if (Math.random() < (FIRE_CHANCE[level - 1] ?? 0.002)) {
+      if (Math.random() < (level >= 10 ? 0 : (FIRE_CHANCE[level - 1] ?? 0.002))) {
         fire = startFire(state, f).fire;
         events.push({ title: 'Пожежа!', subtitle: `Горить: ${nameOf(f)}`, kind: 'warning' });
       }
@@ -459,7 +461,7 @@ export function homeCareStep(prev: GameState, res: SimulationStepResult, dt: num
       if (fire || !canHelp(s) || s.currentAction || s.actionQueue?.length || (s.path?.length ?? 0) > 0) return s;
       const well = s.needs.bladder > 30 && s.needs.hunger > 30 && s.needs.energy > 25;
       // Without a toilet, a bath or a fridge nobody waits for long
-      const handy = hasPerk(s, 'golden_hands') || s.traits.includes('genius');
+      const handy = hasPerk(s, 'golden_hands') || skillLevel(s, 'handiness') >= 3 || s.traits.includes('genius');
       const broken =
         isAdultish(s) &&
         s.needs.energy > 15 &&

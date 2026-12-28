@@ -138,7 +138,7 @@ export const WISHES: WishDef[] = [
     label: (w) => `Розвинути навичку: ${w.subjectName}`,
     weight: (s) => (getSimAgeGroup(s) !== 'toddler' ? 2 : 0),
     subject: (s) => {
-      const list = (Object.keys(s.skills) as SkillKey[]).filter((k) => s.skills[k].level < 10 && s.skills[k].level < 7);
+      const list = (Object.keys(s.skills) as SkillKey[]).filter((k) => s.skills[k].level < 7 && k !== 'parenting');
       const k = oneOf(list);
       return k ? { id: `${k}:${s.skills[k].level + 1}`, name: `${SKILL_META[k].label} ${s.skills[k].level + 1}` } : null;
     },

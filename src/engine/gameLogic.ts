@@ -6,6 +6,8 @@ import { endScenario, SCENARIO_BONUS, scenarioExpired } from './scenarios';
 import { genderSim, moodWord } from './wording';
 import { petsStep } from './pets';
 import { townLifeStep } from './outings';
+import { SKILL_GUIDE } from '../data/skills';
+import { comfortOf, copySkills, learningPace, musicPay, QUALITY_PAY, rollQuality, skillsStep, studyPace, tiredness } from './skills';
 import { addTally, dailyLifeStep, hasPerk, leavesWithin, perkDecay, pressingNeed } from './dailyLife';
 import { homeCareStep, usableHouse } from './homeCare';
 import { chooseSocial, defenders, friendIdea, incomingLetter, quarrelReason, TAKES_SIDES } from './autonomy';
@@ -129,7 +131,10 @@ import {
   GARDEN_CROPS,
   MEAL_RECIPES,
   MealRecipeDef,
+  PAINTING_SIZES,
   PAINTING_STYLES,
+  PAINTING_TECHNIQUES,
+  SKILL_META,
   PROGRAMMING_PROJECTS,
   TRAIT_META,
 } from '../data/catalog';
@@ -159,7 +164,9 @@ import {
   InfantMilestoneId,
   MaterialFinishId,
   MealRecipeId,
+  PaintingSizeId,
   PaintingStyleId,
+  PaintingTechniqueId,
   PlacedFurniture,
   PregnancyState,
   ProgrammingProjectTypeId,
@@ -369,36 +376,53 @@ export function getRelationshipStatus(
   return { label, color, romanceLabel };
 }
 
-export function calculatePaintingDetails(
-  style: PaintingStyleId,
-  skillLevel: number
-): {
-  quality: EaselPaintingState['quality'];
-  qualityLabel: string;
-  value: number;
-  title: string;
-} {
-  const def = PAINTING_STYLES.find((p) => p.id === style) ?? PAINTING_STYLES[0];
-  let quality: EaselPaintingState['quality'] = 'sketch';
-  let qualityLabel = 'Початкова';
-  let mult = 1.0;
+export interface PaintingChoice {
+  style: PaintingStyleId;
+  technique?: PaintingTechniqueId;
+  size?: PaintingSizeId;
+}
 
-  if (skillLevel >= 8 || (style === 'masterpiece' && skillLevel >= 6)) {
-    quality = 'masterpiece';
-    qualityLabel = 'Шедевр';
-    mult = 2.1;
-  } else if (skillLevel >= 5) {
-    quality = 'great';
-    qualityLabel = 'Чудова';
-    mult = 1.55;
-  } else if (skillLevel >= 3) {
-    quality = 'nice';
-    qualityLabel = 'Гарна';
-    mult = 1.25;
-  }
+const QUALITY_LABEL: Record<EaselPaintingState['quality'], string> = {
+  sketch: 'Проста',
+  nice: 'Гарна',
+  great: 'Чудова',
+  masterpiece: 'Шедевр',
+};
 
-  const value = Math.round((def.baseValue + skillLevel * 32) * mult);
-  return { quality, qualityLabel, value, title: def.sampleTitle };
+/** Price of a picture of this quality; `luck` 0.8..1.2 makes no two alike */
+export function paintingPrice(p: PaintingChoice, level: number, quality: EaselPaintingState['quality'], luck = 1): number {
+  const subject = PAINTING_STYLES.find((x) => x.id === p.style) ?? PAINTING_STYLES[0];
+  const technique = PAINTING_TECHNIQUES.find((x) => x.id === (p.technique ?? 'oil'))!;
+  const size = PAINTING_SIZES.find((x) => x.id === (p.size ?? 'medium'))!;
+  const base = (subject.baseValue + level * 32) * technique.price * size.price * (level >= 10 ? 1.2 : 1);
+  return Math.max(10, Math.round(base * QUALITY_PAY[quality] * luck));
+}
+
+/** Length in the steps used by engine/gameTime.ts (12 game minutes each) */
+export function paintingSteps(p: Omit<PaintingChoice, 'style'>): number {
+  const technique = PAINTING_TECHNIQUES.find((x) => x.id === (p.technique ?? 'oil'))!;
+  const size = PAINTING_SIZES.find((x) => x.id === (p.size ?? 'medium'))!;
+  return 11 * technique.time * size.time;
+}
+
+const oneOf = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
+const mastered = <T extends { minSkill: number }>(list: T[], level: number) => list.filter((x) => x.minSkill <= level);
+
+/** Roughly what such a picture brings when it is no masterpiece */
+export function paintingEstimate(p: Omit<PaintingChoice, 'style'>, level: number): number {
+  const subjects = mastered(PAINTING_STYLES, level);
+  const usual = level >= 5 ? 'great' : level >= 3 ? 'nice' : 'sketch';
+  const sum = subjects.reduce((n, x) => n + paintingPrice({ ...p, style: x.id }, level, usual), 0);
+  return Math.round(sum / subjects.length / 10) * 10;
+}
+
+/** The painter chooses the subject, and everything else too when left to themselves */
+function choosePainting(action: SimAction, level: number): PaintingChoice {
+  return {
+    style: action.paintingStyle ?? oneOf(mastered(PAINTING_STYLES, level)).id,
+    technique: action.paintingTechnique ?? oneOf(mastered(PAINTING_TECHNIQUES, level)).id,
+    size: action.paintingSize ?? oneOf(mastered(PAINTING_SIZES, level)).id,
+  };
 }
 
 export function calculateCropDetails(
@@ -429,21 +453,12 @@ export function calculateCropDetails(
     mult = 1.25;
   }
 
-  const value = Math.round((def.baseValue + skillLevel * 28) * mult);
+  const value = Math.round((def.baseValue + skillLevel * 28) * mult * (skillLevel >= 10 ? 1.2 : 1));
   return { quality, qualityLabel, value, cropName: def.label };
 }
 
 export function getPaintingQualityLabel(q: EaselPaintingState['quality']): string {
-  switch (q) {
-    case 'masterpiece':
-      return 'Шедевр';
-    case 'great':
-      return 'Чудова';
-    case 'nice':
-      return 'Гарна';
-    default:
-      return 'Початкова';
-  }
+  return QUALITY_LABEL[q];
 }
 
 export function getCropQualityLabel(q: GardenPlantState['quality']): string {
@@ -488,7 +503,7 @@ export function calculateComputerProjectDetails(
     mult = 1.25;
   }
 
-  const value = Math.round((def.baseValue + skillLevel * 42) * mult);
+  const value = Math.round((def.baseValue + skillLevel * 42) * mult * (skillLevel >= 10 ? 1.2 : 1));
   return { quality, qualityLabel, value, title: def.sampleTitle, xpReward: def.xpReward };
 }
 
@@ -650,16 +665,7 @@ function hydrateSim(sim: SimCharacter, fallback: SimCharacter): SimCharacter {
       hygiene: sim.needs?.hygiene ?? 85,
       comfort: sim.needs?.comfort ?? 80,
     },
-    skills: {
-      cooking: sim.skills?.cooking ?? { level: 1, xp: 10 },
-      creativity: sim.skills?.creativity ?? { level: 1, xp: 10 },
-      fitness: sim.skills?.fitness ?? { level: 1, xp: 10 },
-      logic: sim.skills?.logic ?? { level: 1, xp: 10 },
-      charisma: sim.skills?.charisma ?? { level: 1, xp: 10 },
-      gardening: sim.skills?.gardening ?? { level: 1, xp: 10 },
-      programming: sim.skills?.programming ?? { level: 1, xp: 10 },
-      music: sim.skills?.music ?? { level: 1, xp: 10 },
-    },
+    skills: copySkills(sim.skills),
   };
   // Working adults pick up the title of their level in the current (8-level) career ladder
   if (AGE_STAGE_META[getSimAgeGroup(hydrated)].canWorkFullTime && !hydrated.isRetired) {
@@ -1680,8 +1686,7 @@ function awardSkillXp(
   events: SimulationStepResult['events'],
   feedbacks: FloatingFeedback[]
 ): boolean {
-  const traitBoost = sim.traits.some((t) => TRAIT_META[t].boostedSkill === skill) ? 1.35 : 1.0;
-  const totalXp = rawXp * traitBoost * xpMult;
+  const totalXp = rawXp * xpMult;
   const prog = skills[skill];
   let leveled = false;
   if (prog.level < 10) {
@@ -1692,8 +1697,8 @@ function awardSkillXp(
       stats.skillsLeveled += 1;
       leveled = true;
       events.push({
-        title: `${sim.name}: новий рівень навички!`,
-        subtitle: `Рівень ${prog.level}`,
+        title: `${sim.name.split(' ')[0]}: ${SKILL_META[skill].label}, рівень ${prog.level}`,
+        subtitle: SKILL_GUIDE[skill].unlocks.find((u) => u.level === prog.level)?.text ?? 'Навичка росте',
         kind: 'reward',
       });
       feedbacks.push(floatingText('lvl', sim.x, 2.25, sim.z, `★ Рівень ${prog.level}!`, '#fbbf24'));
@@ -1706,7 +1711,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
   const res = stepWorld(prev, realDtSec);
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  const out = petsStep(prev, townLifeStep(prev, dailyLifeStep(prev, homeCareStep(prev, res, dt), dt), dt), dt);
+  const out = petsStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt);
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   return { ...out, state: { ...out.state, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }
@@ -1718,7 +1723,6 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
   if (dt <= 0) return { state: prev, events: [], feedbacks: [], celebrated: false };
   const activeScenario = getActiveScenario(prev);
   const decayMult = activeScenario?.rules.fastDecay ? 1.55 : 1.0;
-  const xpMult = activeScenario?.rules.doubleXp ? 2.0 : 1.0;
   const incomeMult = activeScenario?.rules.bonusIncome ? 1.35 : 1.0;
 
   const events: SimulationStepResult['events'] = [];
@@ -1836,24 +1840,9 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
     let moodlets = (sim.moodlets ?? []).filter((m) => m.expiresAtDayTime > currentDayTime);
     let memories = sim.memories ?? [];
     const needs = { ...sim.needs, bladder: sim.needs.bladder ?? 85 };
-    const skills = {
-      cooking: { ...sim.skills.cooking },
-      creativity: { ...sim.skills.creativity },
-      fitness: { ...sim.skills.fitness },
-      logic: { ...sim.skills.logic },
-      charisma: { ...sim.skills.charisma },
-      gardening: { ...sim.skills.gardening },
-      programming: { ...(sim.skills.programming ?? { level: 1, xp: 10 }) },
-      music: { ...(sim.skills.music ?? { level: 1, xp: 10 }) },
-    };
+    const skills = copySkills(sim.skills);
 
     const currentEmotion = getSimEmotion({ ...sim, needs, moodlets }, currentDayTime);
-    const emotionXpMult =
-      currentEmotion.id === 'excited' || currentEmotion.id === 'confident'
-        ? 1.2
-        : currentEmotion.id === 'angry' || currentEmotion.id === 'stressed'
-        ? 0.85
-        : 1.0;
 
     const hasNeat = sim.traits.includes('neat');
     const hasActive = sim.traits.includes('active');
@@ -1880,7 +1869,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         perNeed: {
 
           ...bought,
-          energy: (bought.energy ?? 1) * (hasActive ? 0.75 : 1) * (isElder ? 1.22 : 1) * (isPregnant ? 1.22 : 1),
+          energy: (bought.energy ?? 1) * (hasActive ? 0.75 : 1) * tiredness(skills.fitness.level) * (isElder ? 1.22 : 1) * (isPregnant ? 1.22 : 1),
           hunger: (bought.hunger ?? 1) * (isPregnant ? 1.35 : 1),
           bladder: (bought.bladder ?? 1) * (isPregnant ? 1.45 : 1),
           hygiene: (bought.hygiene ?? 1) * (hasNeat ? 0.65 : 1),
@@ -2069,9 +2058,15 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         }
         if (practiced) {
           const efficiency = working || schooling || partTiming ? WORK_PRACTICE_EFFICIENCY : 1;
+          const pace =
+            learningPace({ ...sim, needs, skills }, practiced, {
+              emotion: currentEmotion.id,
+              sims: prev.sims,
+              doubleXp: activeScenario?.rules.doubleXp,
+            }).mult * studyPace(sim, currentAction, prev.sims);
           for (let m = 0; m < minutesTicked; m++) {
             const gain = xpPerPracticeMinute(skills[practiced].level) * efficiency;
-            if (awardSkillXp(sim, skills, practiced, gain, xpMult * emotionXpMult * (hasPerk(sim, 'quick_mind') ? 1.25 : 1), stats, events, feedbacks)) celebrated = true;
+            if (awardSkillXp(sim, skills, practiced, gain, pace, stats, events, feedbacks)) celebrated = true;
           }
         }
       }
@@ -2092,11 +2087,13 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       const frac = Math.min(dt, currentAction.durationSec - currentAction.elapsedSec) / currentAction.durationSec;
 
       // Apply continuous need effects
+      const comfort = isVisiting ? 1 : comfortOf(houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId));
       for (const [k, delta] of Object.entries(currentAction.needEffects)) {
         const key = k as keyof typeof needs;
         if (typeof delta === 'number') {
           let adjusted = delta;
           if (key === 'hunger' && delta > 0 && skills.cooking.level >= 5) adjusted *= 1.3;
+          if (delta > 0) adjusted *= comfort;
           needs[key] = Math.max(0, Math.min(100, needs[key] + adjusted * frac));
         }
       }
@@ -2105,25 +2102,26 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       if (!isVisiting && currentAction.hobbyKind === 'paint_easel' && currentAction.furnitureId) {
         const easel = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
         if (easel) {
-          const style: PaintingStyleId = currentAction.paintingStyle ?? easel.easelState?.style ?? 'landscape';
-          const details = calculatePaintingDetails(style, skills.creativity.level);
+          const level = skills.creativity.level;
           if (!easel.easelState) {
+            const choice = choosePainting(currentAction, level);
+            const seed = Math.floor(Math.random() * 9999) + 1;
+            const titles = (PAINTING_STYLES.find((p) => p.id === choice.style) ?? PAINTING_STYLES[0]).titles;
             easel.easelState = {
-              style,
-              title: details.title,
+              ...choice,
+              title: titles[seed % titles.length],
               progress: 5,
-              skillLevel: skills.creativity.level,
-              quality: details.quality,
-              value: details.value,
+              skillLevel: level,
+              quality: 'nice',
+              value: 0,
               painterName: sim.name,
-              seed: Math.floor(Math.random() * 9999) + 1,
+              seed,
             };
           }
           const progressPerSec = 100 / Math.max(3, currentAction.durationSec);
-          easel.easelState.progress = Math.min(100, easel.easelState.progress + dt * progressPerSec);
-          easel.easelState.skillLevel = skills.creativity.level;
-          easel.easelState.quality = details.quality;
-          easel.easelState.value = details.value;
+          // Finished, judged and priced only when the painter puts the brush down
+          easel.easelState.progress = Math.min(99, easel.easelState.progress + dt * progressPerSec);
+          easel.easelState.skillLevel = level;
         }
       }
 
@@ -2442,24 +2440,27 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
             const easel = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
             if (easel && easel.easelState) {
               easel.easelState.progress = 100;
-              const updatedDetails = calculatePaintingDetails(easel.easelState.style, skills.creativity.level);
-              easel.easelState.skillLevel = skills.creativity.level;
-              easel.easelState.quality = updatedDetails.quality;
-              easel.easelState.value = updatedDetails.value;
+              const level = skills.creativity.level;
+              const quality = rollQuality(level, currentEmotion.id === 'excited');
+              const value = paintingPrice(easel.easelState, level, quality, 0.8 + Math.random() * 0.4);
+              const best = quality === 'masterpiece';
+              easel.easelState.skillLevel = level;
+              easel.easelState.quality = quality;
+              easel.easelState.value = value;
               stats.paintingsCreated += 1;
               celebrated = true;
-              moodlets = appendMoodlet(moodlets, 'excited', 'Натхнення від картини', currentDayTime, 5);
-              if (updatedDetails.quality === 'masterpiece') {
+              moodlets = appendMoodlet(moodlets, 'excited', best ? 'Створено шедевр!' : 'Натхнення від картини', currentDayTime, best ? 24 : 5);
+              if (best) {
                 memories = appendMemory(memories, day, `Намальовано шедевр «${easel.easelState.title}»`, 'excited');
               }
               events.push({
-                title: `Картину завершено: «${easel.easelState.title}»`,
-                subtitle: `${updatedDetails.qualityLabel} · Торкніться мольберта, щоб продати за §${updatedDetails.value}`,
+                title: `${best ? 'Це шедевр' : 'Картину завершено'}: «${easel.easelState.title}»`,
+                subtitle: `${QUALITY_LABEL[quality]} · Торкніться мольберта, щоб продати за §${value}`,
                 kind: 'reward',
               });
               const fc = getFurnitureCenterWorld(easel);
               feedbacks.push(
-                floatingText('art', fc.x, 1.9, fc.z, `Готово! §${updatedDetails.value}`, '#c084fc')
+                floatingText('art', fc.x, 1.9, fc.z, `${best ? '★ Шедевр!' : 'Готово!'} §${value}`, best ? '#fbbf24' : '#c084fc')
               );
             }
           }
@@ -2896,7 +2897,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
                 if (currentAction.skillGain?.skill === 'creativity' && skills.creativity.level >= 5) amount *= 1.5;
                 if (currentAction.skillGain?.skill === 'logic' && skills.logic.level >= 5) amount *= 1.4;
                 if (currentAction.skillGain?.skill === 'programming' && skills.programming.level >= 4) amount *= 1.45;
-                if (currentAction.skillGain?.skill === 'music' && skills.music.level >= 4) amount *= 1.35;
+                if (currentAction.skillGain?.skill === 'music') amount *= musicPay(skills.music.level);
                 if (currentAction.skillGain?.skill === 'gardening' && skills.gardening.level >= 5) amount += 100;
                 amount = Math.round(amount * incomeMult);
                 stats.moneyEarned += amount;
@@ -3060,7 +3061,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
               const prevDelta = babyCareDeltas.get(currentAction.targetSimId) ?? {};
               const merged: Partial<SimNeeds> = { ...prevDelta };
               (Object.keys(delta) as Array<keyof SimNeeds>).forEach((k) => {
-                merged[k] = (merged[k] ?? 0) + (delta[k] ?? 0);
+                merged[k] = (merged[k] ?? 0) + (delta[k] ?? 0) * ((delta[k] ?? 0) > 0 && skills.parenting.level >= 3 ? 1.2 : 1);
               });
               babyCareDeltas.set(currentAction.targetSimId, merged);
 
@@ -3125,7 +3126,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
               const xpGain = toddlerXpForMinutes(
                 toddler ? getToddlerSkillLevel(toddler, tSkill) : 1,
                 currentAction.durationSec,
-                currentAction.furnitureId ? 1.5 * 1.2 : 1.5
+                (currentAction.furnitureId ? 1.5 * 1.2 : 1.5) * (skills.parenting.level >= 5 ? 1.3 : 1)
               );
               const list = toddlerSkillXpDeltas.get(currentAction.targetSimId) ?? [];
               list.push({ skill: tSkill, xp: xpGain });
