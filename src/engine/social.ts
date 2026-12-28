@@ -12,6 +12,7 @@ import {
   TopicId,
   TraitId,
 } from '../types/game';
+import { TRAITS } from '../data/traits';
 import { skillLock, socialBoost } from './skills';
 import { AGE_STAGE_META, areBloodRelatives, canSimsRomance, getSimAgeGroup } from './lifecycle';
 
@@ -35,14 +36,16 @@ const TRAIT_TOPIC: Partial<Record<TraitId, TopicId>> = {
   active: 'sport',
   genius: 'books',
   gardener: 'nature',
+  bookworm: 'books',
+  animals: 'nature',
 };
 
 /** Neighbours whose description already says what they love. */
 const KNOWN: Record<string, { likes: TopicId[]; dislikes: TopicId; traits: TraitId[]; views: [boolean, boolean, boolean] }> = {
-  friend_olena: { likes: ['art', 'music', 'fashion'], dislikes: 'sport', traits: ['creative', 'neat'], views: [false, true, false] },
-  friend_maksym: { likes: ['sport', 'food', 'nature'], dislikes: 'fashion', traits: ['active', 'foodie'], views: [true, false, true] },
-  friend_sofiia: { likes: ['nature', 'food', 'books'], dislikes: 'tech', traits: ['gardener', 'friendly'], views: [true, true, true] },
-  friend_dmytro: { likes: ['tech', 'books', 'music'], dislikes: 'sport', traits: ['genius'], views: [false, true, false] },
+  friend_olena: { likes: ['art', 'music', 'fashion'], dislikes: 'sport', traits: ['creative', 'neat', 'romantic'], views: [false, true, false] },
+  friend_maksym: { likes: ['sport', 'food', 'nature'], dislikes: 'fashion', traits: ['active', 'foodie', 'cheerful'], views: [true, false, true] },
+  friend_sofiia: { likes: ['nature', 'food', 'books'], dislikes: 'tech', traits: ['gardener', 'friendly', 'family'], views: [true, true, true] },
+  friend_dmytro: { likes: ['tech', 'books', 'music'], dislikes: 'sport', traits: ['genius', 'loner'], views: [false, true, false] },
 };
 export const neighbourTraits = (friendId: string): TraitId[] => KNOWN[friendId]?.traits ?? ['friendly'];
 
@@ -107,9 +110,10 @@ export function getCompatibility(a: Who, b: Who): Compatibility {
     ...pb.likes.filter((t) => pa.dislikes === t),
   ];
   const traits = a.traits.filter((t) => b.traits.includes(t)).length;
+  const opposites = a.traits.filter((t) => TRAITS[t]?.against?.some((o) => b.traits.includes(o))).length;
   const views = pa.views.filter((v, i) => v === pb.views[i]).length; // 0..3
   const friendly = Number(a.traits.includes('friendly')) + Number(b.traits.includes('friendly'));
-  const score = shared.length * 2 + traits * 1.5 + (views - 1.5) + friendly * 0.4 - clashes.length * 1.5;
+  const score = shared.length * 2 + traits * 1.5 + (views - 1.5) + friendly * 0.4 - clashes.length * 1.5 - opposites * 1.5;
   const tier: CompatTier = score >= 4.5 ? 'soulmates' : score >= 1.5 ? 'good' : score >= -0.75 ? 'different' : 'opposite';
   return { tier, shared, clashes };
 }
@@ -357,7 +361,7 @@ export function applySocial(
   const fCap = DAY_FRIENDSHIP * (rel.friendship >= FRIEND_STAGE.friend ? 0.75 : 1);
   const rCap = DAY_ROMANCE * step * (rel.romance >= NEED.couple.romance ? 0.65 : 1);
   const friendship = Math.min(act.friendshipDelta * base * topicBoost, room(fCap, today.friendship));
-  const loveMood = ctx.actorMood === 'romantic' ? 1.2 : 1;
+  const loveMood = (ctx.actorMood === 'romantic' ? 1.2 : 1) * (actor.traits.includes('romantic') ? 1.2 : 1);
   const romance = romantic ? Math.min(act.romanceDelta * base * loveMood * step, room(rCap, today.romance)) : 0;
   const patch: Partial<SimRelationship> = {};
   if (act.id === 'date_evening') Object.assign(patch, { dates: (rel.dates ?? 0) + 1, lastDateDay: ctx.day });

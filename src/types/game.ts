@@ -37,7 +37,23 @@ export type TraitId =
   | 'genius'
   | 'friendly'
   | 'neat'
-  | 'gardener';
+  | 'gardener'
+  | 'cheerful'
+  | 'gloomy'
+  | 'hothead'
+  | 'lazy'
+  | 'clumsy'
+  | 'ambitious'
+  | 'thrifty'
+  | 'owl'
+  | 'loner'
+  | 'romantic'
+  | 'jealous'
+  | 'family'
+  | 'mischief'
+  | 'bookworm'
+  | 'animals'
+  | 'messy';
 
 export type GenderId = 'female' | 'male' | 'neutral';
 export type AgeGroupId =
@@ -334,6 +350,9 @@ export interface SocialInteractionDef {
   cost?: number;
   /** Only for those who are good enough at it */
   needsSkill?: { skill: SkillKey; level: number };
+  /** Only said in this mood, or by such a character */
+  needsMood?: SimEmotionId;
+  needsTrait?: TraitId;
 }
 
 export interface SimRelationship {
@@ -376,6 +395,8 @@ export interface FloatingFeedback {
 export interface SimAction {
   /** The dirt this action cleans up */
   messId?: string;
+  /** Chosen by the Sim for fun: a wish of the player comes first */
+  auto?: boolean;
   id: string;
   label: string;
   furnitureId?: string;
@@ -529,6 +550,8 @@ export interface SimCharacter {
   name: string;
   aspiration: string;
   traits: TraitId[];
+  /** Feelings from the character that already came today */
+  felt?: { day: number; ids: string[] };
   appearance: SimAppearance;
   needs: SimNeeds;
   skills: SimSkills;

@@ -62,7 +62,7 @@ export function addTally(sim: SimCharacter, gains: Partial<Record<TallyKey, numb
  */
 export function pressingNeed(
   needs: SimNeeds,
-  ctx: { night: boolean; leavesSoon: boolean; evening?: boolean }
+  ctx: { night: boolean; leavesSoon: boolean; evening?: boolean; /** Night owls are not sleepy yet */ awake?: boolean }
 ): keyof SimNeeds | null {
   if (needs.bladder < 28) return 'bladder';
   if (needs.hunger < 28) return 'hunger';
@@ -73,7 +73,7 @@ export function pressingNeed(
     if (needs.hygiene < 55) return 'hygiene';
   }
   // In the evening they hold out until bedtime instead of being wide awake at midnight
-  if (needs.energy < (ctx.evening ? 14 : 32) || (ctx.night && needs.energy < 85)) {
+  if (needs.energy < (ctx.evening || ctx.awake ? 14 : 32) || (ctx.night && !ctx.awake && needs.energy < 85)) {
     if (needs.hunger < 50) return 'hunger';
     if (needs.bladder < 60) return 'bladder';
     if (needs.hygiene < 25) return 'hygiene';

@@ -1,6 +1,7 @@
+import { TRAITS } from '../data/traits';
 import React, { useMemo, useState } from 'react';
 import { Crown, Heart, Sparkles, UserCheck, Users } from 'lucide-react';
-import { EMOTION_META, TRAIT_META } from '../data/catalog';
+import { EMOTION_META } from '../data/catalog';
 import { buildFamilyTreeData, FamilyTreeNode } from '../engine/lifecycle';
 import { GameState } from '../types/game';
 import { SimPortrait } from '../ui/hud/SimPortrait';
@@ -339,7 +340,7 @@ export const FamilyTreePanel: React.FC<FamilyTreePanelProps> = ({
                   key={tid}
                   className="px-2 py-0.5 rounded-lg bg-violet-500/15 text-violet-200 text-[10px] font-semibold"
                 >
-                  {TRAIT_META[tid]?.label ?? tid}
+                  {TRAITS[tid]?.label ?? tid}
                 </span>
               ))}
             </div>

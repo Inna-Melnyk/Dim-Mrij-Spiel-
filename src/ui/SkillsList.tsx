@@ -1,6 +1,7 @@
+import { TRAITS } from '../data/traits';
 import React, { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { SKILL_META, TRAIT_META } from '../data/catalog';
+import { SKILL_META } from '../data/catalog';
 import { SKILL_CATEGORIES, SKILL_GUIDE } from '../data/skills';
 import { SKILL_KEYS } from '../engine/skills';
 import { GameState, SimCharacter, SkillKey } from '../types/game';
@@ -12,7 +13,7 @@ export const SkillsList: React.FC<{ sim: SimCharacter; state: GameState }> = ({ 
   return (
     <div className="space-y-4">
       <p className="text-xs text-slate-300">
-        Характер: <span className="font-semibold text-white">{sim.traits.map((t) => TRAIT_META[t].label).join(', ')}</span>
+        Характер: <span className="font-semibold text-white">{sim.traits.map((t) => TRAITS[t].label).join(', ')}</span>
       </p>
       {SKILL_CATEGORIES.map((cat) => (
         <section key={cat.id} aria-label={cat.label}>

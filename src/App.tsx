@@ -10,6 +10,8 @@ import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/aut
 import { sceneSound } from './audio/sceneSound';
 import { soundEngine } from './audio/soundEngine';
 import { BuildPanel } from './ui/build/BuildPanel';
+import { moodAction, moodActsFor, moodLock, sportLock, wouldSay } from './engine/character';
+import { TRAITS } from './data/traits';
 import { applyTimeRules, awayPlace, MAX_CATCHUP_REAL_SEC, MAX_REAL_STEP_SEC, MEAL_TOTAL_MINUTES } from './engine/gameTime';
 import PieMenu, { PieNode, PieTone } from './ui/hud/PieMenu';
 import { describeEffects, formatGameMinutes, interactionGroup, SOCIAL_CATEGORIES } from './ui/hud/interactionMenu';
@@ -212,6 +214,7 @@ import {
   getPaintingQualityLabel,
   getProjectQualityLabel,
   getRelationship,
+  getSimEmotion,
   getRelationshipStatus,
   getScenarioGoalProgress,
   hasLocalSaveLoaded,
@@ -2967,6 +2970,8 @@ export default function App() {
     });
   }, [blockedWhileAway]);
 
+  const moodNow = (s: SimCharacter) => getSimEmotion(s, state.day * 24 + state.timeOfDay).id;
+
   const handleRunSelfInteraction = (def: SelfInteractionDef) => {
     const curSim = state.sims.find((s) => s.id === state.selectedSimId);
     if (!curSim) return;
@@ -3024,7 +3029,8 @@ export default function App() {
     if (!target) return;
     const curSim = state.sims.find((s) => s.id === state.selectedSimId);
     if (!curSim) return;
-    const locked = socialLock(def, curSim, target, getRelationship(state.relationships, curSim.id, target.id), state.day, state.money);
+    const locked =
+      moodLock(moodNow(curSim), def) ?? socialLock(def, curSim, target, getRelationship(state.relationships, curSim.id, target.id), state.day, state.money);
     if (locked) {
       pushToast(def.label, locked, 'info');
       return;
@@ -5065,6 +5071,7 @@ export default function App() {
           ),
           title: describeEffects(ia.needEffects, ia.skillGain?.skill, ia.moneyDelta),
           tone: ia.skillGain ? 'skill' : 'default',
+          locked: (activeSim && sportLock(activeSim, ia)) ?? undefined,
           onSelect: () => handleRunInteraction(furnId, ia),
         });
         const sortedInteractions = (list: FurnitureInteraction[]) =>
@@ -5830,6 +5837,21 @@ export default function App() {
               }
             }
 
+            nodes.unshift(
+              ...moodActsFor(activeSim, moodNow(activeSim)).map((act) => ({
+                id: act.id,
+                label: act.label,
+                icon: act.icon,
+                hint: formatGameMinutes(act.minutes),
+                title: act.hint,
+                tone: 'romantic' as PieTone,
+                onSelect: () => {
+                  soundEngine.playTap();
+                  enqueueForSim(activeSim.id, [moodAction(act, activeSim)], act.label);
+                  setContextMenu(null);
+                },
+              }))
+            );
             nodes.push(
               ...SELF_INTERACTIONS.map((def) => ({
                 id: def.id,
@@ -6137,6 +6159,7 @@ export default function App() {
               const catItems = SOCIAL_INTERACTIONS.filter((ia) => {
                 if (ia.tone !== cat.id) return false;
                 if (ia.isBellyTalk && !liveTargetSim.pregnancy) return false;
+                if (!wouldSay(activeSim, moodNow(activeSim), ia)) return false;
                 return true;
               });
               if (catItems.length === 0) continue;
@@ -6148,7 +6171,7 @@ export default function App() {
                 tone: cat.tone,
                 children: catItems
                   .map((ia) => {
-                    let locked = socialLock(ia, activeSim, liveTargetSim, liveRel, state.day, state.money) ?? undefined;
+                    let locked = moodLock(moodNow(activeSim), ia) ?? socialLock(ia, activeSim, liveTargetSim, liveRel, state.day, state.money) ?? undefined;
                     if (!locked && ia.triggersPregnancy) {
                       const check = canTryForBaby(activeSim, liveTargetSim, liveRel, householdCount);
                       if (!check.allowed) locked = check.reason;
@@ -6156,14 +6179,14 @@ export default function App() {
                     return {
                       id: ia.id,
                       label: ia.label,
-                      icon: ia.triggersPregnancy ? '👶' : ia.isBellyTalk ? '🤰' : undefined,
+                      icon: ia.triggersPregnancy ? '👶' : ia.isBellyTalk ? '🤰' : ia.needsTrait ? TRAITS[ia.needsTrait].icon : ia.needsMood ? '✨' : undefined,
                       tone: cat.tone,
                       title: ia.cost ? `§${ia.cost}` : undefined,
                       locked,
                       onSelect: () => handleRunSocialInteraction(liveTargetSim.id, ia),
                     };
                   })
-                  .sort((a, b) => Number(!!a.locked) - Number(!!b.locked)),
+                  .sort((a, b) => Number(!!a.locked) - Number(!!b.locked) || Number(!!b.icon) - Number(!!a.icon)),
               });
             }
           }

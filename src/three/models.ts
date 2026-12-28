@@ -1,3 +1,4 @@
+import { mouthGeometry } from './simFace';
 import * as THREE from 'three';
 import { followSeason } from './season';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -2545,7 +2546,8 @@ export function buildSimCharacterModel(
   const rightBrow = browMeshes[1];
 
   // Expressive sculpted lips / mouth
-  const mouth = new THREE.Mesh(new RoundedBoxGeometry(0.046, 0.013, 0.015, 3, 0.006), lipMat);
+  const mouth = new THREE.Mesh(mouthGeometry(), lipMat);
+  if (mouth.morphTargetInfluences) mouth.morphTargetInfluences[0] = 0.6;
   mouth.position.set(0, -0.062, 0.132);
   headGroup.add(mouth);
 

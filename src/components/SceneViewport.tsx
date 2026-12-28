@@ -52,6 +52,7 @@ class AoVisibilityPass extends Pass {
     }
   }
 }
+import { applyFace, bearingOf, FaceState } from '../three/simFace';
 import { sceneSound } from '../audio/sceneSound';
 import { soundEngine } from '../audio/soundEngine';
 import { seasonOf } from '../engine/seasons';
@@ -544,6 +545,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       {
         sig: string;
         rig: SimRig;
+        face?: FaceState;
         vx: number;
         vy: number;
         vz: number;
@@ -4978,6 +4980,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           canvas: canvasY,
           other: partner ? (AGE_SCALE[partner.appearance.ageGroup ?? ''] ?? 1) / simHeightScale : 1,
           toddlerWalk: sim.toddlerSkills?.walking?.level ?? 1,
+          mood: isBabyStage || sim.appearance.ageGroup === 'toddler' ? undefined : bearingOf(getSimEmotion(sim, simHoursNow).id, sim.traits, sim.needs.energy),
         });
         applyPose(rig, pose, safeDt, { scale: simHeightScale, slowTurn: isSimSleeping });
         holdProp(rig, pose.prop);
@@ -5034,42 +5037,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         rig.headGroup.rotation.x += (desiredHeadPitch - rig.headGroup.rotation.x) * headSleepDamp;
         rig.headGroup.rotation.z += (desiredHeadRoll - rig.headGroup.rotation.z) * headSleepDamp;
         rig.headGroup.position.z += (desiredHeadZ - rig.headGroup.position.z) * limbDamp;
-        if (isSimSleeping) {
-          // Peaceful, relaxed sleeping expression with gentle breathing mouth motion
-          rig.leftBrow.rotation.z = 0;
-          rig.rightBrow.rotation.z = 0;
-          rig.mouth.scale.set(0.86, 0.84 + Math.max(0, sleepBreath) * 0.12, 1);
-        } else if (emo.id === 'angry') {
-          rig.leftBrow.rotation.z = -0.32;
-          rig.rightBrow.rotation.z = 0.32;
-          rig.mouth.scale.set(0.85, 0.8, 1);
-        } else if (emo.id === 'sad' || emo.id === 'lonely' || emo.id === 'stressed') {
-          rig.leftBrow.rotation.z = 0.24;
-          rig.rightBrow.rotation.z = -0.24;
-          rig.mouth.scale.set(0.78, 0.9, 1);
-        } else if (
-          careKind === 'smile' ||
-          careKind === 'coo' ||
-          (isBabyStage && activeBabyCare) ||
-          emo.id === 'happy' ||
-          emo.id === 'excited' ||
-          emo.id === 'romantic' ||
-          emo.id === 'confident'
-        ) {
-          rig.leftBrow.rotation.z = 0.08;
-          rig.rightBrow.rotation.z = -0.08;
-          rig.mouth.scale.set(1.25, 1.05, 1);
-        } else {
-          rig.leftBrow.rotation.z = 0;
-          rig.rightBrow.rotation.z = 0;
-          rig.mouth.scale.set(1, 1, 1);
-        }
-
-        const speaking = sceneSound.mouth(sim.id);
-        if (speaking !== null) {
-          rig.mouth.scale.y *= 0.8 + 2.6 * speaking;
-          rig.mouth.scale.x *= 1 - 0.22 * speaking;
-        }
+        const smiles = careKind === 'smile' || careKind === 'coo' || (isBabyStage && Boolean(activeBabyCare));
+        entry.face = applyFace(rig, entry.face, {
+          mood: smiles ? 'happy' : emo.id,
+          asleep: isSimSleeping,
+          kind,
+          tired: sim.needs.energy < 20,
+          speaking: sceneSound.mouth(sim.id),
+          breath: sleepBreath,
+          dt: safeDt,
+        });
 
         const isSelected = sim.id === p.selectedSimId;
         // While a skill grows its bar takes the place of the little house

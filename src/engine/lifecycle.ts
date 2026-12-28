@@ -1,3 +1,4 @@
+import { TRAIT_IDS, TRAITS } from '../data/traits';
 import {
   AgeGroupId,
   DeceasedSimRecord,
@@ -761,8 +762,6 @@ export function generateBabyAppearance(
   };
 }
 
-const ALL_TRAITS: TraitId[] = ['creative', 'friendly', 'active', 'genius', 'foodie', 'neat', 'gardener'];
-
 /** Creates a brand-new Newborn SimCharacter with inherited genetics, traits, and parent lineage. */
 export function createNewbornSim(params: {
   firstName: string;
@@ -785,7 +784,7 @@ export function createNewbornSim(params: {
   const parentTraits = [...(mother.traits ?? []), ...(partner?.traits ?? [])];
   const inheritedTrait: TraitId =
     parentTraits.length > 0 ? parentTraits[Math.abs(seed) % parentTraits.length] : 'friendly';
-  const freshPool = ALL_TRAITS.filter((t) => t !== inheritedTrait);
+  const freshPool = TRAIT_IDS.filter((t) => t !== inheritedTrait && !TRAITS[t].against?.includes(inheritedTrait));
   const secondTrait = freshPool[Math.abs(seed + 3) % freshPool.length] ?? 'friendly';
 
   const parentIds = partner && partner.id !== mother.id ? [mother.id, partner.id] : [mother.id];
