@@ -112,6 +112,7 @@ export const BottomClock: React.FC<Props> = ({
             return (
               <button
                 key={n}
+                data-guide={n === 3 ? 'speed' : undefined}
                 type="button"
                 onClick={() => onSetSpeed(n)}
                 aria-pressed={on}
@@ -183,6 +184,7 @@ export const BottomClock: React.FC<Props> = ({
           return (
             <button
               key={n}
+                data-guide={n === 3 ? 'speed' : undefined}
               type="button"
               onClick={() => onSetSpeed(n)}
               aria-pressed={on}

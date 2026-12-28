@@ -148,3 +148,21 @@
     max-height: calc(100vh - 80px) !important;
   }
 }
+
+/* First steps: a soft ring around the button to press */
+.guide-ring {
+  border: 3px solid #fbbf24;
+  box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.3);
+  animation: guide-ring 1.4s ease-in-out infinite;
+}
+@keyframes guide-ring {
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 9px rgba(251, 191, 36, 0.12);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-ring {
+    animation: none;
+  }
+}

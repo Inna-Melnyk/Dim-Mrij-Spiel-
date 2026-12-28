@@ -48,6 +48,7 @@ export const SimControlBar: React.FC<Props> = ({
         return (
           <button
             key={id}
+            data-guide={id}
             type="button"
             onClick={() => onSelectSection(id)}
             aria-pressed={on}
