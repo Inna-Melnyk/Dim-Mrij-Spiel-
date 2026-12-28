@@ -95,6 +95,17 @@ import {
   rehomePet,
   renamePet,
 } from './engine/pets';
+import {
+  admireAction,
+  freeFaces,
+  MAX_PICTURES,
+  pictureInfo,
+  placePicture,
+  sortPictures,
+  sourceArt,
+  withoutPicture,
+} from './engine/gallery';
+import type { PictureSource, WallFace } from './engine/gallery';
 import { endScenario, startScenario } from './engine/scenarios';
 import { genderNotice } from './engine/wording';
 import { WRITING_MAP, WRITINGS } from './data/skills';
@@ -111,6 +122,7 @@ import {
   craftsFor,
   lessonActions,
   MAX_SKILL,
+  practising,
   repairMinutes,
   SKILL_KEYS,
   skillLevel,
@@ -242,7 +254,8 @@ import {
 } from './types/game';
 
 interface ContextMenuState {
-  kind: 'furniture' | 'sim' | 'self' | 'pet';
+  kind: 'furniture' | 'sim' | 'self' | 'pet' | 'picture';
+  pictureId?: string;
   petId?: string;
   title: string;
   subtitle: string;
@@ -377,6 +390,7 @@ export default function App() {
   const [contactId, setContactId] = useState<string | null>(null);
   const [phonePage, setPhonePage] = useState<PhonePage>('home');
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [hanging, setHanging] = useState<PictureSource | null>(null);
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const [toasts, setToasts] = useState<NotificationToast[]>([]);
   const [notifLog, setNotifLog] = useState<LoggedNotification[]>([]);
@@ -1261,6 +1275,83 @@ export default function App() {
       },
     ]);
     setContextMenu(null);
+  };
+
+  // Own paintings on the walls
+  const changeHouse = (change: (house: HouseLayout) => HouseLayout) => setState((prev) => ({ ...prev, house: change(prev.house) }));
+
+  const handleStartHanging = (from: PictureSource) => {
+    soundEngine.playTap();
+    setContextMenu(null);
+    if ('easelId' in from && (state.house.pictures?.length ?? 0) >= MAX_PICTURES) {
+      pushToast('Картин уже забагато', `Продайте якусь: місця вистачає на ${MAX_PICTURES}`, 'warning');
+      return;
+    }
+    // Lowered walls leave nothing to hang it on, and the roof would be in the way
+    if (wallMode === 'low' || wallMode === 'roof') setWallMode('cutaway');
+    if (mode === 'build') {
+      setBuildTool({ kind: 'select', rotation: 0 });
+      setSelectedFurnitureId(null);
+    }
+    setHanging(from);
+  };
+
+  const handleHangAt = (face: WallFace) => {
+    if (!hanging) return;
+    if (mode === 'build') pushBuildSnapshot();
+    soundEngine.playPlace();
+    changeHouse((house) => placePicture(house, hanging, face));
+    setHanging(null);
+  };
+
+  const handleStorePicture = (from: PictureSource) => {
+    if (mode === 'build') pushBuildSnapshot();
+    soundEngine.playTap();
+    changeHouse((house) => placePicture(house, from, null));
+    pushToast('Картина в коморі', 'Дістати її можна через мольберт', 'info');
+    setHanging(null);
+    setContextMenu(null);
+  };
+
+  const handleSellPicture = (id: string) => {
+    const art = state.house.pictures?.find((p) => p.id === id)?.art;
+    if (!art) return;
+    const price = Math.round(art.value * (getActiveScenario(state)?.rules.bonusIncome ? 1.35 : 1));
+    soundEngine.playCelebrate();
+    setState((prev) =>
+      prev.house.pictures?.some((p) => p.id === id)
+        ? {
+            ...prev,
+            money: prev.money + price,
+            stats: { ...prev.stats, moneyEarned: prev.stats.moneyEarned + price },
+            house: withoutPicture(prev.house, id),
+          }
+        : prev
+    );
+    pushToast(`Картину продано: +§${price}`, `«${art.title}»`, 'reward');
+    setContextMenu(null);
+  };
+
+  const handleAdmire = (id: string) => {
+    const picture = sortPictures(state.house).hung.find((p) => p.id === id);
+    const action = picture && activeSim && admireAction(state.house, picture, activeSim);
+    if (!action) return;
+    soundEngine.playTap();
+    enqueueForSim(activeSim.id, [action], action.label);
+    setContextMenu(null);
+  };
+
+  const handlePictureClick = (id: string, screenX: number, screenY: number) => {
+    if (state.visitingFriendId) return;
+    if (mode === 'build') {
+      if (buildTool.kind === 'delete') handleStorePicture({ pictureId: id });
+      else handleStartHanging({ pictureId: id });
+      return;
+    }
+    const art = state.house.pictures?.find((p) => p.id === id)?.art;
+    if (!art) return;
+    soundEngine.playTap();
+    setContextMenu({ kind: 'picture', pictureId: id, title: `«${art.title}»`, subtitle: '', screenX, screenY });
   };
 
   const handleClearEasel = (furnitureId: string) => {
@@ -3966,6 +4057,7 @@ export default function App() {
     soundEngine.playTap();
     setMode(nextMode);
     setContextMenu(null);
+    setHanging(null);
     if (nextMode === 'live') {
       setSelectedFurnitureId(null);
     } else {
@@ -4249,6 +4341,7 @@ export default function App() {
 
   /** Closes everything that belongs to the family or the home on screen */
   const resetHomeUi = () => {
+    setHanging(null);
     setSelectedFurnitureId(null);
     setContextMenu(null);
     setContactId(null);
@@ -4599,6 +4692,9 @@ export default function App() {
         />
       );
 
+  const practisingNow = mode === 'live' ? state.sims.flatMap((s) => practising(s, state.sims) ?? []) : [];
+  const hangingArt = hanging && !state.visitingFriendId ? sourceArt(state.house, hanging) : undefined;
+
   const enteringCover = entering && (
     <div role="status" className="town-cover fixed inset-0 z-[90] flex flex-col items-center justify-center gap-3 text-white">
       <Home className="w-10 h-10" />
@@ -4651,6 +4747,10 @@ export default function App() {
         pins={scenePins}
         pets={state.visitingFriendId ? undefined : state.pets}
         onPetClick={handlePetClick}
+        practising={practisingNow}
+        hanging={state.visitingFriendId ? null : hanging}
+        onHangAt={handleHangAt}
+        onPictureClick={handlePictureClick}
         sims={state.sims}
         selectedSimId={state.selectedSimId}
         day={state.day}
@@ -5057,7 +5157,25 @@ export default function App() {
               info = `Готово: «${es.title}» · ${getPaintingQualityLabel(es.quality)}`;
               infoColor = '#6ee7b7';
               if (!visiting) nodes.push({ id: 'paint_sell', label: 'Продати', hint: `+§${es.value}`, icon: '💰', tone: 'money', onSelect: () => handleSellPainting(fid) });
+              if (!visiting) nodes.push({ id: 'paint_hang', label: 'На стіну', icon: '🖼️', onSelect: () => handleStartHanging({ easelId: fid }) });
             }
+            const stored = visiting ? [] : sortPictures(state.house).stored;
+            if (stored.length > 0)
+              nodes.push({
+                id: 'storeroom',
+                label: 'Комора',
+                hint: `${stored.length}`,
+                icon: '📦',
+                children: stored.map((p) => ({
+                  id: p.id,
+                  label: `«${p.art.title}»`,
+                  title: pictureInfo(p.art),
+                  children: [
+                    { id: 'hang', label: 'На стіну', icon: '🖼️', onSelect: () => handleStartHanging({ pictureId: p.id }) },
+                    { id: 'sell', label: 'Продати', hint: `+§${p.art.value}`, icon: '💰', tone: 'money', onSelect: () => handleSellPicture(p.id) },
+                  ],
+                })),
+              });
             if (es && es.progress >= 100) nodes.push(...sortedInteractions(liveItem.interactions).map((ia) => furnNode(fid, ia)));
           } else if (liveItem.isGardenBed) {
             const gs = liveFurn.gardenState;
@@ -5639,6 +5757,18 @@ export default function App() {
           }
         }
 
+        const picture = contextMenu.kind === 'picture' ? state.house.pictures?.find((p) => p.id === contextMenu.pictureId) : undefined;
+        if (picture) {
+          const from = { pictureId: picture.id };
+          info = pictureInfo(picture.art);
+          if (picture.art.quality === 'masterpiece') infoColor = '#fcd34d';
+          if (activeSim && !['newborn', 'infant'].includes(getSimAgeGroup(activeSim)))
+            nodes.push({ id: 'pic_admire', label: 'Милуватися', icon: '😍', onSelect: () => handleAdmire(picture.id) });
+          nodes.push({ id: 'pic_move', label: 'Перевісити', icon: '🖼️', onSelect: () => handleStartHanging(from) });
+          nodes.push({ id: 'pic_store', label: 'У комору', icon: '📦', onSelect: () => handleStorePicture(from) });
+          nodes.push({ id: 'pic_sell', label: 'Продати', hint: `+§${picture.art.value}`, icon: '💰', tone: 'money', onSelect: () => handleSellPicture(picture.id) });
+        }
+
         const livePet = contextMenu.kind === 'pet' ? state.pets?.find((p) => p.id === contextMenu.petId) : undefined;
         if (livePet && activeSim) {
           const stage = getSimAgeGroup(activeSim);
@@ -5960,7 +6090,7 @@ export default function App() {
 
         return (
           <PieMenu
-            key={`${contextMenu.kind}-${contextMenu.furnitureId ?? contextMenu.targetSimId ?? contextMenu.petId ?? ''}-${contextMenu.screenX}-${contextMenu.screenY}`}
+            key={`${contextMenu.kind}-${contextMenu.furnitureId ?? contextMenu.pictureId ?? contextMenu.targetSimId ?? contextMenu.petId ?? ''}-${contextMenu.screenX}-${contextMenu.screenY}`}
             x={contextMenu.screenX}
             y={contextMenu.screenY}
             title={
@@ -5975,6 +6105,26 @@ export default function App() {
           />
         );
       })()}
+
+      {hanging && hangingArt && (
+        <div
+          className={`fixed left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100vw-16px)] flex flex-wrap items-center justify-center gap-2 px-3 py-2 rounded-2xl bg-[#101b1a]/95 border border-white/15 shadow-2xl text-white ${mode === 'build' ? 'top-20' : 'bottom-[126px] md:bottom-24'}`}
+        >
+          <span role="status" className="basis-full sm:basis-auto text-center text-[13px] font-bold px-1">
+            {freeFaces(state.house, 'pictureId' in hanging ? hanging.pictureId : undefined).length > 0
+              ? 'Торкніться зеленого місця'
+              : 'Немає вільного місця на стінах'}
+          </span>
+          {'easelId' in hanging && (
+            <button type="button" onClick={() => handleStorePicture(hanging)} className="h-10 px-3 rounded-xl bg-white/12 text-[13px] font-bold cursor-pointer">
+              У комору
+            </button>
+          )}
+          <button type="button" onClick={() => setHanging(null)} className="h-10 px-3 rounded-xl bg-white/12 text-[13px] font-bold cursor-pointer">
+            Скасувати
+          </button>
+        </div>
+      )}
 
       {/* Compact toasts + notification board */}
       {!notifOpen && <ToastStack toasts={toasts} />}

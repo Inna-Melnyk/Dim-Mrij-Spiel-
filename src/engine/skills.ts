@@ -4,8 +4,8 @@ import type { GameState, HouseLayout, PlacedFurniture, SimAction, SimCharacter, 
 import { addTally, finishedAction, hasPerk, withMood } from './dailyLife';
 import { getRelationship } from './gameLogic';
 import type { SimulationStepResult } from './gameLogic';
-import { isActionRunning } from './gameTime';
-import { getSimAgeGroup } from './lifecycle';
+import { awayPlace, isActionRunning, practicedSkill, toddlerXpForMinutes } from './gameTime';
+import { ensureToddlerSkills, getSimAgeGroup, TODDLER_MAX_LEVEL, TODDLER_SKILL_META } from './lifecycle';
 import { findWalkableInteractionSpot } from './pathfinding';
 
 // --- Looking a skill up: the one way in for careers, relationships and anything else -----------------
@@ -68,6 +68,35 @@ export function learningPace(
   if (isPupilAge(sim) && ctx.sims.some((s) => s !== sim && !s.isVisitor && skillLevel(s, 'parenting') >= 10)) add('Мудрі батьки', 20);
   if (ctx.doubleXp) add('Сценарій', 100);
   return { mult: Math.max(0.4, 1 + parts.reduce((n, p) => n + p.pct, 0) / 100), parts };
+}
+
+/** What a Sim is getting better at right now, for the bar above the head */
+export interface Practising {
+  simId: string;
+  label: string;
+  color: string;
+  level: number;
+  /** Percent of the way to the next level */
+  pct: number;
+}
+
+export function practising(sim: SimCharacter, sims: SimCharacter[]): Practising | null {
+  const a = sim.currentAction;
+  if (sim.isVisitor || !isActionRunning(a) || awayPlace(sim)) return null;
+  if (a.hobbyKind === 'toddler_practice' && a.toddlerSkill) {
+    const { level, xp } = ensureToddlerSkills(sim)[a.toddlerSkill];
+    if (level >= TODDLER_MAX_LEVEL) return null;
+    // Toddlers get their points at the end, so the bar runs ahead towards them
+    const gain = toddlerXpForMinutes(level, Math.min(a.elapsedSec, a.durationSec), a.furnitureId ? 1.2 : 1);
+    const { label, color } = TODDLER_SKILL_META[a.toddlerSkill];
+    return { simId: sim.id, label, color, level, pct: Math.min(100, xp + gain) };
+  }
+  const skill = practicedSkill(a);
+  if (!skill || studyPace(sim, a, sims) <= 0) return null;
+  const level = skillLevel(sim, skill);
+  if (level >= MAX_SKILL) return null;
+  const { label, color } = SKILL_META[skill];
+  return { simId: sim.id, label, color, level, pct: Math.max(0, Math.min(100, sim.skills[skill]?.xp ?? 0)) };
 }
 
 // --- Books, courses and teachers -------------------------------------------------------------------------

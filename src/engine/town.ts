@@ -225,8 +225,10 @@ function arriveAtGate(sims: SimCharacter[]): SimCharacter[] {
     });
 }
 
-/** Urns of family members move along; everything else is sold with the home */
-function takeKeepsakes(from: HouseLayout | null, to: HouseLayout): HouseLayout {
+/** Urns of family members and own paintings move along; everything else is sold with the home */
+function takeKeepsakes(from: HouseLayout | null, home: HouseLayout): HouseLayout {
+  // Unpacked from the storeroom in the new home
+  const to = { ...home, pictures: from?.pictures?.map(({ id, art }) => ({ id, art })) };
   const urns = from?.furniture.filter((f) => f.memorialSimName) ?? [];
   if (urns.length === 0) return to;
   const used = new Set(to.furniture.map((f) => `${f.gridX},${f.gridZ}`));
@@ -259,7 +261,7 @@ export function moveHousehold(state: GameState, householdId: string, lotId: stri
   const vacant = { ...town.vacant };
   if (lotId) delete vacant[lotId];
   if (h.lotId && old && old.walls.length > 0)
-    vacant[h.lotId] = { ...old, furniture: old.furniture.filter((f) => !f.memorialSimName) };
+    vacant[h.lotId] = { ...old, pictures: undefined, furniture: old.furniture.filter((f) => !f.memorialSimName) };
   const moved: Household = { ...h, lotId, parked: h.parked ? { ...h.parked, sims, money, house } : null };
   const next: GameState = {
     ...state,
@@ -527,6 +529,8 @@ export function splitFamily(state: GameState, householdId: string, leaving: stri
   const links = new Set(state.friends.map((f) => visitorIdOf(f.id)));
   const branch: ParkedFamily = {
     ...home,
+    // The paintings stay on the walls they hang on
+    house: home.house && { ...home.house, pictures: undefined },
     sims: arriveAtGate(go),
     money,
     selectedSimId: go[0].id,

@@ -380,6 +380,8 @@ export interface SimAction {
   label: string;
   furnitureId?: string;
   lookAtFurnitureId?: string;
+  /** Something else to look at, e.g. a picture on a wall */
+  lookAt?: { x: number; z: number };
   targetSimId?: string;
   targetX: number;
   targetZ: number;
@@ -817,6 +819,14 @@ export interface RoofSection {
   color?: string;
 }
 
+export interface HungPicture {
+  id: string;
+  art: EaselPaintingState;
+  /** Where it hangs; in the storeroom when left out */
+  wallId?: string;
+  side?: 'A' | 'B';
+}
+
 export interface HomeMess {
   id: string;
   kind: 'dirt' | 'crumbs' | 'puddle' | 'ash';
@@ -841,6 +851,8 @@ export interface HouseLayout {
   roofSections?: RoofSection[]; // optional custom roof sections; when undefined/empty, auto-roof covers enclosed rooms
   walls: WallSegment[];
   furniture: PlacedFurniture[];
+  /** The family's own paintings, on the walls and in the storeroom */
+  pictures?: HungPicture[];
   /** Version of the yard layout (fence, mailbox, bin) seeded into this lot. */
   lotVersion?: number;
 }

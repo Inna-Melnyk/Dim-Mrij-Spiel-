@@ -2003,7 +2003,9 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         advanceToNextQueued();
       } else {
       // Face target furniture (or looked-at TV) or partner Sim
-      if (currentAction.lookAtFurnitureId || currentAction.furnitureId) {
+      if (currentAction.lookAt) {
+        rotationY = Math.atan2(currentAction.lookAt.x - x, currentAction.lookAt.z - z);
+      } else if (currentAction.lookAtFurnitureId || currentAction.furnitureId) {
         const lookId = currentAction.lookAtFurnitureId ?? currentAction.furnitureId;
         const lookFurn = currentFurnList.find((f) => f.instanceId === lookId);
         const furn = currentAction.furnitureId
