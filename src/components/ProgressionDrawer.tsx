@@ -2,8 +2,9 @@ import { formatDays } from '../engine/weekdays';
 import { pad2, PERF, promotionCheck } from '../engine/career';
 import React, { useEffect, useState } from 'react';
 import { Award, BookOpen, Briefcase, CheckCircle2, Clock, FlaskConical, GraduationCap, Heart, Sparkles, Users, X } from 'lucide-react';
-import { CAREERS, EMOTION_META, SKILL_META, TRAIT_META } from '../data/catalog';
+import { CAREERS, EMOTION_META, SKILL_META } from '../data/catalog';
 import { ACHIEVEMENTS } from '../data/content';
+import { SkillsList } from '../ui/SkillsList';
 import { FamilyTreePanel } from './FamilyTreePanel';
 import {
   getAchievementMetricValue,
@@ -34,7 +35,6 @@ import {
   PartTimeJobId,
   SchoolProjectKind,
   SimCharacter,
-  SkillKey,
   ToddlerSkillKey,
 } from '../types/game';
 
@@ -627,13 +627,6 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
 
           {tab === 'skills' && (
             <div className="space-y-5">
-              <div className="text-xs text-slate-400 pb-2 border-b border-white/10">
-                Риси характеру:{' '}
-                <span className="text-slate-200 font-medium">
-                  {activeSim.traits.map((t) => TRAIT_META[t].label).join(' · ')}
-                </span>
-              </div>
-
               {simStage === 'infant' ? (
                 <div className="space-y-3">
                   <div className="text-xs text-slate-300">
@@ -713,57 +706,7 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-3">
-                  {(Object.keys(SKILL_META) as SkillKey[]).map((key) => {
-                    const meta = SKILL_META[key];
-                    const prog = activeSim.skills[key] ?? { level: 1, xp: 0 };
-                    const boosted = activeSim.traits.some((t) => TRAIT_META[t].boostedSkill === key);
-                    return (
-                      <div
-                        key={key}
-                        className="p-4 rounded-xl bg-white/[0.04] border border-white/10 flex flex-col justify-between"
-                      >
-                        <div>
-                          <div className="flex items-baseline justify-between gap-2">
-                            <h3 className="text-sm font-bold text-white">{meta.label}</h3>
-                            <span className="text-xs font-mono-num font-semibold text-emerald-300">
-                              Рівень {prog.level} / 10
-                            </span>
-                          </div>
-                          <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                            {meta.description}
-                          </p>
-                        </div>
-
-                        <div className="mt-3">
-                          <div className="h-2 rounded-full bg-white/10 overflow-hidden">
-                            <div
-                              className="h-full rounded-full transition-all duration-300"
-                              style={{
-                                width: `${prog.level >= 10 ? 100 : Math.floor(prog.xp)}%`,
-                                backgroundColor: meta.color,
-                              }}
-                            />
-                          </div>
-                          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
-                            <span>
-                              {prog.level >= 10 ? 'Максимальний рівень' : `Досвід ${Math.floor(prog.xp)}/100`}
-                            </span>
-                            {boosted && <span className="text-emerald-300">Бонус риси +35%</span>}
-                          </div>
-                          <div className="mt-2 pt-2 border-t border-white/8 text-[11px] text-slate-400 space-y-0.5">
-                            <div className={prog.level >= 5 ? 'text-emerald-300' : ''}>
-                              Рів. 5: {meta.perkAt5}
-                            </div>
-                            <div className={prog.level >= 10 ? 'text-amber-300' : ''}>
-                              Рів. 10: {meta.perkAt10}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <SkillsList sim={activeSim} state={state} />
               )}
 
               {/* Sim Memories Timeline */}

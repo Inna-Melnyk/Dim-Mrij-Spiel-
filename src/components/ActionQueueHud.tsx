@@ -23,6 +23,8 @@ import {
   Monitor,
   Music,
   Palette,
+  PenLine,
+  Wrench,
   Piano,
   ShowerHead,
   Sofa,
@@ -108,7 +110,10 @@ export function getActionIcon(action: SimAction, house: HouseLayout): LucideIcon
     action.hobbyKind === 'school_day' ||
     action.hobbyKind === 'do_homework' ||
     action.hobbyKind === 'school_project' ||
-    action.hobbyKind === 'help_homework'
+    action.hobbyKind === 'help_homework' ||
+    action.hobbyKind === 'mentor' ||
+    action.hobbyKind === 'pupil' ||
+    /^(book|course)_/.test(action.id)
   ) {
     return GraduationCap;
   }
@@ -116,6 +121,8 @@ export function getActionIcon(action: SimAction, house: HouseLayout): LucideIcon
   if (action.isWalkOnly) return Footprints;
   if (action.hobbyKind === 'eat_meal' || action.hobbyKind === 'serve_meal') return Utensils;
   if (action.hobbyKind?.startsWith('cook')) return ChefHat;
+  if (action.craft || action.id.startsWith('repair_')) return Wrench;
+  if (action.hobbyKind === 'writing') return PenLine;
   if (action.hobbyKind === 'code_project') return Monitor;
   if (action.hobbyKind === 'paint_easel') return Palette;
   if (action.hobbyKind?.includes('garden')) return Sprout;

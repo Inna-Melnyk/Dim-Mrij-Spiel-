@@ -23,6 +23,9 @@ export function createEmptySkills(overrides?: Partial<Record<keyof SimSkills, nu
     gardening: { level: overrides?.gardening ?? 1, xp: 10 },
     programming: { level: overrides?.programming ?? 1, xp: 10 },
     music: { level: overrides?.music ?? 1, xp: 10 },
+    handiness: { level: overrides?.handiness ?? 1, xp: 5 },
+    writing: { level: overrides?.writing ?? 1, xp: 5 },
+    parenting: { level: overrides?.parenting ?? 1, xp: 5 },
   };
 }
 
@@ -677,16 +680,7 @@ export function createInitialGameState(): GameState {
     sims: STARTER_SIMS.map((s) => ({
       ...s,
       needs: { ...s.needs },
-      skills: {
-        cooking: { ...s.skills.cooking },
-        creativity: { ...s.skills.creativity },
-        fitness: { ...s.skills.fitness },
-        logic: { ...s.skills.logic },
-        charisma: { ...s.skills.charisma },
-        gardening: { ...s.skills.gardening },
-        programming: { ...s.skills.programming },
-        music: { ...s.skills.music },
-      },
+      skills: Object.fromEntries(Object.entries(s.skills).map(([k, v]) => [k, { ...v }])) as unknown as SimSkills,
       appearance: { ...s.appearance },
       traits: [...s.traits],
       moodlets: [...(s.moodlets ?? [])],

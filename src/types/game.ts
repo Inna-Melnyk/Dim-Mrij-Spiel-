@@ -8,7 +8,10 @@ export type SkillKey =
   | 'charisma'
   | 'gardening'
   | 'programming'
-  | 'music';
+  | 'music'
+  | 'handiness'
+  | 'writing'
+  | 'parenting';
 
 export type ToddlerSkillKey = 'walking' | 'talking' | 'potty' | 'thinking' | 'imagination';
 
@@ -76,6 +79,7 @@ export type ActiveDrawer =
   | null
   | 'cas'
   | 'skills'
+  | 'career'
   | 'family'
   | 'phone'
   | 'scenarios'
@@ -205,10 +209,43 @@ export interface CareerDef {
   levels: CareerLevelDef[];
 }
 
-export type PaintingStyleId = 'landscape' | 'floral' | 'abstract' | 'sunset' | 'masterpiece';
+export type PaintingStyleId =
+  | 'landscape'
+  | 'floral'
+  | 'abstract'
+  | 'sunset'
+  | 'masterpiece'
+  | 'fruit'
+  | 'cat'
+  | 'field'
+  | 'winter'
+  | 'lighthouse'
+  | 'forest'
+  | 'city'
+  | 'portrait'
+  | 'castle'
+  | 'planets';
+export type PaintingTechniqueId =
+  | 'oil'
+  | 'watercolor'
+  | 'pencil'
+  | 'pastel'
+  | 'popart'
+  | 'ink'
+  | 'minimal'
+  | 'impression'
+  | 'stained'
+  | 'cubism'
+  | 'mosaic'
+  | 'neon';
+export type PaintingSizeId = 'small' | 'medium' | 'large';
 
 export interface EaselPaintingState {
   style: PaintingStyleId;
+  /** Oil when left out */
+  technique?: PaintingTechniqueId;
+  /** Medium when left out */
+  size?: PaintingSizeId;
   title: string;
   progress: number; // 0..100
   skillLevel: number; // 1..10
@@ -295,6 +332,8 @@ export interface SocialInteractionDef {
   isBellyTalk?: boolean;
   topic?: TopicId;
   cost?: number;
+  /** Only for those who are good enough at it */
+  needsSkill?: { skill: SkillKey; level: number };
 }
 
 export interface SimRelationship {
@@ -402,12 +441,21 @@ export interface SimAction {
     | 'part_time_shift'
     | 'do_homework'
     | 'school_project'
-    | 'help_homework';
+    | 'help_homework'
+    | 'writing'
+    | 'mentor'
+    | 'pupil';
+  writingKind?: import('../data/skills').WritingKind;
+  craft?: import('../engine/skills').CraftKind;
+  /** How much a minute of it teaches compared with plain practice */
+  pace?: number;
   /** Something done with a pet */
   pet?: { id: string; care: 'stroke' | 'play' | 'feed' | 'train' | 'show' | 'walk' };
   /** A trip to a place in town, with whom */
   outing?: { place: import('../data/outings').OutingId; withIds: string[]; friendId?: string };
   paintingStyle?: PaintingStyleId;
+  paintingTechnique?: PaintingTechniqueId;
+  paintingSize?: PaintingSizeId;
   cropType?: CropTypeId;
   projectType?: ProgrammingProjectTypeId;
   recipeId?: MealRecipeId;
@@ -466,6 +514,10 @@ export interface SimCharacter {
   /** Day-time a new wish may come up */
   nextWishAt?: number;
   lifePoints?: number;
+  /** The text being written */
+  writing?: { kind: import('../data/skills').WritingKind; title: string; progress: number };
+  /** Books that still sell */
+  royalties?: Array<{ title: string; perDay: number; left: number }>;
   perks?: import('../data/wishes').PerkId[];
   /** Finished chapters of the lifelong dream, per dream */
   goalStages?: Record<string, number>;
@@ -666,6 +718,12 @@ export interface PlacedFurniture {
   petFood?: number;
   /** Out of order until somebody mends it */
   broken?: boolean;
+  /** Made by hand: never breaks */
+  sturdy?: boolean;
+  /** Made better by hand: 1 good, 2 perfect */
+  comfy?: 1 | 2;
+  /** Day of the last upkeep */
+  serviced?: number;
   instanceId: string;
   catalogId: string;
   gridX: number; // integer cell 0..11

@@ -97,6 +97,27 @@ import {
 } from './engine/pets';
 import { endScenario, startScenario } from './engine/scenarios';
 import { genderNotice } from './engine/wording';
+import { WRITING_MAP, WRITINGS } from './data/skills';
+import {
+  BOOK_MINUTES,
+  bookPace,
+  canStopFor,
+  COURSE_MINUTES,
+  COURSE_PACE,
+  coursePrice,
+  CRAFTS,
+  craftAction,
+  craftPrice,
+  craftsFor,
+  lessonActions,
+  MAX_SKILL,
+  repairMinutes,
+  SKILL_KEYS,
+  skillLevel,
+  teachable,
+  writingAction,
+  writingMinutes,
+} from './engine/skills';
 import { ChanceDialog } from './components/ChanceDialog';
 import { buyReward, decideChance, dropWish, pendingCard } from './engine/dailyLife';
 import { HousingDialog } from './components/HousingDialog';
@@ -106,7 +127,9 @@ import {
   FLOOR_STYLES,
   GARDEN_CROPS,
   MEAL_RECIPES,
-  PAINTING_STYLES,
+  PAINTING_SIZES,
+  PAINTING_TECHNIQUES,
+  SKILL_META,
   PROGRAMMING_PROJECTS,
   SOCIAL_INTERACTIONS,
   WALL_STYLES,
@@ -145,7 +168,9 @@ import {
   buildCookAndEatActions,
   calculateComputerProjectDetails,
   calculateCropDetails,
-  calculatePaintingDetails,
+  PaintingChoice,
+  paintingEstimate,
+  paintingSteps,
   cancelSimCurrentAction,
   cancelSimQueuedAction,
   canPlaceDoorOnWall,
@@ -211,6 +236,7 @@ import {
   SimAction,
   SimCharacter,
   SocialInteractionDef,
+  SkillKey,
   ToddlerSkillKey,
   WallDisplayMode,
 } from './types/game';
@@ -1102,24 +1128,16 @@ export default function App() {
   };
 
   // Progressive Easel Painting handlers (queued sequentially!)
-  const handleStartPainting = (furnitureId: string, style: PaintingStyleId) => {
+  const handleStartPainting = (furnitureId: string, picture: Omit<PaintingChoice, 'style'> & { style?: PaintingChoice['style'] }) => {
     const furn = activeHouse.furniture.find((f) => f.instanceId === furnitureId);
     const sim = activeSim;
     if (!furn || !sim) return;
-    const def = PAINTING_STYLES.find((p) => p.id === style) ?? PAINTING_STYLES[0];
-    if (sim.skills.creativity.level < def.minSkill) {
-      pushToast('Потрібен вищий рівень', `Розвиньте Творчість до рівня ${def.minSkill}`, 'warning');
-      return;
-    }
     const existing = furn.easelState;
-    const remainingRatio =
-      existing && existing.style === style && existing.progress < 100
-        ? Math.max(0.2, 1 - existing.progress / 100)
-        : 1;
-    const durationSec = Math.max(3, Math.round(def.durationSec * remainingRatio * 10) / 10);
+    const remainingRatio = existing && existing.progress < 100 ? Math.max(0.05, 1 - existing.progress / 100) : 1;
+    const durationSec = Math.max(0.5, paintingSteps(picture) * remainingRatio);
     const spot = getInteractionSpot(furn, activeHouse, sim.x, sim.z);
     soundEngine.playTap();
-    const label = `Малювати: ${def.label}`;
+    const label = `Малювати: ${PAINTING_TECHNIQUES.find((t) => t.id === (picture.technique ?? 'oil'))!.label.toLowerCase()}`;
     enqueueForSim(
       sim.id,
       [
@@ -1134,11 +1152,77 @@ export default function App() {
           needEffects: { fun: 34, energy: -6 },
           animation: 'paint',
           hobbyKind: 'paint_easel',
-          paintingStyle: style,
+          paintingStyle: picture.style,
+          paintingTechnique: picture.technique,
+          paintingSize: picture.size,
         },
       ],
       label
     );
+    setContextMenu(null);
+  };
+
+  /** Learning from a textbook, or paying for an online course */
+  const handleStudy = (furnitureId: string, skill: SkillKey, course: boolean) => {
+    const furn = activeHouse.furniture.find((f) => f.instanceId === furnitureId);
+    if (!furn || !activeSim) return;
+    const price = course ? coursePrice(skillLevel(activeSim, skill)) : 0;
+    if (state.money < price) return;
+    const spot = getInteractionSpot(furn, activeHouse, activeSim.x, activeSim.z);
+    const label = `${course ? 'Курс' : 'Підручник'}: ${SKILL_META[skill].label}`;
+    soundEngine.playTap();
+    if (price) setState((prev) => ({ ...prev, money: Math.max(0, prev.money - price) }));
+    enqueueForSim(
+      activeSim.id,
+      [
+        {
+          id: `${course ? 'course' : 'book'}_${skill}_${Date.now()}`,
+          label,
+          furnitureId,
+          targetX: spot.x,
+          targetZ: spot.z,
+          durationSec: course ? COURSE_MINUTES : BOOK_MINUTES,
+          elapsedSec: 0,
+          needEffects: { fun: course ? 4 : 8 },
+          skillGain: { skill, xp: 0 },
+          pace: course ? COURSE_PACE : bookPace(activeSim, skill),
+          statKey: course ? undefined : 'booksRead',
+          animation: course ? 'type' : 'sit',
+        },
+      ],
+      label
+    );
+    setContextMenu(null);
+  };
+
+  /** One Sim teaches another; both are busy together */
+  const handleLesson = (mentorId: string, pupilId: string, skill: SkillKey) => {
+    const cur = stateRef.current;
+    const mentor = cur.sims.find((s) => s.id === mentorId);
+    const pupil = cur.sims.find((s) => s.id === pupilId);
+    if (!mentor || !pupil) return;
+    const dist = Math.hypot(mentor.x - pupil.x, mentor.z - pupil.z) || 1;
+    const { teach, learn } = lessonActions(mentor, pupil, skill, {
+      x: clampLotX(pupil.x + ((mentor.x - pupil.x) / dist) * 0.85, 0.7),
+      z: clampLotZ(pupil.z + ((mentor.z - pupil.z) / dist) * 0.85, 0.7),
+    });
+    soundEngine.playTap();
+    setState((prev) => {
+      const house = getActiveHouse(prev);
+      return {
+        ...prev,
+        sims: prev.sims.map((s) =>
+          s.id === mentorId || s.id === pupilId
+            ? enqueueSimActions(
+                { ...s, currentAction: null, actionQueue: [], path: [] },
+                [s.id === mentorId ? teach : learn],
+                house,
+                prev.sims
+              )
+            : s
+        ),
+      };
+    });
     setContextMenu(null);
   };
 
@@ -3415,7 +3499,7 @@ export default function App() {
     }
     if (sim.isUnemployed) {
       refuse(sim, 'зараз без роботи', 'Оберіть нову професію у вкладці «Кар’єра»');
-      setActiveDrawer('skills');
+      setActiveDrawer('career');
       return;
     }
     if (sim.careerOnLeave) {
@@ -3729,7 +3813,7 @@ export default function App() {
     if (!sim || getSimAgeGroup(sim) !== 'teen') return;
     const job = getPartTimeJobDef(sim.partTimeJobId);
     if (!job) {
-      setActiveDrawer('skills');
+      setActiveDrawer('career');
       return;
     }
     if (sim.lastPartTimeDay === cur.day || hasQueuedKind(sim, 'part_time_shift')) {
@@ -4831,7 +4915,7 @@ export default function App() {
               nodes.push({
                 id: 'repair',
                 label: 'Полагодити',
-                hint: activeSim.perks?.includes('golden_hands') ? '20 хв' : '45 хв',
+                hint: `${repairMinutes(activeSim)} хв`,
                 icon: '🔧',
                 tone: 'skill',
                 onSelect: () => {
@@ -4943,25 +5027,31 @@ export default function App() {
             const es = liveFurn.easelState;
             info = `Творчість р.${skills.creativity.level}`;
             if (!es) {
-              nodes.push({
-                id: 'paint',
-                label: 'Малювати…',
-                icon: '🎨',
-                children: PAINTING_STYLES.map((ps) => {
-                  const est = calculatePaintingDetails(ps.id, skills.creativity.level);
-                  return {
-                    id: ps.id,
-                    label: ps.label,
-                    hint: `≈ §${est.value}`,
-                    title: est.qualityLabel,
-                    locked: skills.creativity.level < ps.minSkill ? `Творчість ${ps.minSkill}` : visiting ? 'У гостях' : undefined,
-                    onSelect: () => handleStartPainting(fid, ps.id),
-                  };
-                }),
-              });
+              const level = skills.creativity.level;
+              const lockAt = (min: number) => (level < min ? `р. ${min}` : visiting ? 'У гостях' : undefined);
+              // First the size, then the style; what it shows is up to the painter
+              nodes.push(
+                ...PAINTING_SIZES.map((size) => ({
+                  id: `paint_${size.id}`,
+                  label: size.label,
+                  icon: '🎨',
+                  locked: lockAt(size.minSkill),
+                  children: PAINTING_TECHNIQUES.map((t) => {
+                    const picture = { size: size.id, technique: t.id };
+                    return {
+                      id: t.id,
+                      label: t.label,
+                      hint: `≈ §${paintingEstimate(picture, level)}`,
+                      title: formatGameMinutes(Math.round(paintingSteps(picture) * 12)),
+                      locked: lockAt(t.minSkill),
+                      onSelect: () => handleStartPainting(fid, picture),
+                    };
+                  }),
+                }))
+              );
             } else if (es.progress < 100) {
-              info = `«${es.title}» · ${Math.round(es.progress)}% · ${getPaintingQualityLabel(es.quality)}`;
-              nodes.push({ id: 'paint_more', label: 'Малювати далі', hint: `${Math.round(es.progress)}%`, icon: '🎨', onSelect: () => handleStartPainting(fid, es.style) });
+              info = `«${es.title}» · ${Math.round(es.progress)}%`;
+              nodes.push({ id: 'paint_more', label: 'Малювати далі', hint: `${Math.round(es.progress)}%`, icon: '🎨', onSelect: () => handleStartPainting(fid, es) });
               nodes.push({ id: 'paint_clear', label: 'Зняти полотно', tone: 'danger', onSelect: () => handleClearEasel(fid) });
             } else {
               info = `Готово: «${es.title}» · ${getPaintingQualityLabel(es.quality)}`;
@@ -5197,6 +5287,88 @@ export default function App() {
           } else {
             nodes.push(...sortedInteractions(liveItem.interactions).map((ia) => furnNode(fid, ia)));
           }
+
+          const learner = !visiting && !['newborn', 'infant', 'toddler'].includes(getSimAgeGroup(activeSim));
+          const studyNodes = (course: boolean): PieNode[] =>
+            SKILL_KEYS.filter((k) => skillLevel(activeSim, k) < MAX_SKILL).map((k) => {
+              const price = coursePrice(skillLevel(activeSim, k));
+              return {
+                id: `study_${k}`,
+                label: SKILL_META[k].label,
+                hint: course ? `−§${price}` : `р. ${skillLevel(activeSim, k)}`,
+                locked: course && state.money < price ? 'Бракує грошей' : undefined,
+                onSelect: () => handleStudy(fid, k, course),
+              };
+            });
+          if (learner && ['bookshelf_tall', 'wall_shelf_books'].includes(liveFurn.catalogId))
+            nodes.push({ id: 'textbook', label: 'Підручник…', icon: '📘', tone: 'skill', children: studyNodes(false) });
+          if (learner && liveItem.isComputer)
+            nodes.push({ id: 'course', label: 'Онлайн-курс…', icon: '🎓', tone: 'skill', children: studyNodes(true) });
+          if (learner && (liveItem.isComputer || liveFurn.catalogId === 'desk_simple')) {
+            const draft = activeSim.writing;
+            const write = (kind: keyof typeof WRITING_MAP) => {
+              soundEngine.playTap();
+              enqueueForSim(activeSim.id, [writingAction(activeSim, activeHouse, liveFurn, kind)]);
+              setContextMenu(null);
+            };
+            if (draft)
+              nodes.push({
+                id: 'write_more',
+                label: 'Писати далі',
+                title: `«${draft.title}»`,
+                hint: `${Math.floor(draft.progress)}%`,
+                icon: '✍️',
+                tone: 'skill',
+                onSelect: () => write(draft.kind),
+              });
+            nodes.push({
+              id: 'write',
+              label: draft ? 'Нове замість цього…' : 'Писати…',
+              icon: draft ? '🗒️' : '✍️',
+              tone: 'skill',
+              children: WRITINGS.map((w) => ({
+                id: `write_${w.id}`,
+                label: w.label,
+                icon: w.icon,
+                hint: formatGameMinutes(writingMinutes(w.id, skillLevel(activeSim, 'writing'))),
+                title: w.days ? `Гроші щоранку, ${w.days} дн.` : 'Гонорар одразу',
+                locked: skillLevel(activeSim, 'writing') < w.minSkill ? `Письмо ${w.minSkill}` : undefined,
+                onSelect: () => {
+                  if (draft) setState((prev) => ({ ...prev, sims: prev.sims.map((s) => (s.id === activeSim.id ? { ...s, writing: undefined } : s)) }));
+                  write(w.id);
+                },
+              })),
+            });
+          }
+          const crafts = helper && !visiting ? craftsFor(liveFurn) : [];
+          if (crafts.length)
+            nodes.push({
+              id: 'craft',
+              label: 'Майструвати…',
+              icon: '🛠️',
+              tone: 'skill',
+              children: crafts.map((kind) => {
+                const def = CRAFTS[kind];
+                const price = craftPrice(kind, liveFurn);
+                return {
+                  id: `craft_${kind}`,
+                  label: def.label,
+                  icon: def.icon,
+                  hint: price ? `−§${price}` : `${def.minutes} хв`,
+                  locked:
+                    skillLevel(activeSim, 'handiness') < def.minSkill
+                      ? `Майстерність ${def.minSkill}`
+                      : state.money < price
+                        ? 'Бракує грошей'
+                        : undefined,
+                  onSelect: () => {
+                    soundEngine.playTap();
+                    enqueueForSim(activeSim.id, [craftAction(kind, activeHouse, liveFurn, activeSim)]);
+                    setContextMenu(null);
+                  },
+                };
+              }),
+            });
 
           // Lamps: switch by hand, or leave them automatic (on while an awake Sim is in the room)
           if (SWITCHABLE_LIGHT_IDS.has(liveFurn.catalogId) && !visiting) {
@@ -5644,6 +5816,28 @@ export default function App() {
             );
           } else {
             const householdCount = state.sims.filter((s) => !s.isVisitor).length;
+            if (!visiting && !liveTargetSim.isVisitor && !activeSim.isVisitor) {
+              const lesson = (mentor: SimCharacter, pupil: SimCharacter, id: string, label: string, icon: string) => {
+                const list = teachable(mentor, pupil);
+                if (!list.length) return;
+                nodes.push({
+                  id,
+                  label,
+                  icon,
+                  tone: 'skill',
+                  locked: canStopFor(liveTargetSim) ? undefined : 'Зайнято',
+                  children: list.map((k) => ({
+                    id: `${id}_${k}`,
+                    label: SKILL_META[k].label,
+                    hint: `${skillLevel(mentor, k)} і ${skillLevel(pupil, k)}`,
+                    title: 'Рівень учителя й учня',
+                    onSelect: () => handleLesson(mentor.id, pupil.id, k),
+                  })),
+                });
+              };
+              lesson(activeSim, liveTargetSim, 'teach_skill', 'Навчити…', '🧑‍🏫');
+              lesson(liveTargetSim, activeSim, 'learn_skill', 'Повчитися…', '🎓');
+            }
             if (
               (activeStage === 'young_adult' || activeStage === 'adult' || activeStage === 'elder') &&
               (targetStage === 'child' || targetStage === 'teen') &&
@@ -5930,9 +6124,9 @@ export default function App() {
         />
       )}
 
-      {(activeDrawer === 'skills' || activeDrawer === 'family') && activeSim && (
+      {(activeDrawer === 'skills' || activeDrawer === 'career' || activeDrawer === 'family') && activeSim && (
         <ProgressionDrawer
-          initialTab={activeDrawer === 'family' ? 'family' : 'career'}
+          initialTab={activeDrawer}
           state={state}
           activeSim={activeSim}
           onSelectSim={handleSelectSim}

@@ -1,7 +1,9 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
+import { SkillBar, SkillDetails } from '../SkillCard';
+import { SKILL_KEYS } from '../../engine/skills';
 import { WishesPanel } from './WishesPanel';
-import { Baby, BookOpen, Briefcase, Cake, Check, ChefHat, ChevronDown, ChevronRight, Code2, FlaskConical, Gift, GraduationCap, Hand, Heart, LucideIcon, Music, Palette, Ruler, Sparkles, Star, Stethoscope } from 'lucide-react';
-import { CATALOG_MAP, NEED_META, SKILL_META } from '../../data/catalog';
+import { Baby, BookOpen, Briefcase, Cake, Check, ChefHat, ChevronDown, ChevronLeft, ChevronRight, Code2, FlaskConical, Gift, GraduationCap, Hand, Heart, LucideIcon, Music, Palette, Ruler, Sparkles, Star, Stethoscope } from 'lucide-react';
+import { CATALOG_MAP, NEED_META } from '../../data/catalog';
 import {
   getCareerDef,
   getCareerLevelDef,
@@ -142,6 +144,7 @@ export const SimInfoPanel: React.FC<Props> = ({
   const tr = useT();
   const { t } = tr;
   const L = (uk: string, en: string) => (tr.lang === 'en' ? en : uk);
+  const [openSkill, setOpenSkill] = useState<SkillKey | null>(null);
   const drag = useRef<{ y: number; h: number; moved: boolean } | null>(null);
   // Needs always fit the low panel and never grow; the other sections share the adjustable height
   const fixedLow = section === 'needs';
@@ -300,34 +303,46 @@ export const SimInfoPanel: React.FC<Props> = ({
         </div>
       );
     } else {
-      const skills = (Object.keys(SKILL_META) as SkillKey[])
-        .map((k) => ({ k, ...sim.skills[k] }))
-        .sort((a, b) => b.level - a.level || b.xp - a.xp);
-      body = (
-        <div className={`grid ${mobile ? 'grid-cols-2 gap-x-3.5 gap-y-2' : 'grid-cols-4 gap-x-3 gap-y-2.5'}`}>
-          {skills.map((s) => (
-            <div key={s.k} className="min-w-0">
-              <div className="flex items-center justify-between text-[11px] leading-none">
-                <span className="text-slate-200 truncate">{tr.skill(s.k)}</span>
-                <span className="text-slate-400 font-mono-num shrink-0 ml-1">{s.level}</span>
-              </div>
-              <span className="mt-1.5 flex gap-[2px]" aria-label={`${t('level')} ${s.level}/10`}>
-                {Array.from({ length: 10 }, (_, i) => (
-                  <span
-                    key={i}
-                    className="h-1.5 flex-1 rounded-full"
-                    style={{
-                      backgroundColor:
-                        i < s.level
-                          ? SKILL_META[s.k].color
-                          : i === s.level
-                          ? `color-mix(in srgb, ${SKILL_META[s.k].color} ${Math.round(s.xp)}%, rgba(255,255,255,0.1))`
-                          : 'rgba(255,255,255,0.1)',
-                    }}
-                  />
-                ))}
+      const skills = SKILL_KEYS.map((k) => ({ k, ...sim.skills[k] })).sort((a, b) => b.level - a.level || b.xp - a.xp);
+      const shown = openSkill && skills.find((s) => s.k === openSkill);
+      body = shown ? (
+        <div>
+          <button
+            type="button"
+            onClick={() => setOpenSkill(null)}
+            className="hud-press w-full min-h-[40px] mb-1.5 flex items-center gap-2 text-left cursor-pointer"
+            aria-label="Назад до всіх навичок"
+          >
+            <ChevronLeft className="w-4 h-4 shrink-0 text-slate-300" />
+            <span className="flex-1">
+              <span className="mb-1.5 flex justify-between text-[13px] font-bold text-white leading-none">
+                {tr.skill(shown.k)}
+                <span className="font-mono-num">{shown.level}/10</span>
               </span>
-            </div>
+              <SkillBar skill={shown.k} level={shown.level} xp={shown.xp} />
+            </span>
+          </button>
+          <SkillDetails sim={sim} state={state} skill={shown.k} />
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-x-3">
+          {skills.map((s) => (
+            <button
+              key={s.k}
+              type="button"
+              onClick={() => {
+                setOpenSkill(s.k);
+                if (height < tallHeight) onResize(tallHeight);
+              }}
+              aria-label={`${tr.skill(s.k)}: ${t('level')} ${s.level}/10`}
+              className="hud-press min-w-0 h-9 flex flex-col justify-center text-left cursor-pointer"
+            >
+              <span className="mb-1.5 flex items-center justify-between text-[11px] leading-none">
+                <span className="text-slate-200 truncate">{tr.skill(s.k)}</span>
+                <span className="text-slate-300 font-mono-num shrink-0 ml-1">{s.level}</span>
+              </span>
+              <SkillBar skill={s.k} level={s.level} xp={s.xp} />
+            </button>
           ))}
         </div>
       );

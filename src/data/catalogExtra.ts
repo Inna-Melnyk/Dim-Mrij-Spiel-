@@ -155,7 +155,7 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
     act('study_globe', 'Вивчати карту', 4, { fun: 12 }, 'idle', { skillGain: { skill: 'logic', xp: 14 } }),
   ]),
   item('desk_simple', 'Письмовий стіл', 'skills', 150, ['#b8844c', '#f1f5f9', '#334155', '#5c3a21'], 'Стіл зі стільцем для навчання та записів.', [
-    act('write_notes', 'Писати нотатки', 6, { fun: 10 }, 'type', { skillGain: { skill: 'logic', xp: 22 }, statKey: 'booksRead' }),
+    act('write_notes', 'Писати нотатки', 6, { fun: 10 }, 'type', { skillGain: { skill: 'writing', xp: 22 } }),
   ]),
   item('dumbbell_rack', 'Стійка з гантелями', 'skills', 160, ['#334155', '#b5654d', '#5b8db8'], 'Гантелі різної ваги для домашніх тренувань.', [
     act('lift_weights', 'Гантелі', 6, { energy: -12, fun: 12, hygiene: -8 }, 'workout', {

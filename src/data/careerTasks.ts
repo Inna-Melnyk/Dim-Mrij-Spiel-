@@ -53,6 +53,9 @@ const SKILL_WORK: Record<SkillKey, { uk: string; en: string }> = {
   gardening: { uk: 'Доглядати рослини', en: 'Tend plants' },
   programming: { uk: 'Програмувати', en: 'Code' },
   music: { uk: 'Грати музику', en: 'Play music' },
+  handiness: { uk: 'Майструвати', en: 'Do some handiwork' },
+  writing: { uk: 'Писати', en: 'Write' },
+  parenting: { uk: 'Доглядати дітей', en: 'Look after children' },
 };
 
 export function careerTaskLabel(task: CareerTaskDef, lang: 'uk' | 'en' = 'uk'): string {

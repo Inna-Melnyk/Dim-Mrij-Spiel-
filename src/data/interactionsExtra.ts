@@ -78,7 +78,7 @@ export const MORE_INTERACTIONS: Record<string, FurnitureInteraction[]> = {
   desk_computer: [
     act('watch_videos', 'Дивитися відео', { fun: 28 }, 'type'),
     act('browse_web', 'Серфити в мережі', { fun: 18, social: 4 }, 'type', { skillGain: { skill: 'logic', xp: 6 } }),
-    act('write_blog', 'Вести блог', { fun: 12, social: 8 }, 'type', { skillGain: { skill: 'creativity', xp: 16 } }),
+    act('write_blog', 'Вести блог', { fun: 12, social: 8 }, 'type', { skillGain: { skill: 'writing', xp: 16 } }),
   ],
   desk_simple: [act('study_desk', 'Вчитися', { fun: 4 }, 'type', { skillGain: { skill: 'logic', xp: 20 } })],
   bookshelf_tall: [act('read_cookbook', 'Кулінарна книга', { fun: 8 }, 'sit', { skillGain: { skill: 'cooking', xp: 16 }, statKey: 'booksRead' })],
@@ -103,12 +103,15 @@ export const MORE_SOCIAL_INTERACTIONS: SocialInteractionDef[] = [
   { id: 'ask_how', label: 'Розпитати про справи', tone: 'friendly', durationSec: 4, friendshipDelta: 9, romanceDelta: 0, needEffects: { social: 26, comfort: 6 }, charismaXp: 18, animation: 'talk' },
   { id: 'talk_hobby', label: 'Обговорити хобі', tone: 'friendly', durationSec: 4.5, friendshipDelta: 11, romanceDelta: 0, needEffects: { social: 30, fun: 14 }, charismaXp: 22, animation: 'talk', minFriendship: 5 },
   { id: 'cheer_up', label: 'Підбадьорити', tone: 'friendly', durationSec: 4, friendshipDelta: 12, romanceDelta: 2, trustDelta: 8, needEffects: { social: 28, comfort: 16 }, charismaXp: 24, animation: 'talk', minFriendship: 45, triggersEmotion: 'happy' },
+  { id: 'praise', label: 'Щиро похвалити', tone: 'friendly', durationSec: 4, friendshipDelta: 14, romanceDelta: 0, trustDelta: 8, needEffects: { social: 26, comfort: 10 }, charismaXp: 24, animation: 'talk', triggersEmotion: 'confident', needsSkill: { skill: 'charisma', level: 3 } },
+  { id: 'inspire', label: 'Надихнути', tone: 'friendly', durationSec: 5, friendshipDelta: 16, romanceDelta: 0, trustDelta: 10, needEffects: { social: 30, fun: 20 }, charismaXp: 30, animation: 'talk', triggersEmotion: 'excited', needsSkill: { skill: 'charisma', level: 7 } },
   // Funny
   { id: 'silly_face', label: 'Скорчити пику', tone: 'funny', durationSec: 2.5, friendshipDelta: 7, romanceDelta: 0, needEffects: { social: 16, fun: 22 }, charismaXp: 12, animation: 'talk' },
   { id: 'funny_story', label: 'Смішна історія', tone: 'funny', durationSec: 4.5, friendshipDelta: 12, romanceDelta: 1, needEffects: { social: 30, fun: 30 }, charismaXp: 26, animation: 'talk', minFriendship: 5 },
   { id: 'prank', label: 'Розіграти', tone: 'funny', durationSec: 3.5, friendshipDelta: 6, romanceDelta: 0, trustDelta: -4, needEffects: { social: 18, fun: 34 }, charismaXp: 18, animation: 'talk', minFriendship: 45 },
   // Romantic
   { id: 'wink', label: 'Підморгнути', tone: 'romantic', durationSec: 2, friendshipDelta: 3, romanceDelta: 8, needEffects: { social: 12, fun: 10 }, minFriendship: 15, charismaXp: 12, animation: 'flirt' },
+  { id: 'serenade', label: 'Заспівати серенаду', tone: 'romantic', durationSec: 5, friendshipDelta: 8, romanceDelta: 22, trustDelta: 6, needEffects: { social: 28, fun: 28 }, charismaXp: 26, animation: 'flirt', minRomance: 15, triggersEmotion: 'romantic', needsSkill: { skill: 'music', level: 5 } },
   { id: 'back_rub', label: 'Помасажувати плечі', tone: 'romantic', durationSec: 4, friendshipDelta: 6, romanceDelta: 14, trustDelta: 8, needEffects: { social: 26, comfort: 26 }, charismaXp: 22, animation: 'hug', minRomance: 30, triggersEmotion: 'romantic' },
   { id: 'cuddle', label: 'Пригорнути', tone: 'romantic', durationSec: 4.5, friendshipDelta: 8, romanceDelta: 18, trustDelta: 10, needEffects: { social: 34, comfort: 30 }, charismaXp: 26, animation: 'hug', minRomance: 40, triggersEmotion: 'romantic' },
   { id: 'confess_love', label: 'Зізнатися в коханні', tone: 'romantic', durationSec: 5, friendshipDelta: 12, romanceDelta: 24, trustDelta: 14, needEffects: { social: 40, fun: 20, comfort: 20 }, charismaXp: 34, animation: 'flirt', minRomance: 75, triggersEmotion: 'romantic' },

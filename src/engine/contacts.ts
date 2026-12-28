@@ -25,6 +25,7 @@ export function neighbourSim(friend: FriendProfile): SimCharacter {
     skills: {
       cooking: { ...EMPTY }, creativity: { ...EMPTY }, fitness: { ...EMPTY }, logic: { ...EMPTY },
       charisma: { ...EMPTY }, gardening: { ...EMPTY }, programming: { ...EMPTY }, music: { ...EMPTY },
+      handiness: { ...EMPTY }, writing: { ...EMPTY }, parenting: { ...EMPTY },
     },
     ...gate,
     rotationY: Math.PI,
