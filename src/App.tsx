@@ -88,7 +88,7 @@ import {
   usableHouse,
 } from './engine/homeCare';
 import { VENUES } from './data/venues';
-import { buskerAction, enterVenue, jobTitle, leaveVenue, orderActions, TREAT_PRICE, treatAction } from './engine/venue';
+import { inviteFromStreet, passerProblem, townsfolk, buskerAction, enterVenue, jobTitle, leaveVenue, orderActions, TREAT_PRICE, treatAction } from './engine/venue';
 import {
   buildSecondFloor,
   hasUpper,
@@ -281,7 +281,9 @@ import {
 } from './types/game';
 
 interface ContextMenuState {
-  kind: 'furniture' | 'sim' | 'self' | 'pet' | 'picture';
+  kind: 'furniture' | 'sim' | 'self' | 'pet' | 'picture' | 'passer';
+  passerId?: string;
+  passerZ?: number;
   pictureId?: string;
   petId?: string;
   title: string;
@@ -4697,6 +4699,66 @@ export default function App() {
     setContextMenu({ kind: 'pet', title: pet.name, subtitle: '', screenX, screenY, petId });
   };
 
+  // The street: people of the town and the neighbours walk by
+  const atHome = screen === 'home' && !state.visitingFriendId;
+  useEffect(() => {
+    if (atHome && (state.townsfolk?.length ?? 0) < 6) setState((prev) => ({ ...prev, townsfolk: townsfolk(prev) }));
+  }, [atHome, state.townsfolk, setState]);
+  const inside = state.sims.map((s) => s.visitorFriendId ?? '').join();
+  const passers = useMemo(
+    () => {
+      const here = new Set(inside.split(','));
+      return [...(state.townsfolk ?? []), ...state.friends].filter((x) => !here.has(x.id)).map(({ id, name, appearance }) => ({ id, name, appearance }));
+    },
+    [state.townsfolk, state.friends, inside]
+  );
+
+  const handlePasserClick = (passerId: string, screenX: number, screenY: number, passerZ: number) => {
+    const cur = stateRef.current;
+    const who = passers.find((p) => p.id === passerId);
+    if (!who || !cur.sims.some((s) => s.id === cur.selectedSimId) || blockedWhileAway(cur.selectedSimId)) return;
+    soundEngine.playTap();
+    setContextMenu({ kind: 'passer', title: who.name, subtitle: '', screenX, screenY, passerId, passerZ });
+  };
+
+  /** A greeting over the fence. Whoever is busy just calls out; it is not worth a place in the queue. */
+  const handleWave = (name: string, z: number) => {
+    soundEngine.playTap();
+    setContextMenu(null);
+    setState((prev) => ({
+      ...prev,
+      sims: prev.sims.map((s) => {
+        if (s.id !== prev.selectedSimId) return s;
+        const now = s.currentAction;
+        if (now && !now.auto && !now.isWalkOnly) return { ...s, needs: { ...s.needs, social: Math.min(100, s.needs.social + 5) } };
+        return {
+          ...s,
+          path: [],
+          targetX: s.x,
+          targetZ: s.z,
+          rotationY: z < s.z ? Math.PI : 0,
+          currentAction: {
+            id: `wave_${Date.now()}`,
+            label: `Махає: ${name.split(' ')[0]}`,
+            targetX: s.x,
+            targetZ: s.z,
+            durationSec: 3,
+            elapsedSec: 0,
+            needEffects: { social: 5 },
+            animation: 'idle',
+          },
+        };
+      }),
+    }));
+  };
+
+  const handleInvitePasser = (id: string, name: string) => {
+    soundEngine.playTap();
+    setContextMenu(null);
+    setState((prev) => inviteFromStreet(prev, id));
+    pushToast(`${name.split(' ')[0]} заходить`, 'Поговоріть: хто подружиться, залишить свій номер', 'success');
+  };
+
   const handlePetCare = (petId: string, care: PetCare) => {
     soundEngine.playTap();
     setContextMenu(null);
@@ -5079,6 +5141,8 @@ export default function App() {
         onRemoveOpening={handleRemoveOpening}
         onFurnitureClick={handleFurnitureClick}
         onSimClick={handleSimClick}
+        passers={state.venue ? undefined : passers}
+        onPasserClick={state.visitingFriendId ? undefined : handlePasserClick}
         onWallEdgeClick={handleWallEdgeClick}
         onPickWallOpening={handlePickWallOpening}
         onRoofSectionAdd={handleRoofSectionAdd}
@@ -6145,6 +6209,24 @@ export default function App() {
           nodes.push({ id: 'pic_sell', label: 'Продати', hint: `+§${picture.art.value}`, icon: '💰', tone: 'money', onSelect: () => handleSellPicture(picture.id) });
         }
 
+        const passer = contextMenu.kind === 'passer' ? passers.find((p) => p.id === contextMenu.passerId) : undefined;
+        if (passer) {
+          nodes.push({ id: 'wave', label: 'Помахати', icon: '👋', onSelect: () => handleWave(passer.name, contextMenu.passerZ ?? 0) });
+          const neighbour = state.friends.find((f) => f.id === passer.id);
+          if (neighbour) nodes.push({ id: 'invite', label: 'Запросити', icon: '🏠', onSelect: () => { setContextMenu(null); handleInviteFriend(neighbour); } });
+          else {
+            const adult = activeSim && !['toddler', 'child'].includes(getSimAgeGroup(activeSim));
+            nodes.push({
+              id: 'meet',
+              label: 'Познайомитися',
+              icon: '🙂',
+              title: 'Перехожий зайде у двір приблизно на півтори години',
+              locked: adult ? (passerProblem(state, passer.id) ?? undefined) : 'Лише дорослі й підлітки',
+              onSelect: () => handleInvitePasser(passer.id, passer.name),
+            });
+          }
+          info = neighbour ? 'Сусід' : 'Перехожий';
+        }
         const livePet = contextMenu.kind === 'pet' ? state.pets?.find((p) => p.id === contextMenu.petId) : undefined;
         if (livePet && activeSim) {
           const stage = getSimAgeGroup(activeSim);

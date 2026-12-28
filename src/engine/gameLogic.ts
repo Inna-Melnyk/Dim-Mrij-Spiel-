@@ -1,7 +1,7 @@
 import { formatDays, nextDayPhrase } from './weekdays';
 import { computeRoomIds, roomIdAt } from './rooms';
 import { venueHouse, venueOf } from '../data/venues';
-import { leaveVenue, venueStep } from './venue';
+import { exchangeNumbers, leaveVenue, venueStep } from './venue';
 import { answerLetter, applyRemote, EVENT_KINDS, getContact, guestStay, neighbourSim, newsOf, visitorIdOf } from './contacts';
 import { CROP_SEASON, holidayOn, rollWeather, seasonOf } from './seasons';
 import { endScenario, SCENARIO_BONUS, scenarioExpired } from './scenarios';
@@ -1874,7 +1874,12 @@ function awardSkillXp(
 }
 
 export function stepSimulation(prev: GameState, realDtSec: number): SimulationStepResult {
-  return prev.venue ? venueStep(prev, gameMinutesFor(realDtSec, prev.speed), (s) => stepPlace(s, realDtSec)) : stepPlace(prev, realDtSec);
+  if (prev.venue) return venueStep(prev, gameMinutesFor(realDtSec, prev.speed), (s) => stepPlace(s, realDtSec));
+  const res = stepPlace(prev, realDtSec);
+  // Somebody from the street may have become an acquaintance
+  const events = [...res.events];
+  const state = res.state.visitingFriendId ? res.state : exchangeNumbers(res.state, events);
+  return state === res.state ? res : { ...res, state, events };
 }
 
 function stepPlace(prev: GameState, realDtSec: number): SimulationStepResult {

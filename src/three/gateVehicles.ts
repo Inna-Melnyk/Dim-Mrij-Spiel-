@@ -35,7 +35,7 @@ interface Car {
 
 type Model = Pick<Car, 'group' | 'wheels' | 'lamps'>;
 
-function buildCar(paint: string): Model {
+export function buildCar(paint: string): Model {
   const group = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({ color: paint, roughness: 0.55, metalness: 0.15 });
   const glassMat = new THREE.MeshStandardMaterial({ color: '#1c2733', roughness: 0.45, metalness: 0.1 });
