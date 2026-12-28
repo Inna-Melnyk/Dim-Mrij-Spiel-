@@ -290,6 +290,15 @@ export const WISHES: WishDef[] = [
     weight: (s) => (['child', 'teen'].includes(getSimAgeGroup(s)) ? 2 : 0.5),
   },
   {
+    id: 'hangout',
+    how: 'Торкнутися себе: «Піти гуляти…»',
+    icon: '🛹',
+    points: 45,
+    actions: ['teen_walk', 'teen_cafe', 'teen_skate', 'teen_movies', 'teen_party'],
+    label: () => 'Погуляти з друзями',
+    weight: (s) => (getSimAgeGroup(s) === 'teen' ? 2.2 : 0),
+  },
+  {
     id: 'homework',
     how: 'Торкнутися себе після школи',
     icon: '📘',

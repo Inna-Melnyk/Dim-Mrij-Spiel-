@@ -88,6 +88,8 @@ import {
   usableHouse,
 } from './engine/homeCare';
 import { VENUES } from './data/venues';
+import { teenFamilyNodes, teenNodes, type TeenMenuActions } from './ui/teenMenu';
+import { decideAsk, pendingAsk, startTrip, unground } from './engine/teen';
 import { ageAllows, canCode, canLearn } from './engine/ageRules';
 import { LEVEL_NOW, openSpot, TODDLER_TOPICS, toddlerMay, type ToddlerTopic } from './engine/toddler';
 import { inviteFromStreet, passerProblem, townsfolk, buskerAction, enterVenue, jobTitle, leaveVenue, orderActions, TREAT_PRICE, treatAction } from './engine/venue';
@@ -478,7 +480,7 @@ export default function App() {
   const birthModalOpenRef = useRef(false);
   // The card stays open after the decision to show what came of it
   const [chanceShown, setChanceShown] = useState<ReturnType<typeof pendingCard>>(null);
-  const chanceDue = pendingCard(state);
+  const chanceDue = pendingCard(state) ?? pendingAsk(state);
   const chanceOpen = chanceShown ?? chanceDue;
   birthModalOpenRef.current = Boolean(activeBirthMother || state.housingChoice || chanceOpen);
 
@@ -4127,6 +4129,30 @@ export default function App() {
     pushToast(`Підробіток: ${job.name}`, `${job.titles[0]} · ${job.shiftLabel} · §${job.salaries[0]}/зміна`, 'success');
   };
 
+  const teenActions: TeenMenuActions = {
+    go: (id, sneaky) => {
+      const next = startTrip(stateRef.current, stateRef.current.selectedSimId, id, sneaky);
+      soundEngine.playTap();
+      stateRef.current = next;
+      setState(next);
+      setContextMenu(null);
+    },
+    change: (simId, patch, note) => {
+      const sim = stateRef.current.sims.find((s) => s.id === simId);
+      if (!sim) return;
+      soundEngine.playTap();
+      setState((prev) => ({ ...prev, sims: prev.sims.map((s) => (s.id === simId ? { ...s, teen: { ...s.teen, ...patch } } : s)) }));
+      pushToast(`${sim.name.split(' ')[0]}: ${note.toLowerCase()}`, undefined, 'info');
+      setContextMenu(null);
+    },
+    talk: (targetId, def) => handleRunSocialInteraction(targetId, def),
+    unground: (simId) => {
+      soundEngine.playTap();
+      setState((prev) => unground(prev, simId));
+      setContextMenu(null);
+    },
+  };
+
   const handleGoToPartTimeJob = (simId: string) => {
     const cur = stateRef.current;
     const sim = cur.sims.find((s) => s.id === simId);
@@ -6182,6 +6208,7 @@ export default function App() {
                 }
               );
               if (selfStage === 'teen') {
+                if (!visiting) nodes.push(...teenNodes(state, activeSim, teenActions));
                 const ptJob = getPartTimeJobDef(activeSim.partTimeJobId);
                 nodes.push({
                   id: 'self_part_time',
@@ -6488,6 +6515,8 @@ export default function App() {
                 onSelect: () => handleHelpWithHomework(liveTargetSim.id),
               });
             }
+
+            if (!visiting && !activeSim.isVisitor && !liveTargetSim.isVisitor) nodes.push(...teenFamilyNodes(state, activeSim, liveTargetSim, teenActions));
 
             const feelBellyDef = SOCIAL_INTERACTIONS.find((ia) => ia.id === 'feel_belly');
             if (liveTargetSim.pregnancy && feelBellyDef) {
@@ -6929,7 +6958,8 @@ export default function App() {
           onDecide={(option) => {
             soundEngine.playTap();
             setChanceShown(chanceOpen);
-            const { state: next, outcome } = decideChance(stateRef.current, option);
+            const cur = stateRef.current;
+            const { state: next, outcome } = pendingCard(cur) ? decideChance(cur, option) : decideAsk(cur, option);
             stateRef.current = next;
             setState(next);
             return outcome;

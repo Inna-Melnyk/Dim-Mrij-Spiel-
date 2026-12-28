@@ -9,6 +9,7 @@ import { CROP_SEASON, holidayOn, rollWeather, seasonOf } from './seasons';
 import { endScenario, SCENARIO_BONUS, scenarioExpired } from './scenarios';
 import { genderSim, moodWord } from './wording';
 import { petsStep } from './pets';
+import { teenStep } from './teen';
 import { townLifeStep } from './outings';
 import { SKILL_GUIDE } from '../data/skills';
 import { comfortOf, copySkills, learningPace, musicPay, QUALITY_PAY, rollQuality, skillsStep, studyPace, tiredness } from './skills';
@@ -1891,7 +1892,7 @@ function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   const res = toddlersSpeak(prev, stepWorld(prev, realDtSec));
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  const out = petsStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt);
+  const out = petsStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt);
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   return { ...out, state: { ...out.state, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }

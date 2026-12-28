@@ -1,4 +1,4 @@
-import { CATALOG_MAP, SKILL_META } from '../data/catalog';
+import { CAREERS, CATALOG_MAP, SKILL_META } from '../data/catalog';
 import { TRAITS } from '../data/traits';
 import { SKILL_GUIDE, WRITING_MAP, WRITING_SITTING, WritingKind } from '../data/skills';
 import type { GameState, HouseLayout, PlacedFurniture, SimAction, SimCharacter, SimEmotionId, SimSkills, SkillKey } from '../types/game';
@@ -69,6 +69,7 @@ export function learningPace(
   if (hasPerk(sim, 'quick_mind')) add('Нагорода «Світла голова»', 25);
   if (skill !== 'logic' && skillLevel(sim, 'logic') >= 10) add('Логіка 10', 10);
   if (isPupilAge(sim) && ctx.sims.some((s) => s !== sim && !s.isVisitor && skillLevel(s, 'parenting') >= 10)) add('Мудрі батьки', 20);
+  if (sim.teen?.dream && getSimAgeGroup(sim) === 'teen' && CAREERS.find((c) => c.id === sim.teen!.dream)?.primarySkill === skill) add('Мрія про професію', 25);
   if (ctx.doubleXp) add('Сценарій', 100);
   return { mult: Math.max(0.4, 1 + parts.reduce((n, p) => n + p.pct, 0) / 100), parts };
 }
