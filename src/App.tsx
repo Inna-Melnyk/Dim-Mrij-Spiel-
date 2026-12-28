@@ -15,6 +15,8 @@ import { TRAITS } from './data/traits';
 import { applyTimeRules, awayPlace, MAX_CATCHUP_REAL_SEC, MAX_REAL_STEP_SEC, MEAL_TOTAL_MINUTES } from './engine/gameTime';
 import PieMenu, { PieNode, PieTone } from './ui/hud/PieMenu';
 import { describeEffects, formatGameMinutes, interactionGroup, SOCIAL_CATEGORIES } from './ui/hud/interactionMenu';
+import { OUTFIT_SLOTS } from './engine/wardrobe';
+import type { OutfitSlot } from './types/game';
 import { CasDrawer } from './components/CasDrawer';
 import { BabyBirthModal } from './components/BabyBirthModal';
 import { ContactCard } from './components/ContactCard';
@@ -363,6 +365,7 @@ const SELF_INTERACTIONS: SelfInteractionDef[] = [
 ];
 
 /** Furniture with a mirror where a Sim can change appearance. */
+const WARDROBE_IDS = ['wardrobe_oak', 'kids_wardrobe', 'dresser_chest'];
 const MIRROR_ITEM_IDS = ['vanity_sink', 'dresser_vanity', 'bath_mirror', 'wardrobe_oak'];
 
 const WALL_MODES: WallDisplayMode[] = ['cutaway', 'low', 'full', 'roof'];
@@ -1130,6 +1133,32 @@ export default function App() {
         },
       ],
       interaction.label
+    );
+    setContextMenu(null);
+  };
+
+  /** Fresh clothes from the wardrobe, worn until bedtime */
+  const handleDress = (furnitureId: string, slot: OutfitSlot | 'day' | 'auto', label: string) => {
+    const furn = activeHouse.furniture.find((f) => f.instanceId === furnitureId);
+    if (!furn || !activeSim) return;
+    const spot = getInteractionSpot(furn, activeHouse, activeSim.x, activeSim.z);
+    soundEngine.playTap();
+    enqueueForSim(
+      activeSim.id,
+      [
+        {
+          id: `dress_${slot}_${Date.now()}`,
+          label: `Перевдягнутися: ${label}`,
+          furnitureId: furn.instanceId,
+          targetX: spot.x,
+          targetZ: spot.z,
+          durationSec: 2,
+          elapsedSec: 0,
+          needEffects: {},
+          animation: 'idle',
+        },
+      ],
+      label
     );
     setContextMenu(null);
   };
@@ -5719,10 +5748,28 @@ export default function App() {
             }
           }
 
+          if (WARDROBE_IDS.includes(liveFurn.catalogId) && !visiting && activeSim && !['newborn', 'infant'].includes(getSimAgeGroup(activeSim))) {
+            nodes.push({
+              id: 'dress',
+              label: 'Перевдягнутися…',
+              icon: '👕',
+              children: [
+                { id: 'dress_auto', label: 'За нагодою', title: 'Знову самі обирають одяг за нагодою', icon: '✨', onSelect: () => handleDress(fid, 'auto', 'за нагодою') },
+                ...OUTFIT_SLOTS.map((o) => ({
+                  id: `dress_${o.id}`,
+                  label: o.label,
+                  title: o.about,
+                  icon: o.icon,
+                  onSelect: () => handleDress(fid, o.id, o.label),
+                })),
+              ],
+            });
+          }
+
           if (MIRROR_ITEM_IDS.includes(liveFurn.catalogId) && !visiting) {
             nodes.push({
               id: 'change_look',
-              label: liveFurn.catalogId === 'wardrobe_oak' ? 'Переодягнутися' : 'Змінити вигляд',
+              label: liveFurn.catalogId === 'wardrobe_oak' ? 'Гардероб' : 'Змінити вигляд',
               icon: '👗',
               tone: 'romantic',
               onSelect: () => handleChangeLookAt(fid),

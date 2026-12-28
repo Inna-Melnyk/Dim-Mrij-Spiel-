@@ -271,6 +271,8 @@ export function characterStep(prev: GameState, res: SimulationStepResult, dt: nu
     const stage = getSimAgeGroup(s);
     if (stage === 'newborn' || stage === 'infant') return s;
     const before = old.get(s.id);
+    // Clothes the player asked for last until bedtime
+    if (s.wears && s.currentAction?.animation === 'sleep' && s.currentAction.elapsedSec > 0) s = { ...s, wears: undefined };
 
     // Feelings last as long as the character lets them
     const known = new Set(before?.moodlets?.map((m) => m.id));
@@ -284,6 +286,8 @@ export function characterStep(prev: GameState, res: SimulationStepResult, dt: nu
 
     const done = finishedAction(before, s, dt);
     if (done) {
+      const put = /^dress_(auto|day|sleep|sport|party|winter)_/.exec(done.id)?.[1];
+      if (put) s = { ...s, wears: put === 'auto' ? undefined : (put as SimCharacter['wears']) };
       const mood = MOOD_ACTS.find((a) => done.id.startsWith(`${a.id}_`));
       const clears = mood?.clears ?? (done.id.startsWith('self_breathe') ? (['angry', 'stressed'] as SimEmotionId[]) : null);
       if (clears) s = { ...s, moodlets: s.moodlets?.filter((m) => !clears.includes(m.emotion)) };

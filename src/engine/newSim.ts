@@ -2,14 +2,12 @@ import { someTraits } from './character';
 import {
   ASPIRATIONS,
   EYE_COLORS,
-  HAIR_STYLES,
   LIP_COLORS,
   OUTFIT_COLORS,
-  OUTFIT_STYLES,
   SKIN_TONES,
 } from '../data/catalog';
 import { createEmptySkills } from '../data/content';
-import { FamilyRoleId, SimCharacter } from '../types/game';
+import type { FamilyRoleId, HairStyleId, OutfitStyleId, ShapeKey, SimAppearance, SimCharacter } from '../types/game';
 
 const NAMES = {
   female: [
@@ -46,6 +44,48 @@ const NATURAL_HAIR = ['#231f20', '#4a3222', '#7c4d2b', '#9e3525', '#e3c37b'];
 
 const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
 
+const HAIR_FOR: Record<'male' | 'female', HairStyleId[]> = {
+  male: ['short', 'buzz', 'sidepart', 'quiff', 'curly', 'afro', 'topknot'],
+  female: ['pixie', 'bob', 'lob', 'long', 'fringe', 'wavy', 'halfup', 'ponytail', 'pigtails', 'braid', 'twinbraids', 'bun', 'curly', 'afro'],
+};
+const DAYWEAR: Record<'male' | 'female', OutfitStyleId[]> = {
+  male: ['casual', 'shorts', 'sweater', 'cozy', 'streetwear', 'overalls', 'formal'],
+  female: ['casual', 'shorts', 'sweater', 'cozy', 'streetwear', 'overalls', 'skirt', 'dress', 'sundress'],
+};
+const SHAPES: ShapeKey[] = ['height', 'shoulders', 'chest', 'belly', 'waist', 'hips', 'arms', 'legs', 'faceWidth', 'cheeks', 'jaw', 'chin', 'eyes', 'eyeGap', 'brows', 'nose', 'noseWidth', 'mouth', 'lips', 'ears'];
+/** Nobody looks quite like the next one; extremes are rare */
+const someShape = (): SimAppearance['shape'] =>
+  Object.fromEntries(SHAPES.map((k) => [k, Math.round((Math.random() + Math.random() - 1) * 60) / 100]));
+
+/** A new face, figure and wardrobe for somebody of the same sex and age */
+export function randomLook(a: SimAppearance): SimAppearance {
+  const kind = a.gender === 'male' ? 'male' : 'female';
+  const grown = !['newborn', 'infant', 'toddler', 'child', 'teen'].includes(a.ageGroup ?? 'adult');
+  return {
+    ...a,
+    bodyBuild: pick(['slim', 'average', 'average', 'athletic', 'curvy'] as const),
+    faceShape: pick(['oval', 'round', 'angular', 'heart'] as const),
+    skinTone: pick(SKIN_TONES),
+    eyeColor: pick(EYE_COLORS),
+    eyebrowStyle: pick(['natural', 'arched', 'thick'] as const),
+    lipColor: pick(LIP_COLORS),
+    facialHair: kind === 'male' && grown ? pick(['none', 'none', 'none', 'stubble', 'moustache', 'goatee', 'beard'] as const) : 'none',
+    hairStyle: pick(HAIR_FOR[kind]),
+    hairColor: a.ageGroup === 'elder' ? '#d1d5db' : pick(NATURAL_HAIR),
+    outfitStyle: pick(DAYWEAR[kind]),
+    topColor: pick(OUTFIT_COLORS),
+    bottomColor: pick(['#1e293b', '#475569', '#2563eb', '#7c5a3a', '#0f766e']),
+    shoeColor: pick(['#f8fafc', '#1e293b', '#7c5a3a']),
+    pattern: pick(['none', 'none', 'none', 'stripes', 'dots', 'check', 'flowers'] as const),
+    accessory: 'none',
+    hat: 'none',
+    glasses: pick(['none', 'none', 'none', 'glasses', 'round'] as const),
+    details: Math.random() < 0.3 ? ['freckles'] : kind === 'female' && Math.random() < 0.4 ? ['earrings'] : [],
+    shape: someShape(),
+    outfits: undefined,
+  };
+}
+
 /** A new member of a family; relatives take the surname of `anchor`, everything can be edited afterwards */
 export function createNewSim(family: SimCharacter[], role: FamilyRoleId = 'none', anchor?: SimCharacter, day = 1): SimCharacter {
   const isChild = role === 'child';
@@ -76,12 +116,13 @@ export function createNewSim(family: SimCharacter[], role: FamilyRoleId = 'none'
       lipColor: pick(LIP_COLORS),
       facialHair: 'none',
       skinTone: related && role !== 'spouse' && anchor ? anchor.appearance.skinTone : pick(SKIN_TONES),
-      hairStyle: gender === 'male' ? 'short' : pick(HAIR_STYLES).id,
+      hairStyle: pick(HAIR_FOR[gender === 'male' ? 'male' : 'female']),
+      shape: someShape(),
       hairColor: pick(NATURAL_HAIR),
       topColor: pick(OUTFIT_COLORS),
       bottomColor: '#1e293b',
       shoeColor: '#f8fafc',
-      outfitStyle: isChild ? 'sporty' : pick(OUTFIT_STYLES.filter((o) => o.id !== 'dress' || gender === 'female')).id,
+      outfitStyle: isChild ? 'sporty' : pick(DAYWEAR[gender === 'male' ? 'male' : 'female']),
       accessory: 'none',
     },
     needs: { energy: 85, hunger: 82, bladder: 88, fun: 80, social: 80, hygiene: 90, comfort: 85 },

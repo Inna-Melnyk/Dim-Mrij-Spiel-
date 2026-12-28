@@ -13,6 +13,11 @@ import {
   FurnitureCatalogItem,
   GenderId,
   HairStyleId,
+  DetailId,
+  GlassesId,
+  HatId,
+  PatternId,
+  ShapeKey,
   MaterialFinishId,
   MealRecipeId,
   NeedKey,
@@ -146,6 +151,8 @@ export const HAIR_COLORS = [
   '#2563eb',
   '#0d9488',
   '#9333ea',
+  '#f472b6',
+  '#5b3b34',
 ];
 
 export const OUTFIT_COLORS = [
@@ -161,6 +168,12 @@ export const OUTFIT_COLORS = [
   '#f8fafc',
   '#8b5cf6',
   '#84cc16',
+  '#f9a8d4',
+  '#93c5fd',
+  '#a7f3d0',
+  '#fcd9a8',
+  '#9f1239',
+  '#7c5a3a',
 ];
 
 export const SURFACE_COLOR_PALETTE = [
@@ -239,7 +252,10 @@ export const EYEBROW_STYLES: { id: EyebrowStyleId; label: string }[] = [
 export const FACIAL_HAIR_STYLES: { id: FacialHairId; label: string }[] = [
   { id: 'none', label: 'Без бороди' },
   { id: 'stubble', label: 'Легка щетина' },
+  { id: 'moustache', label: 'Вуса' },
+  { id: 'goatee', label: 'Борідка' },
   { id: 'beard', label: 'Борода' },
+  { id: 'fullbeard', label: 'Густа борода' },
 ];
 
 export const MATERIAL_FINISHES: { id: MaterialFinishId; label: string }[] = [
@@ -254,22 +270,105 @@ export const MATERIAL_FINISHES: { id: MaterialFinishId; label: string }[] = [
 
 export const HAIR_STYLES: { id: HairStyleId; label: string }[] = [
   { id: 'short', label: 'Коротка' },
+  { id: 'buzz', label: 'Їжачок' },
+  { id: 'sidepart', label: 'Проділ набік' },
+  { id: 'quiff', label: 'Зачесана вгору' },
+  { id: 'pixie', label: 'Піксі' },
   { id: 'bob', label: 'Каре' },
-  { id: 'ponytail', label: 'Хвіст' },
-  { id: 'curly', label: 'Кучері' },
+  { id: 'lob', label: 'Подовжене каре' },
   { id: 'long', label: 'Довге' },
+  { id: 'fringe', label: 'Довге з чубчиком' },
   { id: 'wavy', label: 'Хвилясте' },
+  { id: 'halfup', label: 'Мальвінка' },
+  { id: 'ponytail', label: 'Хвіст' },
+  { id: 'pigtails', label: 'Два хвостики' },
+  { id: 'braid', label: 'Коса' },
+  { id: 'twinbraids', label: 'Дві коси' },
   { id: 'bun', label: 'Пучок' },
-  { id: 'mohawk', label: 'Креатив' },
+  { id: 'topknot', label: 'Ґулька' },
+  { id: 'curly', label: 'Кучері' },
+  { id: 'afro', label: 'Афро' },
+  { id: 'mohawk', label: 'Ірокез' },
+  { id: 'bald', label: 'Без волосся' },
 ];
 
 export const OUTFIT_STYLES: { id: OutfitStyleId; label: string }[] = [
-  { id: 'casual', label: 'Повсякденний' },
+  { id: 'casual', label: 'Футболка і штани' },
+  { id: 'shorts', label: 'Футболка і шорти' },
+  { id: 'sweater', label: 'Светр' },
   { id: 'cozy', label: 'Затишний' },
-  { id: 'sporty', label: 'Спортивний' },
-  { id: 'formal', label: 'Класичний' },
-  { id: 'dress', label: 'Сукня / Елегант' },
-  { id: 'streetwear', label: 'Стрітстайл' },
+  { id: 'streetwear', label: 'Худі' },
+  { id: 'overalls', label: 'Комбінезон' },
+  { id: 'skirt', label: 'Спідниця' },
+  { id: 'dress', label: 'Сукня' },
+  { id: 'sundress', label: 'Сарафан' },
+  { id: 'gown', label: 'Вечірня сукня' },
+  { id: 'formal', label: 'Сорочка й краватка' },
+  { id: 'suit', label: 'Костюм' },
+  { id: 'sporty', label: 'Спортивна футболка' },
+  { id: 'tank', label: 'Майка і шорти' },
+  { id: 'tracksuit', label: 'Спортивний костюм' },
+  { id: 'pajama', label: 'Піжама' },
+  { id: 'nightgown', label: 'Нічна сорочка' },
+  { id: 'coat', label: 'Пальто з шарфом' },
+  { id: 'puffer', label: 'Пуховик' },
+];
+
+export const HATS: { id: HatId; label: string }[] = [
+  { id: 'none', label: 'Без шапки' },
+  { id: 'hat', label: 'Капелюх' },
+  { id: 'cap', label: 'Кепка' },
+  { id: 'beanie', label: 'Зимова шапка' },
+];
+
+export const GLASSES: { id: GlassesId; label: string }[] = [
+  { id: 'none', label: 'Без окулярів' },
+  { id: 'glasses', label: 'Звичайні' },
+  { id: 'round', label: 'Круглі' },
+  { id: 'sun', label: 'Сонячні' },
+];
+
+export const PATTERNS: { id: PatternId; label: string }[] = [
+  { id: 'none', label: 'Без візерунка' },
+  { id: 'stripes', label: 'Смужки' },
+  { id: 'dots', label: 'Горошок' },
+  { id: 'check', label: 'Клітинка' },
+  { id: 'flowers', label: 'Квіти' },
+];
+
+export const FACE_DETAILS: { id: DetailId; label: string }[] = [
+  { id: 'freckles', label: 'Веснянки' },
+  { id: 'blush', label: 'Рум’янець' },
+  { id: 'mole', label: 'Родимка' },
+  { id: 'earrings', label: 'Сережки' },
+  { id: 'necklace', label: 'Підвіска' },
+  { id: 'flower', label: 'Квітка у волоссі' },
+];
+
+export const BODY_SLIDERS: { id: ShapeKey; label: string }[] = [
+  { id: 'height', label: 'Зріст' },
+  { id: 'shoulders', label: 'Плечі' },
+  { id: 'chest', label: 'Груди' },
+  { id: 'belly', label: 'Живіт' },
+  { id: 'waist', label: 'Талія' },
+  { id: 'hips', label: 'Стегна' },
+  { id: 'arms', label: 'Руки' },
+  { id: 'legs', label: 'Ноги' },
+];
+
+export const FACE_SLIDERS: { id: ShapeKey; label: string }[] = [
+  { id: 'faceWidth', label: 'Ширина обличчя' },
+  { id: 'cheeks', label: 'Щоки' },
+  { id: 'jaw', label: 'Щелепа' },
+  { id: 'chin', label: 'Підборіддя' },
+  { id: 'eyes', label: 'Розмір очей' },
+  { id: 'eyeGap', label: 'Відстань між очима' },
+  { id: 'brows', label: 'Висота брів' },
+  { id: 'nose', label: 'Розмір носа' },
+  { id: 'noseWidth', label: 'Ширина носа' },
+  { id: 'mouth', label: 'Ширина рота' },
+  { id: 'lips', label: 'Губи' },
+  { id: 'ears', label: 'Вуха' },
 ];
 
 export const CAREERS: CareerDef[] = [

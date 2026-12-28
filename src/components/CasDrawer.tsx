@@ -1,25 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { TRAIT_GROUPS, TRAIT_IDS, TraitGroup, TRAITS } from '../data/traits';
 import { toggleTrait } from '../engine/character';
-import { Plus, Trash2, UserCheck, X } from 'lucide-react';
-import {
-  AGE_GROUP_OPTIONS,
-  ASPIRATIONS,
-  BODY_BUILD_OPTIONS,
-  EYE_COLORS,
-  EYEBROW_STYLES,
-  FACE_SHAPE_OPTIONS,
-  FACIAL_HAIR_STYLES,
-  GENDER_OPTIONS,
-  HAIR_COLORS,
-  HAIR_STYLES,
-  LIP_COLORS,
-  OUTFIT_COLORS,
-  OUTFIT_STYLES,
-  SKIN_TONES,
-} from '../data/catalog';
-import { createNewSim } from '../engine/newSim';
-import { AccessoryId, FamilyRoleId, SimCharacter, TraitId } from '../types/game';
+import { Dices, Plus, Trash2, X } from 'lucide-react';
+import { ASPIRATIONS } from '../data/catalog';
+import { createNewSim, randomLook } from '../engine/newSim';
+import { dressed } from '../engine/wardrobe';
+import { FamilyStage } from '../three/familyStage';
+import { FamilyRoleId, OutfitSlot, SimCharacter, TraitId } from '../types/game';
+import { BodyTab, ClothesTab, FaceTab, HairTab } from '../ui/cas/LookTabs';
 
 interface CasDrawerProps {
   sims: SimCharacter[];
@@ -31,15 +19,44 @@ interface CasDrawerProps {
   onClose?: () => void;
   /** Today, for the memory of joining */
   day?: number;
+  /** What the player works on, for a stage outside the panel; without it the panel shows the person itself */
+  onView?: (view: CasView) => void;
   /** Where the panel sits; without it, beside the house */
   frame?: string;
 }
 
-const ACCESSORIES: { id: AccessoryId; label: string }[] = [
-  { id: 'none', label: 'Без аксесуарів' },
-  { id: 'glasses', label: 'Окуляри' },
-  { id: 'hat', label: 'Капелюх' },
-];
+export interface CasView {
+  focus: 'face' | 'body';
+  slot: OutfitSlot | 'day';
+}
+
+const TABS = [
+  { id: 'body', label: 'Тіло' },
+  { id: 'face', label: 'Обличчя' },
+  { id: 'hair', label: 'Волосся' },
+  { id: 'clothes', label: 'Одяг' },
+  { id: 'identity', label: 'Характер' },
+] as const;
+type Tab = (typeof TABS)[number]['id'];
+
+/** The person turning on a small stage inside the panel */
+const Preview: React.FC<{ sim: SimCharacter; view: CasView }> = ({ sim, view }) => {
+  const host = useRef<HTMLDivElement>(null);
+  const stage = useRef<FamilyStage | null>(null);
+  useEffect(() => {
+    const st = new FamilyStage(host.current!, () => {});
+    stage.current = st;
+    return () => {
+      stage.current = null;
+      st.dispose();
+    };
+  }, []);
+  useEffect(() => {
+    stage.current?.setPeople([{ ...sim, appearance: dressed(sim.appearance, view.slot) }], sim.id);
+    stage.current?.setFocus(view.focus);
+  }, [sim, view]);
+  return <div ref={host} className="absolute inset-0" />;
+};
 
 export const CasDrawer: React.FC<CasDrawerProps> = ({
   sims,
@@ -50,11 +67,17 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
   onRemoveSim,
   onClose,
   day,
+  onView,
   frame = 'side-page fixed top-[62px] right-3 bottom-[132px] z-30 w-[min(370px,calc(100vw-24px))]',
 }) => {
   const household = sims.filter((s) => !s.isVisitor);
   const activeSim = household.find((s) => s.id === selectedSimId) ?? household[0];
-  const [tab, setTab] = useState<'identity' | 'look' | 'outfit'>('look');
+  const [tab, setTab] = useState<Tab>('body');
+  const [slot, setSlot] = useState<OutfitSlot | 'day'>('day');
+  const focus = tab === 'face' || tab === 'hair' ? 'face' : 'body';
+  const shownSlot = tab === 'clothes' ? slot : 'day';
+  const view = React.useMemo<CasView>(() => ({ focus, slot: shownSlot }), [focus, shownSlot]);
+  useEffect(() => onView?.(view), [onView, view]);
   const [newMemberRole, setNewMemberRole] = useState<FamilyRoleId>('none');
 
   const updateAppearance = (patch: Partial<SimCharacter['appearance']>) => {
@@ -114,6 +137,14 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
             Сім’я ({household.length}/6) · Зміни видно одразу
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => onUpdateSim({ ...activeSim, appearance: randomLook(activeSim.appearance) })}
+          className="ml-auto min-h-[40px] px-3 flex items-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/14 text-[12px] font-semibold text-slate-200 cursor-pointer shrink-0"
+        >
+          <Dices className="w-[18px] h-[18px]" />
+          Навмання
+        </button>
         {onClose && (
         <button
           type="button"
@@ -177,21 +208,22 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
           )}
         </div>
 
-        {/* Section Tabs */}
-        <div className="px-4 pt-2.5 flex gap-1.5">
-          {[
-            { id: 'look', label: 'Зовнішність' },
-            { id: 'outfit', label: 'Одяг і стиль' },
-            { id: 'identity', label: 'Характер' },
-          ].map((t) => (
+        {!onView && (
+          <div className="relative h-[210px] max-h-[30%] shrink-0 bg-gradient-to-b from-[#5b8f8a] to-[#cfe3c4]">
+            <Preview sim={activeSim} view={view} />
+          </div>
+        )}
+
+        <div role="tablist" aria-label="Що змінити" className="px-3 pt-2.5 flex gap-1">
+          {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
-              onClick={() => setTab(t.id as typeof tab)}
-              className={`flex-1 min-h-[36px] rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                tab === t.id
-                  ? 'bg-white text-slate-900'
-                  : 'bg-white/5 text-slate-300 hover:bg-white/10'
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+              className={`flex-1 min-w-0 min-h-[42px] px-0.5 rounded-xl text-[12px] font-semibold cursor-pointer ${
+                tab === t.id ? 'bg-white text-slate-900' : 'bg-white/5 text-slate-300 hover:bg-white/10'
               }`}
             >
               {t.label}
@@ -200,344 +232,32 @@ export const CasDrawer: React.FC<CasDrawerProps> = ({
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto thin-scroll p-4 space-y-4">
-          {tab === 'look' && (
-            <>
-              <div>
-                <p className="text-xs font-semibold text-slate-300 mb-2">Стать</p>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {GENDER_OPTIONS.map((g) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => updateAppearance({ gender: g.id })}
-                      className={`min-h-[36px] px-2 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
-                        (activeSim.appearance.gender ?? 'female') === g.id
-                          ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                          : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {g.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-semibold text-slate-300 mb-2">Вікова стадія</p>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {AGE_GROUP_OPTIONS.map((a) => (
-                    <button
-                      key={a.id}
-                      type="button"
-                      onClick={() =>
-                        onUpdateSim({
-                          ...activeSim,
-                          ageDays: 0,
-                          birthdayWarnedStage: undefined,
-                          isRetired: a.id === 'elder' ? activeSim.isRetired : false,
-                          appearance: { ...activeSim.appearance, ageGroup: a.id },
-                        })
-                      }
-                      className={`min-h-[36px] px-0.5 rounded-lg text-[9.5px] tracking-tight font-semibold border transition-colors cursor-pointer truncate ${
-                        (activeSim.appearance.ageGroup ?? 'young_adult') === a.id
-                          ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                          : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                      }`}
-                      title={a.label}
-                    >
-                      {a.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-semibold text-slate-300 mb-2">Статура</p>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {BODY_BUILD_OPTIONS.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => updateAppearance({ bodyBuild: b.id })}
-                      className={`min-h-[38px] px-2 rounded-xl text-[11px] font-semibold border transition-colors cursor-pointer ${
-                        (activeSim.appearance.bodyBuild ?? 'average') === b.id
-                          ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                          : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {b.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-semibold text-slate-300 mb-2">Форма обличчя</p>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {FACE_SHAPE_OPTIONS.map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => updateAppearance({ faceShape: f.id })}
-                      className={`truncate min-h-[38px] px-1 rounded-xl text-[10px] tracking-tight font-semibold border transition-colors cursor-pointer ${
-                        (activeSim.appearance.faceShape ?? 'oval') === f.id
-                          ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                          : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-semibold text-slate-300 mb-2">Відтінок шкіри</p>
-                <div className="grid grid-cols-8 gap-2">
-                  {SKIN_TONES.map((tone) => (
-                    <button
-                      key={tone}
-                      type="button"
-                      onClick={() => updateAppearance({ skinTone: tone })}
-                      className={`h-8 rounded-lg border-2 transition-transform cursor-pointer ${
-                        activeSim.appearance.skinTone === tone
-                          ? 'border-emerald-400 scale-105'
-                          : 'border-white/15'
-                      }`}
-                      style={{ backgroundColor: tone }}
-                      aria-label={`Колір шкіри ${tone}`}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <p className="text-xs font-semibold text-slate-300 mb-2">Колір очей</p>
-                  <div className="grid grid-cols-6 gap-1.5">
-                    {EYE_COLORS.map((col) => (
-                      <button
-                        key={col}
-                        type="button"
-                        onClick={() => updateAppearance({ eyeColor: col })}
-                        className={`h-7 rounded-full border-2 cursor-pointer ${
-                          (activeSim.appearance.eyeColor ?? '#3b82f6') === col
-                            ? 'border-emerald-400 scale-110'
-                            : 'border-white/20'
-                        }`}
-                        style={{ backgroundColor: col }}
-                        aria-label={`Колір очей ${col}`}
-                      />
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-300 mb-2">Відтінок губ</p>
-                  <div className="grid grid-cols-6 gap-1.5">
-                    {LIP_COLORS.map((col) => (
-                      <button
-                        key={col}
-                        type="button"
-                        onClick={() => updateAppearance({ lipColor: col })}
-                        className={`h-7 rounded-full border-2 cursor-pointer ${
-                          (activeSim.appearance.lipColor ?? '#c0716b') === col
-                            ? 'border-emerald-400 scale-110'
-                            : 'border-white/20'
-                        }`}
-                        style={{ backgroundColor: col }}
-                        aria-label={`Колір губ ${col}`}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <p className="text-xs font-semibold text-slate-300 mb-2">Брови</p>
-                  <div className="grid grid-cols-3 gap-1">
-                    {EYEBROW_STYLES.map((eb) => (
-                      <button
-                        key={eb.id}
-                        type="button"
-                        onClick={() => updateAppearance({ eyebrowStyle: eb.id })}
-                        className={`min-h-[36px] px-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
-                          (activeSim.appearance.eyebrowStyle ?? 'natural') === eb.id
-                            ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                            : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                        }`}
-                      >
-                        {eb.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-300 mb-2">Борода / щетина</p>
-                  <div className="grid grid-cols-3 gap-1">
-                    {FACIAL_HAIR_STYLES.map((fh) => (
-                      <button
-                        key={fh.id}
-                        type="button"
-                        onClick={() => updateAppearance({ facialHair: fh.id })}
-                        className={`min-h-[36px] px-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
-                          (activeSim.appearance.facialHair ?? 'none') === fh.id
-                            ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                            : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                        }`}
-                      >
-                        {fh.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-semibold text-slate-300 mb-2">Зачіска</p>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {HAIR_STYLES.map((hs) => (
-                    <button
-                      key={hs.id}
-                      type="button"
-                      onClick={() => updateAppearance({ hairStyle: hs.id })}
-                      className={`min-h-[38px] px-2 rounded-xl text-[11px] font-semibold border transition-colors cursor-pointer ${
-                        activeSim.appearance.hairStyle === hs.id
-                          ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                          : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {hs.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-semibold text-slate-300 mb-2">Колір волосся</p>
-                <div className="grid grid-cols-5 gap-2">
-                  {HAIR_COLORS.map((col) => (
-                    <button
-                      key={col}
-                      type="button"
-                      onClick={() => updateAppearance({ hairColor: col })}
-                      className={`h-8 rounded-lg border-2 transition-transform cursor-pointer ${
-                        activeSim.appearance.hairColor === col
-                          ? 'border-emerald-400 scale-105'
-                          : 'border-white/15'
-                      }`}
-                      style={{ backgroundColor: col }}
-                      aria-label={`Колір волосся ${col}`}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-semibold text-slate-300 mb-2">Аксесуари</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {ACCESSORIES.map((acc) => (
-                    <button
-                      key={acc.id}
-                      type="button"
-                      onClick={() => updateAppearance({ accessory: acc.id })}
-                      className={`min-h-[40px] px-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
-                        activeSim.appearance.accessory === acc.id
-                          ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                          : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {acc.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </>
+        <div key={`${tab}-${activeSim.id}`} className="flex-1 overflow-y-auto thin-scroll p-4 space-y-5">
+          {tab === 'body' && (
+            <BodyTab
+              look={activeSim.appearance}
+              change={updateAppearance}
+              onAge={(ageGroup) =>
+                onUpdateSim({
+                  ...activeSim,
+                  ageDays: 0,
+                  birthdayWarnedStage: undefined,
+                  isRetired: ageGroup === 'elder' ? activeSim.isRetired : false,
+                  appearance: { ...activeSim.appearance, ageGroup },
+                })
+              }
+            />
           )}
-
-          {tab === 'outfit' && (
-            <>
-              <div>
-                <p className="text-xs font-semibold text-slate-300 mb-2.5">Стиль гардеробу</p>
-                <div className="grid grid-cols-2 gap-2">
-                  {OUTFIT_STYLES.map((st) => (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => updateAppearance({ outfitStyle: st.id })}
-                      className={`min-h-[42px] px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
-                        activeSim.appearance.outfitStyle === st.id
-                          ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                          : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {st.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-semibold text-slate-300 mb-2.5">Колір верху</p>
-                <div className="grid grid-cols-6 gap-2">
-                  {OUTFIT_COLORS.map((col) => (
-                    <button
-                      key={col}
-                      type="button"
-                      onClick={() => updateAppearance({ topColor: col })}
-                      className={`h-9 rounded-lg border-2 cursor-pointer ${
-                        activeSim.appearance.topColor === col
-                          ? 'border-emerald-400 scale-105'
-                          : 'border-white/15'
-                      }`}
-                      style={{ backgroundColor: col }}
-                      aria-label={`Колір верху ${col}`}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-semibold text-slate-300 mb-2.5">Колір низу</p>
-                <div className="grid grid-cols-6 gap-2">
-                  {OUTFIT_COLORS.map((col) => (
-                    <button
-                      key={col}
-                      type="button"
-                      onClick={() => updateAppearance({ bottomColor: col })}
-                      className={`h-9 rounded-lg border-2 cursor-pointer ${
-                        activeSim.appearance.bottomColor === col
-                          ? 'border-emerald-400 scale-105'
-                          : 'border-white/15'
-                      }`}
-                      style={{ backgroundColor: col }}
-                      aria-label={`Колір низу ${col}`}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-semibold text-slate-300 mb-2.5">Колір взуття</p>
-                <div className="grid grid-cols-6 gap-2">
-                  {OUTFIT_COLORS.slice(0, 6).map((col) => (
-                    <button
-                      key={col}
-                      type="button"
-                      onClick={() => updateAppearance({ shoeColor: col })}
-                      className={`h-9 rounded-lg border-2 cursor-pointer ${
-                        activeSim.appearance.shoeColor === col
-                          ? 'border-emerald-400 scale-105'
-                          : 'border-white/15'
-                      }`}
-                      style={{ backgroundColor: col }}
-                      aria-label={`Колір взуття ${col}`}
-                    />
-                  ))}
-                </div>
-              </div>
-            </>
+          {tab === 'face' && <FaceTab look={activeSim.appearance} change={updateAppearance} />}
+          {tab === 'hair' && <HairTab look={activeSim.appearance} change={updateAppearance} />}
+          {tab === 'clothes' && (
+            <ClothesTab
+              look={activeSim.appearance}
+              change={updateAppearance}
+              slot={slot}
+              onSlot={setSlot}
+              replace={(appearance) => onUpdateSim({ ...activeSim, appearance })}
+            />
           )}
 
           {tab === 'identity' && (

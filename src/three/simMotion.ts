@@ -1,6 +1,6 @@
 import { treadBeat } from './poolMotion';
 import * as THREE from 'three';
-import type { SimRig } from './models';
+import type { SimRig } from './simModel';
 import type { HandProp, TableItem } from './simProps';
 
 /**
@@ -2119,7 +2119,8 @@ export function applyPose(rig: SimRig, p: Pose, dt: number, m: { scale: number; 
     // The skirt goes along with the thighs
     const up = clamp(-(rig.leftLeg.rotation.x + rig.rightLeg.rotation.x) / 2, -0.3, 1.5);
     rig.skirt.rotation.x = -up * 0.82;
-    rig.skirt.scale.y = 1 - 0.18 * smooth(0.6, 1.4, up);
+    const long = (rig.skirt.userData.long as number) ?? 0.36;
+    rig.skirt.scale.y = 1 - (long > 0.42 ? 1 - 0.42 / long : 0.18) * smooth(0.6, 1.4, up);
     // Wide enough for the step
     const cloth = rig.skirt.children[0] as THREE.Mesh;
     if (cloth.morphTargetInfluences)

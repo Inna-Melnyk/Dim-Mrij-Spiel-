@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SimAppearance } from '../types/game';
-import { buildSimCharacterModel } from './models';
+import { buildSimCharacterModel } from './simModel';
 
 /**
  * Renders head-and-shoulders portraits of the real 3D Sim models into small PNG images.
@@ -40,11 +40,14 @@ function disposeTree(obj: THREE.Object3D) {
   });
 }
 
-export function portraitKey(appearance: SimAppearance): string {
-  return JSON.stringify(appearance);
+/** Face for the panels; hair and the whole figure for the wardrobe */
+export type PortraitView = 'face' | 'hair' | 'body';
+
+export function portraitKey(appearance: SimAppearance, view: PortraitView = 'face'): string {
+  return view + JSON.stringify({ ...appearance, outfits: undefined });
 }
 
-function renderPortrait(appearance: SimAppearance): string | null {
+function renderPortrait(appearance: SimAppearance, view: PortraitView): string | null {
   const r = getRenderer();
   if (!r) return null;
   const scene = new THREE.Scene();
@@ -65,9 +68,19 @@ function renderPortrait(appearance: SimAppearance): string | null {
   rig.headGroup.getWorldPosition(head);
   const scale = rig.headGroup.getWorldScale(new THREE.Vector3()).y;
   const camera = new THREE.PerspectiveCamera(24, 1, 0.05, 20);
+  if (view !== 'face') rig.root.rotation.y = view === 'hair' ? 0.5 : 0.3;
   const target = head.clone().add(new THREE.Vector3(0, -0.06 * scale, 0));
   camera.position.copy(target).add(new THREE.Vector3(0.16 * scale, 0.05 * scale, 1.25 * scale));
   camera.lookAt(target);
+  if (view === 'hair') {
+    target.y = head.y - 0.07 * scale;
+    camera.position.set(target.x, target.y + 0.1 * scale, target.z + 1.5 * scale);
+    camera.lookAt(target);
+  } else if (view === 'body') {
+    const tall = head.y + 0.2 * scale;
+    camera.position.set(0, tall * 0.56, tall * 2.5);
+    camera.lookAt(0, tall * 0.49, 0);
+  }
 
   r.setClearColor(0x000000, 0);
   r.render(scene, camera);
@@ -77,38 +90,52 @@ function renderPortrait(appearance: SimAppearance): string | null {
 }
 
 /** Returns a cached portrait, or renders it on the next idle moment. `null` = no WebGL available. */
-export function requestPortrait(appearance: SimAppearance, done: (url: string | null) => void): void {
-  const k = portraitKey(appearance);
+export function requestPortrait(appearance: SimAppearance, done: (url: string | null) => void, view: PortraitView = 'face'): () => void {
+  const k = portraitKey(appearance, view);
+  // Nobody waiting any more: the picture is not drawn at all
+  const forget = () => {
+    const left = pending.get(k)?.filter((cb) => cb !== done);
+    if (left) pending.set(k, left);
+  };
   const hit = cache.get(k);
   if (hit) {
     done(hit);
-    return;
+    return () => {};
   }
   const waiting = pending.get(k);
   if (waiting) {
     waiting.push(done);
-    return;
+    return forget;
   }
   pending.set(k, [done]);
   queue = queue.then(
     () =>
       new Promise<void>((resolve) => {
         window.setTimeout(() => {
+          if (!pending.get(k)?.length) {
+            pending.delete(k);
+            resolve();
+            return;
+          }
           let url: string | null = null;
           try {
-            url = renderPortrait(appearance);
+            url = renderPortrait(appearance, view);
           } catch {
             url = null;
           }
-          if (url) cache.set(k, url);
+          if (url) {
+            if (cache.size > 300) cache.delete(cache.keys().next().value!);
+            cache.set(k, url);
+          }
           (pending.get(k) ?? []).forEach((cb) => cb(url));
           pending.delete(k);
           resolve();
-        }, 0);
+        }, 16);
       })
   );
+  return forget;
 }
 
-export function getCachedPortrait(appearance: SimAppearance): string | undefined {
-  return cache.get(portraitKey(appearance));
+export function getCachedPortrait(appearance: SimAppearance, view: PortraitView = 'face'): string | undefined {
+  return cache.get(portraitKey(appearance, view));
 }
