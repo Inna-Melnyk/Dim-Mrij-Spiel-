@@ -266,9 +266,9 @@ export const WISHES: WishDef[] = [
     how: 'Торкнутися басейну',
     icon: '🏊',
     points: 45,
-    actions: ['swim_laps', 'float_pool'],
+    actions: ['swim_laps', 'float_pool', 'pool_tread', 'pool_jump', 'pool_edge', 'swim_ladder', 'dive_board', 'ride_slide', 'ride_ring', 'lie_mattress'],
     label: () => 'Поплавати в басейні',
-    weight: (s, g) => (owns(g, 'pool') ? 1.2 : 0),
+    weight: (s, g) => (owns(g, 'outdoor_pool') ? 1.2 : 0),
   },
   {
     id: 'games',

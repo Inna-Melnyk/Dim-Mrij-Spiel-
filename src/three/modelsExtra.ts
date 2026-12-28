@@ -10,6 +10,8 @@ import {
   makeWoodMat,
 } from './models';
 
+import { buildPoolThing } from './poolModel';
+
 type Hit = [number, number, number];
 
 const rb = (w: number, h: number, d: number, r = 0.03) => new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
@@ -63,6 +65,9 @@ export function buildExtraFurniture(g: THREE.Group, id: string, color: string, m
   const leaf = makeStandard('#3f8a4f', 0.6, 0.02);
   const glow = (c: string) => makeStandard(c, 0.6, 0, { emissive: c, emissiveIntensity: 0.55 });
   const cord = makeStandard('#1f2937', 0.6);
+
+  const poolHit = buildPoolThing(g, id, color);
+  if (poolHit) return poolHit;
 
   switch (id) {
     case 'side_table': {

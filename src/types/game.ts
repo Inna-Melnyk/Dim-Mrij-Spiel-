@@ -715,7 +715,12 @@ export interface Pet {
   hungrySince?: number;
 }
 
+/** Water cells "dx,dz" of a pool; 'r' cells have rounded corners */
+export type PoolShape = Record<string, 's' | 'r'>;
+
 export interface PlacedFurniture {
+  /** Pools: the shape the player drew */
+  pool?: PoolShape;
   /** Portions left in a pet's bowl */
   petFood?: number;
   /** Out of order until somebody mends it */

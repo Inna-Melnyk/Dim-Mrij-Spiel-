@@ -53,6 +53,9 @@ class AoVisibilityPass extends Pass {
   }
 }
 import { soundEngine } from '../audio/soundEngine';
+import { cellsOf, isPoolThing, POOL_CELL_PRICE, POOL_ID, poolOf, shapeOf, snapToPool, strokeCells, waterCells, type PoolStroke } from '../engine/pool';
+import { buildMattress, flatGeometry, outlineOf, Splashes, tickPool, WATER_Y, type PoolCorner } from '../three/poolModel';
+import { climbOut, POOL_KINDS, poolPlace, startTrip, type PoolPlace, type Trip } from '../three/poolMotion';
 import { getUiPrefs } from '../ui/uiPrefs';
 import { createRoomLightMask } from '../three/roomLightMask';
 import { ALWAYS_ON_AT_NIGHT_IDS, SWITCHABLE_LIGHT_IDS } from '../data/lighting';
@@ -78,6 +81,7 @@ import { holdProp, layItem } from '../three/simProps';
 import { buildFramedPicture, buildFreeSpot, PICTURE_Y } from '../three/gallery';
 import {
   canPlaceDoorOnWall,
+  canDig,
   canPlaceFurniture,
   canPlaceWindowOnWall,
   computeAutoRoofRects,
@@ -118,7 +122,9 @@ import {
 } from '../types/game';
 
 export interface BuildToolState {
-  kind: 'select' | 'move' | 'delete' | 'furniture' | 'floor' | 'wall' | 'wall_paint' | 'roof';
+  kind: 'select' | 'move' | 'delete' | 'furniture' | 'floor' | 'wall' | 'wall_paint' | 'roof' | 'pool';
+  poolMode?: PoolStroke;
+  poolColor?: string;
   catalogId?: string;
   color?: string;
   rotation: 0 | 1 | 2 | 3;
@@ -193,6 +199,10 @@ interface SceneViewportProps {
   /** Drag-to-draw custom rectangular roof section on the lot grid. */
   onRoofSectionAdd?: (rect: { minX: number; minZ: number; maxX: number; maxZ: number }) => void;
   /** Tap a roof section (or cell under it) to erase it. */
+  /** Cells to dig a pool in, or to fill in again */
+  /** What the family can spend while building */
+  money?: number;
+  onPoolStroke?: (cells: Array<{ x: number; z: number }>, mode: PoolStroke) => void;
   onRoofSectionEraseAt?: (sectionId: string | null, cellX: number, cellZ: number) => void;
 }
 
@@ -540,6 +550,14 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         slot?: { id: string; n: number };
         slotFor?: string;
         bedSide?: number;
+        /** The way into a pool and what happens there */
+        trip?: Trip;
+        tripAt: number;
+        /** In the water right now */
+        wet?: boolean;
+        leftAt?: { t: number; x: number; z: number };
+        rippled?: number;
+        mattress?: THREE.Group;
         inited: boolean;
       }
     >;
@@ -788,7 +806,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       metalness: 0.0,
     });
     followSeason(grassMat, 'ground');
-    const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(110, 110), grassMat);
+    const groundMesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(new THREE.PlaneGeometry(110, 110), grassMat);
     groundMesh.rotation.x = -Math.PI / 2;
     groundMesh.position.set(6, -0.025, 6);
     groundMesh.receiveShadow = true;
@@ -797,6 +815,38 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     // Note: Exterior foundation plinth & welcome doormat are generated dynamically inside wallGroup
     // along true outer house perimeters so room extensions always stay flush and seamless.
 
+    /** The lawn with a hole for every pool in it */
+    const digGround = (pools: HouseLayout['furniture']) => {
+      const holes: Array<Array<{ x: number; z: number }>> = [];
+      const geos: THREE.BufferGeometry[] = [];
+      const uvOf = (x: number, z: number): [number, number] => [(x + 49) / 110, (61 - z) / 110];
+      for (const pf of pools) {
+        const move = (l: Array<{ x: number; z: number }>) => l.map((q) => ({ x: q.x + pf.gridX, z: q.z + pf.gridZ }));
+        for (const b of outlineOf(shapeOf(pf)).basins) {
+          holes.push(move(b.outer));
+          for (const i of b.islands) geos.push(flatGeometry(move(i), [], 0, uvOf));
+        }
+      }
+      const lawn = [{ x: -49, z: -49 }, { x: 61, z: -49 }, { x: 61, z: 61 }, { x: -49, z: 61 }];
+      geos.push(flatGeometry(lawn, holes, 0, uvOf));
+      for (const m of [groundMesh, ...groundMesh.children] as THREE.Mesh[]) m.geometry.dispose();
+      groundMesh.clear();
+      groundMesh.rotation.x = 0;
+      groundMesh.position.set(0, -0.025, 0);
+      groundMesh.geometry = geos.pop()!;
+      for (const g of geos) {
+        const island = new THREE.Mesh(g, grassMat);
+        island.receiveShadow = true;
+        groundMesh.add(island);
+      }
+    };
+    let poolSig = '';
+    /** Corners of round pools, where a floor tile is cut or a piece of floor remains */
+    let poolCorners: { fills: PoolCorner[]; cuts: PoolCorner[]; wet: Set<string> } = { fills: [], cuts: [], wet: new Set() };
+    const slabs: THREE.Mesh[] = [];
+    const splashes = new Splashes();
+    scene.add(splashes.group);
+
     // Pale cream stepping-stone walkway leading cleanly from the front door across the lawn
     const stoneMat = new THREE.MeshStandardMaterial({ color: '#ebe7de', roughness: 0.84, metalness: 0.02 });
     for (let s = 0; s < 9; s++) {
@@ -804,6 +854,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       slab.position.set(LOT_GATE_CELL.x + 0.5, 0.005, 9.95 + s * 0.98);
       slab.receiveShadow = true;
       scene.add(slab);
+      slabs.push(slab);
     }
 
     // Pale paved sidewalk + neighborhood asphalt road with crisp white dashed center line
@@ -1162,6 +1213,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       pending: { startMs: number; startX: number; startY: number } | null;
     } | null = null;
 
+    let poolStroke: {
+      pointerId: number;
+      startX: number;
+      startZ: number;
+      endX: number;
+      endZ: number;
+      pending: { startMs: number; startX: number; startY: number } | null;
+      cells: Map<string, { x: number; z: number }>;
+    } | null = null;
+
     const strokePreview = new THREE.Group();
     const strokePreviewGeo = new THREE.BoxGeometry(1, 1, 1);
     const strokeMatBuild = new THREE.MeshBasicMaterial({ color: '#fbbf24', transparent: true, opacity: 0.6, depthWrite: false });
@@ -1199,6 +1260,58 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
     const endRoofStroke = () => {
       roofStroke = null;
+      strokePreview.clear();
+      if (touchPoints.size === 0) controls.enabled = true;
+    };
+
+    const sizeLabel = document.createElement('canvas');
+    sizeLabel.width = 512;
+    sizeLabel.height = 128;
+    const sizeLabelTex = new THREE.CanvasTexture(sizeLabel);
+    sizeLabelTex.colorSpace = THREE.SRGBColorSpace;
+    const sizeSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: sizeLabelTex, transparent: true, depthTest: false, depthWrite: false }));
+    sizeSprite.scale.set(3.2, 0.8, 1);
+    sizeSprite.renderOrder = 20;
+
+    /** The water the finger is drawing: blue where it can be dug, red where something is in the way */
+    const refreshPoolPreview = () => {
+      strokePreview.clear();
+      const st = poolStroke;
+      if (!st || st.pending) return;
+      const p = propsRef.current;
+      const mode = p.buildTool.poolMode ?? 'rect';
+      const cells = mode === 'brush' || mode === 'erase' ? [...st.cells.values()] : strokeCells(mode, st.startX, st.startZ, st.endX, st.endZ);
+      const water = waterCells(p.house);
+      const fresh = cells.filter((c) => !water.has(`${c.x},${c.z}`));
+      const bad = mode === 'erase' ? new Set(cells.map((c) => `${c.x},${c.z}`)) : canDig(p.house, fresh).blocked;
+      for (const c of cells) {
+        const plate = new THREE.Mesh(strokePreviewGeo, bad.has(`${c.x},${c.z}`) ? strokeMatErase : strokeMatRoof);
+        plate.position.set(c.x + 0.5, 0.08, c.z + 0.5);
+        plate.scale.set(0.96, 0.05, 0.96);
+        strokePreview.add(plate);
+      }
+      if (mode === 'erase' || cells.length === 0) return;
+      const w = Math.abs(st.endX - st.startX) + 1;
+      const d = Math.abs(st.endZ - st.startZ) + 1;
+      const cost = fresh.length * POOL_CELL_PRICE;
+      const ctx = sizeLabel.getContext('2d')!;
+      ctx.clearRect(0, 0, 512, 128);
+      ctx.fillStyle = 'rgba(10,28,38,0.86)';
+      ctx.beginPath();
+      ctx.roundRect(6, 14, 500, 100, 50);
+      ctx.fill();
+      ctx.font = '700 54px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = bad.size || cost > (p.money ?? Infinity) ? '#fda4af' : '#a5f3fc';
+      ctx.fillText(`${mode === 'brush' ? '' : `${w} × ${d}  ·  `}§${cost.toLocaleString('uk-UA')}`, 256, 66);
+      sizeLabelTex.needsUpdate = true;
+      const mid = mode === 'brush' ? { x: st.endX + 0.5, z: st.endZ + 0.5 } : { x: (st.startX + st.endX + 1) / 2, z: (st.startZ + st.endZ + 1) / 2 };
+      sizeSprite.position.set(mid.x, 1.5, mid.z);
+      strokePreview.add(sizeSprite);
+    };
+    const endPoolStroke = () => {
+      poolStroke = null;
       strokePreview.clear();
       if (touchPoints.size === 0) controls.enabled = true;
     };
@@ -1531,6 +1644,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           dragMove = null;
           floorStroke = null;
           wallPaintStroke = null;
+          if (poolStroke) {
+            poolStroke = null;
+            strokePreview.clear();
+          }
           if (roofStroke) {
             roofStroke = null;
             strokePreview.clear();
@@ -1672,6 +1789,20 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
                     : { startMs: performance.now(), startX: ev.clientX, startY: ev.clientY },
               };
               refreshRoofPreview();
+            }
+
+            // Draw a pool with the finger: a rectangle, an oval, or cell by cell
+            if (p.buildTool.kind === 'pool' && ev.button === 0 && p.onPoolStroke) {
+              controls.enabled = false;
+              poolStroke = {
+                pointerId: ev.pointerId,
+                startX: gx,
+                startZ: gz,
+                endX: gx,
+                endZ: gz,
+                cells: new Map([[`${gx},${gz}`, { x: gx, z: gz }]]),
+                pending: { startMs: performance.now(), startX: ev.clientX, startY: ev.clientY },
+              };
             }
 
             // Drag a straight fence line: one piece per cell, turned to follow the drag
@@ -1881,6 +2012,36 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             roofStroke.endX = gx;
             roofStroke.endZ = gz;
             refreshRoofPreview();
+          }
+        }
+        return;
+      }
+
+      if (poolStroke && ev.pointerId === poolStroke.pointerId) {
+        if (ev.pointerType === 'touch') {
+          touchPoints.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        }
+        if (propsRef.current.mode !== 'build' || propsRef.current.buildTool.kind !== 'pool') {
+          endPoolStroke();
+          return;
+        }
+        const rp = poolStroke.pending;
+        if (rp) {
+          const moved = Math.hypot(ev.clientX - rp.startX, ev.clientY - rp.startY);
+          if (moved < WALL_PAINT_TOUCH_SLOP_PX || (ev.pointerType !== 'mouse' && performance.now() - rp.startMs < WALL_PAINT_TOUCH_DELAY_MS)) return;
+          poolStroke.pending = null;
+        }
+        updatePointer(ev);
+        raycaster.setFromCamera(pointer, camera);
+        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+          const gx = Math.max(LOT.minX, Math.min(LOT.maxX - 1, Math.floor(_vec3A.x)));
+          const gz = Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, Math.floor(_vec3A.z)));
+          if (rp || gx !== poolStroke.endX || gz !== poolStroke.endZ) {
+            for (const c of traceGridLine(poolStroke.endX, poolStroke.endZ, gx, gz)) poolStroke.cells.set(`${c.x},${c.z}`, c);
+            poolStroke.endX = gx;
+            poolStroke.endZ = gz;
+            sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
+            refreshPoolPreview();
           }
         }
         return;
@@ -2107,6 +2268,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       dragMove = null;
       releaseTouchPointer(ev);
       if (roofStroke && ev.pointerId === roofStroke.pointerId) endRoofStroke();
+      if (poolStroke && ev.pointerId === poolStroke.pointerId) endPoolStroke();
       if (lineStroke && ev.pointerId === lineStroke.pointerId) endLineStroke();
       if (floorStroke && ev.pointerId === floorStroke.pointerId) {
         floorStroke = null;
@@ -2167,6 +2329,26 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           maxZ: Math.max(rs.startZ, rs.endZ) + 1,
         };
         propsRef.current.onRoofSectionAdd?.(rect);
+        return;
+      }
+
+      if (poolStroke && ev.pointerId === poolStroke.pointerId) {
+        const st = poolStroke;
+        const wasMulti = touchWasMulti;
+        const p = propsRef.current;
+        const mode = p.buildTool.poolMode ?? 'rect';
+        const tapped = Boolean(st.pending) && Math.hypot(ev.clientX - st.pending!.startX, ev.clientY - st.pending!.startY) < WALL_PAINT_TOUCH_SLOP_PX;
+        releaseTouchPointer(ev);
+        endPoolStroke();
+        if (wasMulti || (st.pending && !tapped)) return;
+        const single = mode === 'brush' || mode === 'erase';
+        // A tap with a shape puts down a ready pool with the finger in its middle
+        const cells = single
+          ? [...st.cells.values()]
+          : tapped
+          ? strokeCells(mode, st.startX - 2, st.startZ - 1, st.startX + 2, st.startZ + (mode === 'oval' ? 2 : 1))
+          : strokeCells(mode, st.startX, st.startZ, st.endX, st.endZ);
+        p.onPoolStroke?.(cells, mode);
         return;
       }
 
@@ -2373,9 +2555,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
-            const validHere =
-              p.buildTool.catalogId &&
-              canPlaceFurniture(p.house, p.buildTool.catalogId, gx, gz, p.buildTool.rotation);
+            const placingId = p.buildTool.catalogId;
+            const fitsAt = (x: number, z: number, r: 0 | 1 | 2 | 3) => Boolean(placingId) && canPlaceFurniture(p.house, placingId!, x, z, r);
+            // A ladder may be tapped onto the water: it finds the edge by itself
+            const near = placingId ? snapToPool(p.house, placingId, gx, gz, p.buildTool.rotation, fitsAt) : null;
+            const validHere = near && fitsAt(near.x, near.z, near.rotation);
             if (!validHere && hitId) {
               // User tapped an already-placed piece of furniture — select it directly!
               p.onFurnitureClick(hitId, ev.clientX, ev.clientY);
@@ -2685,8 +2869,33 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       // 3. Sync PBR Floors with custom color support, bump & sheen
       // Stringify the floor only when the tiles object changed (state updates are immutable)
+      // 3a. Pools: holes in the lawn and in the floors
+      const liftedPool = p.mode === 'build' && p.buildTool.kind === 'move' ? p.buildTool.movingInstanceId : undefined;
+      const pools = p.house.furniture.filter((f) => f.catalogId === POOL_ID && f.instanceId !== liftedPool);
+      const nextPoolSig = pools.map((f) => `${f.gridX},${f.gridZ},${f.rotation}:${f.pool ? Object.entries(f.pool).join(';') : ''}`).join('|');
+      const poolsChanged = nextPoolSig !== poolSig;
+      if (poolsChanged) {
+        poolSig = nextPoolSig;
+        digGround(pools);
+        poolCorners = { fills: [], cuts: [], wet: new Set() };
+        for (const pf of pools) {
+          for (const c of cellsOf(pf)) poolCorners.wet.add(`${c.x},${c.z}`);
+          const o = outlineOf(shapeOf(pf));
+          const move = ({ cell, at, a, b }: PoolCorner): PoolCorner => {
+            const [x, z] = cell.split(',').map(Number);
+            const by = (q: [number, number]): [number, number] => [q[0] + pf.gridX, q[1] + pf.gridZ];
+            return { cell: `${x + pf.gridX},${z + pf.gridZ}`, at: by(at), a: by(a), b: by(b) };
+          };
+          poolCorners.fills.push(...o.fills.map(move));
+          poolCorners.cuts.push(...o.cuts.map(move));
+        }
+        for (const s of slabs) {
+          const hit = [-0.4, 0.4].some((x) => [-0.4, 0.4].some((z) => poolCorners.wet.has(`${Math.floor(s.position.x + x)},${Math.floor(s.position.z + z)}`)));
+          s.visible = !hit;
+        }
+      }
       const floorSig =
-        p.house.floorTiles === so.floorTilesRef ? so.floorSig : JSON.stringify(p.house.floorTiles);
+        p.house.floorTiles === so.floorTilesRef && !poolsChanged ? so.floorSig : JSON.stringify(p.house.floorTiles) + poolSig;
       so.floorTilesRef = p.house.floorTiles;
       if (floorSig !== so.floorSig) {
         so.floorSig = floorSig;
@@ -2694,10 +2903,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         floorGroup.clear();
         const tileGeo = new THREE.BoxGeometry(1.002, 0.042, 1.002);
         const matByKey = new Map<string, THREE.MeshPhysicalMaterial>();
-        for (const [key, tileVal] of Object.entries(p.house.floorTiles)) {
-          const [xs, zs] = key.split(',');
-          const x = Number(xs);
-          const z = Number(zs);
+        const tileMat = (tileVal: string) => {
           let mat = matByKey.get(tileVal);
           if (!mat) {
             const parsed = parseFloorTileValue(tileVal);
@@ -2720,7 +2926,47 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             });
             matByKey.set(tileVal, mat);
           }
-          const tile = new THREE.Mesh(tileGeo, mat);
+          return mat;
+        };
+        /** A piece of a tile: at the round corner of a pool */
+        const piece = (pts: Array<[number, number]>, cell: string, tileVal: string) => {
+          const [cx, cz] = cell.split(',').map(Number);
+          const part = new THREE.Mesh(flatGeometry(pts.map(([x, z]) => ({ x, z })), [], 0.031, (x, z) => [x - cx, 1 - (z - cz)]), tileMat(tileVal));
+          part.receiveShadow = true;
+          floorGroup.add(part);
+        };
+        const tilesNow = p.house.floorTiles;
+        for (const f of poolCorners.fills) {
+          const [cx, cz] = f.cell.split(',').map(Number);
+          const [dx, dz] = [f.at[0] > cx + 0.5 ? 1 : -1, f.at[1] > cz + 0.5 ? 1 : -1];
+          const val = tilesNow[`${cx + dx},${cz}`] ?? tilesNow[`${cx},${cz + dz}`] ?? tilesNow[`${cx + dx},${cz + dz}`];
+          if (val) piece([f.a, f.at, f.b], f.cell, val);
+        }
+        const cutAt = new Map<string, PoolCorner[]>();
+        for (const c of poolCorners.cuts) cutAt.set(c.cell, [...(cutAt.get(c.cell) ?? []), c]);
+        for (const [key, tileVal] of Object.entries(tilesNow)) {
+          if (poolCorners.wet.has(key)) continue;
+          const [xs, zs] = key.split(',');
+          const x = Number(xs);
+          const z = Number(zs);
+          const cuts = cutAt.get(key);
+          if (cuts) {
+            const pts: Array<[number, number]> = [];
+            for (const at of [[x, z], [x + 1, z], [x + 1, z + 1], [x, z + 1]] as Array<[number, number]>) {
+              const c = cuts.find((q) => q.at[0] === at[0] && q.at[1] === at[1]);
+              if (!c) {
+                pts.push(at);
+                continue;
+              }
+              // The two ends of the cut in the order of the way around the tile
+              const last = pts[pts.length - 1] ?? [x, z + 1];
+              const near = Math.hypot(c.a[0] - last[0], c.a[1] - last[1]) < Math.hypot(c.b[0] - last[0], c.b[1] - last[1]);
+              pts.push(...(near ? [c.a, c.b] : [c.b, c.a]));
+            }
+            piece(pts, key, tileVal);
+            continue;
+          }
+          const tile = new THREE.Mesh(tileGeo, tileMat(tileVal));
           tile.position.set(x + 0.5, 0.01, z + 0.5);
           tile.receiveShadow = true;
           floorGroup.add(tile);
@@ -2765,7 +3011,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
 
       const cutawayQuadKey = p.wallMode === 'cutaway' ? `${so.camSignX},${so.camSignZ}` : 'fixed';
-      const wallInputsKey = `${p.wallMode}|${cutawayQuadKey}`;
+      const wallInputsKey = `${p.wallMode}|${cutawayQuadKey}|${poolSig}`;
       const wallInputsSame =
         so.wallSigInputs !== null &&
         so.wallSigInputs.house === p.house &&
@@ -2780,7 +3026,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           )
           .join(';');
         const floorKeysSig = Object.keys(p.house.floorTiles).sort().join(';');
-        return `${p.house.wallStyleId}|${p.house.wallColor ?? ''}|${p.house.doorColor ?? ''}|${p.house.windowColor ?? ''}|${p.house.roofStyle ?? 'gable'}|${p.house.roofColor ?? ''}|${roofSectionsSig}|${p.wallMode}|${cutawayQuadKey}|${floorKeysSig}|${p.house.walls
+        return `${p.house.wallStyleId}|${p.house.wallColor ?? ''}|${p.house.doorColor ?? ''}|${p.house.windowColor ?? ''}|${p.house.roofStyle ?? 'gable'}|${p.house.roofColor ?? ''}|${roofSectionsSig}|${p.wallMode}|${cutawayQuadKey}|${floorKeysSig}|${poolSig}|${p.house.walls
           .map(
             (w) =>
               `${w.id}:${w.opening ?? ''}:${w.openingColor ?? ''}:${w.coatA?.styleId ?? ''}:${w.coatA?.color ?? ''}:${w.coatB?.styleId ?? ''}:${w.coatB?.color ?? ''}`
@@ -2806,7 +3052,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         // Hide static entrance flowers automatically wherever rooms or floor tiles are built
         for (const ft of so.flowerTuftItems) {
           const k = `${ft.cx},${ft.cz}`;
-          ft.group.visible = !p.house.floorTiles[k] && !indoorCells.has(k);
+          ft.group.visible = !p.house.floorTiles[k] && !indoorCells.has(k) && !poolCorners.wet.has(k);
         }
 
         const wallMatCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -3694,7 +3940,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           : 'none';
         const hasMail =
           pf.catalogId === 'mailbox' && hasMailWaiting(pf.lastMailDay, p.day ?? 1, p.timeOfDay);
-        const sig = `${pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}`;
+        const sig = `${pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}${pf.pool ? `|${Object.entries(pf.pool).join(';')}` : ''}`;
         let existing = so.furnitureMap.get(pf.instanceId);
         if (!existing || existing.sig !== sig) {
           if (existing) {
@@ -3706,6 +3952,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             pf.color,
             so.maxAniso,
             {
+              pool: pf.catalogId === POOL_ID ? shapeOf(pf) : undefined,
               easelState: pf.easelState,
               gardenState: pf.gardenState,
               computerState: pf.computerState,
@@ -3716,9 +3963,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             },
             pf.materialFinish
           );
-          const fp = getFurnitureFootprint(pf.catalogId, pf.gridX, pf.gridZ, pf.rotation);
+          const fp = getFurnitureFootprint(pf.catalogId, pf.gridX, pf.gridZ, pf.rotation, pf.pool);
           model.position.set(pf.gridX + fp.w / 2, 0.032, pf.gridZ + fp.d / 2);
-          model.rotation.y = (pf.rotation * Math.PI) / 2;
+          model.rotation.y = pf.catalogId === POOL_ID ? 0 : (pf.rotation * Math.PI) / 2;
           model.userData.furnitureId = pf.instanceId;
           furnitureGroup.add(model);
           existing = { sig, group: model };
@@ -3737,7 +3984,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       if (p.mode === 'build' && p.selectedFurnitureId) {
         const sel = furnLookup(p.house.furniture).byId.get(p.selectedFurnitureId ?? '');
         if (sel) {
-          const fp = getFurnitureFootprint(sel.catalogId, sel.gridX, sel.gridZ, sel.rotation);
+          const fp = getFurnitureFootprint(sel.catalogId, sel.gridX, sel.gridZ, sel.rotation, sel.pool);
           selectionBox.position.set(sel.gridX + fp.w / 2, 0.056, sel.gridZ + fp.d / 2);
           selectionBox.scale.set(fp.w + 0.08, 1, fp.d + 0.08);
           (selectionBox.material as THREE.MeshBasicMaterial).opacity =
@@ -3766,15 +4013,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         effectiveGhostCell;
 
       if (isGhostActive && p.buildTool.catalogId && effectiveGhostCell) {
-        const valid = canPlaceFurniture(
-          p.house,
-          p.buildTool.catalogId,
-          effectiveGhostCell.x,
-          effectiveGhostCell.z,
-          p.buildTool.rotation,
-          p.buildTool.movingInstanceId
-        );
-        const gSig = `${p.buildTool.catalogId}|${p.buildTool.rotation}|${valid}`;
+        const ghostId = p.buildTool.catalogId;
+        const fits = (x: number, z: number, r: 0 | 1 | 2 | 3) => canPlaceFurniture(p.house, ghostId, x, z, r, p.buildTool.movingInstanceId);
+        const spot = snapToPool(p.house, ghostId, effectiveGhostCell.x, effectiveGhostCell.z, p.buildTool.rotation, fits);
+        const ghostPool = ghostId === POOL_ID && movingTargetObj ? shapeOf(movingTargetObj) : undefined;
+        const valid = fits(spot.x, spot.z, spot.rotation);
+        const gSig = `${ghostId}|${spot.rotation}|${valid}|${ghostPool ? movingId : ''}`;
         if (gSig !== so.ghostSig) {
           so.ghostSig = gSig;
           while (ghostGroup.children.length > 0) {
@@ -3784,7 +4028,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const preview = buildFurnitureModel(
             p.buildTool.catalogId,
             valid ? (p.buildTool.color ?? '#34d399') : '#ef4444',
-            so.maxAniso
+            so.maxAniso,
+            ghostPool ? { pool: ghostPool } : undefined
           );
           const cloneGhostMat = (raw: THREE.Material): THREE.Material => {
             if (!raw || typeof raw.clone !== 'function') return raw;
@@ -3808,15 +4053,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           });
           ghostGroup.add(preview);
         }
-        const fp = getFurnitureFootprint(
-          p.buildTool.catalogId,
-          effectiveGhostCell.x,
-          effectiveGhostCell.z,
-          p.buildTool.rotation
-        );
+        const fp = getFurnitureFootprint(ghostId, spot.x, spot.z, spot.rotation, ghostPool);
         const liftY = p.buildTool.kind === 'move' ? 0.12 : 0.045;
-        ghostGroup.position.set(effectiveGhostCell.x + fp.w / 2, liftY, effectiveGhostCell.z + fp.d / 2);
-        ghostGroup.rotation.y = (p.buildTool.rotation * Math.PI) / 2;
+        ghostGroup.position.set(spot.x + fp.w / 2, liftY, spot.z + fp.d / 2);
+        ghostGroup.rotation.y = ghostPool ? 0 : (spot.rotation * Math.PI) / 2;
         ghostGroup.visible = true;
       } else {
         ghostGroup.visible = false;
@@ -3893,6 +4133,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           p.buildTool.roofToolMode === 'erase' ? '#f43f5e' : '#38bdf8'
         );
         floorBrushCursor.visible = true;
+      } else if (p.mode === 'build' && p.buildTool.kind === 'pool' && so.hoveredCell) {
+        floorBrushCursor.position.set(so.hoveredCell.x + 0.5, 0.07, so.hoveredCell.z + 0.5);
+        (floorBrushCursor.material as THREE.MeshBasicMaterial).color.set(p.buildTool.poolMode === 'erase' ? '#f43f5e' : '#22d3ee');
+        floorBrushCursor.visible = true;
       } else if (p.mode === 'build' && p.buildTool.kind === 'floor' && so.hoveredCell) {
         floorBrushCursor.position.set(so.hoveredCell.x + 0.5, 0.052, so.hoveredCell.z + 0.5);
         const fMat = floorBrushCursor.material as THREE.MeshBasicMaterial;
@@ -3915,6 +4159,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (!simIds.has(id)) {
           simGroup.remove(entry.rig.root);
           disposeObject3D(entry.rig.root);
+          if (entry.mattress) {
+            simGroup.remove(entry.mattress);
+            disposeObject3D(entry.mattress);
+          }
           so.simMap.delete(id);
         }
       }
@@ -3924,7 +4172,6 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const activeDeskIds = new Set<string>();
       const rockingCribIds = new Set<string>();
       const busyFurniture = new Map<string, Kind>();
-      const floaters = new Map<string, { drift: number; bob: number; z: number }>();
       const riddenIds = new Set<string>();
       const easelTurn = new Map<string, number>();
       // Who is being talked to, hugged…: they answer with their own movement
@@ -3954,6 +4201,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const simHoursNow = (p.day ?? 1) * 24 + p.timeOfDay;
       const safeDt = Math.max(0.001, Math.min(dt, 0.06));
       const limbDamp = 1 - Math.exp(-safeDt * 13);
+      splashes.update(safeDt);
 
       // Process older Sims (caregivers) first so newborns/infants can ride seamlessly in their arms on the same frame
       const orderedSims = p.sims
@@ -3997,6 +4245,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             slot: prevEntry?.slot,
             slotFor: prevEntry?.slotFor,
             bedSide: prevEntry?.bedSide,
+            trip: prevEntry?.trip,
+            tripAt: prevEntry?.tripAt ?? 0,
+            wet: prevEntry?.wet,
+            leftAt: prevEntry?.leftAt,
+            mattress: prevEntry?.mattress,
             inited: Boolean(prevEntry?.inited),
           };
           so.simMap.set(sim.id, entry);
@@ -4345,34 +4598,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             mountLocal(tub.x, 0, 0, tub.rot);
           } else if (kind === 'shower' && cid === 'shower_cabin') {
             mountLocal(0, 0.1, -0.02, 0);
-          } else if (cid === 'outdoor_pool') {
-            const lane = takeSlot(activeFurn.instanceId, 2) === 0 ? 0.34 : -0.34;
-            const len = 0.8 * simHeightScale;
-            if (kind === 'float') {
-              // On the back on an air mattress: the feet point the way the Sim looks
-              const drift = Math.sin(elapsed * 0.22 + lane * 4) * 0.09;
-              const bob = Math.sin(elapsed * 1.2 + lane * 5) * 0.012;
-              mountLocal(0.02 + len * Math.cos(drift), 0.45 + bob, lane - len * Math.sin(drift), Math.PI / 2 + drift);
-              liePitch = -Math.PI / 2 + 0.03;
-              if (since > 0.25) floaters.set(`${activeFurn.instanceId}:${lane > 0 ? 0 : 1}`, { drift, bob, z: lane });
-            } else {
-              // Laps: there, turn, back again
-              const cyc = ((elapsed + simIdx * 2.3) % 13) / 13;
-              const half = cyc < 0.5 ? cyc * 2 : (cyc - 0.5) * 2;
-              const reach = Math.max(0.22, 1.2 - 0.98 * simHeightScale);
-              const ease = (u: number) => u * u * (3 - 2 * u);
-              const go = ease(Math.min(1, half / 0.72));
-              const turn = ease(Math.max(0, (half - 0.72) / 0.28));
-              const dir = cyc < 0.5 ? 1 : -1;
-              const mid = dir * reach * (2 * go - 1);
-              const heading = (dir > 0 ? 0 : Math.PI) + turn * Math.PI;
-              const tuck = Math.sin(turn * Math.PI);
-              const middle = len + 0.25 * tuck * simHeightScale;
-              pushDown = tuck;
-              mountLocal(mid - Math.cos(heading) * middle, 0.12, lane * (1 - 0.85 * tuck) + Math.sin(heading) * middle, Math.PI / 2 + heading);
-              // The head stays above the water at any height
-              liePitch = Math.PI / 2 - Math.asin(Math.min(0.5, 0.29 / (1.46 * simHeightScale)));
-            }
+          } else if (cid === POOL_ID || isPoolThing(cid)) {
+            // See below: the way into the water
           } else if (cid === 'treadmill_pro') {
             mountLocal(0, 0.135, 0.02, Math.PI);
           } else if (kind === 'pushups' && CATALOG_MAP[cid]?.isWalkable) {
@@ -4478,6 +4705,79 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         // Turns the back for a massage
         if (kind === 'relaxing') rotY += Math.PI;
 
+        // At the pool: in with a hop, whatever goes on in the water, and out over the rim again
+        let water: PoolPlace | undefined;
+        let poolT = 0;
+        {
+          const pool = activeFurn && POOL_KINDS.test(kind) ? poolOf(p.house, activeFurn) : undefined;
+          const key = pool ? `${sim.currentAction?.id}|${pool.gridX},${pool.gridZ},${Object.keys(shapeOf(pool)).length}` : '';
+          if (entry.trip && entry.trip.key !== key) {
+            // Somewhere else to go: first out of the water
+            entry.leftAt ??= { t: elapsed, x: entry.vx, z: entry.vz };
+            const l = entry.leftAt;
+            const { gate } = entry.trip;
+            const far = Math.hypot(gate.x - l.x, gate.z - l.z);
+            const swim = far > 1.1 ? Math.min(2.2, far / 1.3) : 0;
+            const u = (elapsed - l.t - swim) / 1.35;
+            if (!entry.wet || u >= 1 || awayOffLot) {
+              entry.trip = undefined;
+              entry.leftAt = undefined;
+              entry.wet = false;
+            } else if (u < 0) {
+              const k = 1 + (u * 1.35) / swim;
+              const rot = Math.atan2(gate.x - l.x, gate.z - l.z);
+              water = { x: l.x + (gate.x - l.x) * k, y: WATER_Y - 0.247, z: l.z + (gate.z - l.z) * k, rot, pitch: Math.PI / 2 - 0.2, pose: 'swim', phase: 0, exact: false };
+            } else water = climbOut(entry.trip, u, simHeightScale);
+          }
+          if (pool && !entry.trip) {
+            const mates: Trip[] = [];
+            for (const o of so.simMap.values()) if (o !== entry && o.trip) mates.push(o.trip);
+            entry.trip = startTrip(kind, key, pool, activeFurn!, sim, mates);
+            // Somebody who was at it before the game was opened is in the water already
+            entry.tripAt = since > 50 ? elapsed - 60 : elapsed;
+            entry.leftAt = undefined;
+          }
+          if (pool && entry.trip?.key === key) {
+            poolT = elapsed - entry.tripAt;
+            let look: { x: number; z: number } | undefined;
+            for (const o of so.simMap.values())
+              if (o !== entry && o.wet && o.trip?.pool === pool.instanceId && Math.hypot(o.vx - entry.vx, o.vz - entry.vz) < 3.5) look = { x: o.vx, z: o.vz };
+            water = poolPlace(entry.trip, poolT, simHeightScale, simIdx * 1.37, look);
+          }
+          if (water) {
+            posX = water.x;
+            posY = water.y;
+            posZ = water.z;
+            rotY = water.rot;
+            liePitch = water.pitch;
+            kind = water.pose;
+            entry.wet = !/^(poolready|poolsit|climbstep|walk|idle)$/.test(kind) && !(kind === 'climbout' && water.phase > 0.8);
+            const s = water.splash;
+            if (s && s.no !== entry.trip?.splashed && entry.trip) {
+              entry.trip.splashed = s.no;
+              splashes.splash(s.x, s.z, s.power * (0.55 + 0.45 * simHeightScale), s.dir);
+            }
+            // Rings run over the water from whoever moves in it
+            const beat = Math.floor((elapsed + simIdx * 0.4) / 0.9);
+            if (entry.wet && beat !== entry.rippled && /^(tread|swim|ringfloat|climbout)$/.test(kind)) {
+              entry.rippled = beat;
+              const ahead = kind === 'swim' ? 1.2 * simHeightScale : 0;
+              splashes.ripple(entry.vx + Math.sin(rotY) * ahead, entry.vz + Math.cos(rotY) * ahead, 0.55 + 0.25 * simHeightScale);
+            }
+          }
+          if (water?.mattress && !entry.mattress) {
+            entry.mattress = buildMattress(simIdx % 2 ? '#f472b6' : '#fbbf24');
+            simGroup.add(entry.mattress);
+          }
+          if (entry.mattress) {
+            entry.mattress.visible = Boolean(water?.mattress);
+            if (water?.mattress) {
+              entry.mattress.position.set(water.mattress.x, WATER_Y + 0.05 + Math.sin(elapsed * 1.2 + simIdx * 1.37) * 0.012, water.mattress.z);
+              entry.mattress.rotation.y = water.mattress.rot;
+            }
+          }
+        }
+
         // Asleep with no bed under them: flat on the floor
         if (!isMoving && !activeFurn && !isBabyStage && anim === 'sleep') {
           liePitch = -Math.PI / 2;
@@ -4488,7 +4788,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const prevVx = entry.vx;
         const prevVz = entry.vz;
         const jumpDist = Math.hypot(posX - entry.vx, posZ - entry.vz);
-        if (!entry.inited || jumpDist > 2.4) {
+        if (!entry.inited || (jumpDist > 2.4 && !water)) {
           entry.vx = posX;
           entry.vy = posY;
           entry.vz = posZ;
@@ -4497,7 +4797,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           entry.inited = true;
         } else {
           // Settling down and getting up take a moment
-          const posRate = isHeldInArms ? 28 : isMoving ? 4.5 + 6 * Math.min(1, since / 0.5) : kind === 'swim' ? 12 : 5.5;
+          const posRate = isHeldInArms ? 28 : water ? (water.exact ? 24 : 7) : isMoving ? 4.5 + 6 * Math.min(1, since / 0.5) : 5.5;
           const posAlpha = 1 - Math.exp(-safeDt * posRate);
           entry.vx += (posX - entry.vx) * posAlpha;
           entry.vy += (posY - entry.vy) * posAlpha;
@@ -4506,13 +4806,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           let rDiff = rotY - entry.vRotY;
           while (rDiff > Math.PI) rDiff -= Math.PI * 2;
           while (rDiff < -Math.PI) rDiff += Math.PI * 2;
-          entry.vRotY += rDiff * (1 - Math.exp(-safeDt * (isHeldInArms ? 26 : isMoving ? 9 : 7)));
-          entry.vPitch += (liePitch - entry.vPitch) * (1 - Math.exp(-safeDt * (isHeldInArms ? 22 : kind === 'pushups' ? 16 : 6)));
+          entry.vRotY += rDiff * (1 - Math.exp(-safeDt * (isHeldInArms ? 26 : isMoving || water ? 9 : 7)));
+          entry.vPitch += (liePitch - entry.vPitch) * (1 - Math.exp(-safeDt * (isHeldInArms ? 22 : kind === 'pushups' ? 16 : water?.exact ? 20 : 6)));
         }
 
         const horizSpeed = Math.hypot(entry.vx - prevVx, entry.vz - prevVz) / Math.max(0.001, dt);
         const stepping = !isHeldInArms && !isLyingInCrib && !seat && Math.abs(liePitch) < 0.5;
-        const visualWalking = isMoving || (stepping && horizSpeed > 0.25);
+        const visualWalking = water ? kind === 'walk' : isMoving || (stepping && horizSpeed > 0.25);
         const beltSpeed = cidOnBelt ? (kind === 'belt_run' ? 3.9 : kind === 'belt_walk' ? 1.5 : 0) : 0;
         entry.pace += ((beltSpeed || horizSpeed / simHeightScale) - entry.pace) * (1 - Math.exp(-safeDt * 7));
         const targetWalkBlend = beltSpeed ? 1 : visualWalking ? Math.min(1, entry.pace / 1.1) : 0;
@@ -4618,11 +4918,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               if (fallbackCrib) rockingCribIds.add(fallbackCrib.instanceId);
             }
           }
-        } else if (entry.walkBlend > 0.12 && !seat && Math.abs(liePitch) < 0.5) {
+        } else if (!water && entry.walkBlend > 0.12 && !seat && Math.abs(liePitch) < 0.5) {
           kind = cidOnBelt ? kind : 'walk';
         }
         const pose = poseFor(kind, {
-          t: elapsed,
+          t: water && poolT ? poolT : elapsed,
+          phase: water?.phase,
           seed: simIdx * 1.37,
           scale: simHeightScale,
           since,
@@ -4634,7 +4935,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           gendered: sim.appearance.outfitStyle === 'dress',
           watching: Boolean(lookAtFurn) || Boolean(activeBabyCare),
           carry: carryProp,
-          sleep: { side: sleepTurn, turning: kind === 'pushups' || kind === 'swim' ? pushDown : sleepTurnVel, breath: sleepBreath, curled: curlLegsInCrib },
+          sleep: { side: sleepTurn, turning: kind === 'pushups' ? pushDown : sleepTurnVel, breath: sleepBreath, curled: curlLegsInCrib },
           canvas: canvasY,
           other: partner ? (AGE_SCALE[partner.appearance.ageGroup ?? ''] ?? 1) / simHeightScale : 1,
           toddlerWalk: sim.toddlerSkills?.walking?.level ?? 1,
@@ -4645,11 +4946,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         rig.footwear(
           activeFurn && sleepingBedIds.has(activeFurn.instanceId) && kind === 'sleep'
             ? 'hidden'
-            : /^(bath|shower|swim|float)$/.test(kind) || (kind === 'sleep' && isSleepingOnPillow)
+            : /^(bath|shower)$/.test(kind) || Boolean(water) || (kind === 'sleep' && isSleepingOnPillow)
             ? 'bare'
             : 'shoes'
         );
-        rig.swimwear(/^(bath|shower|swim|float)$/.test(kind));
+        rig.swimwear(/^(bath|shower)$/.test(kind) || Boolean(water));
         layItem(rig, pose.item, pose.itemAt, carryColor);
         rig.held?.parts[0].getObjectByName('stream')?.scale.setScalar(pose.stream ? 0.9 + 0.1 * Math.sin(elapsed * 21) : 0.001);
         // What was carried here is put to use now
@@ -4748,7 +5049,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               : ag === 'teen'
               ? 1.98
               : 2.16;
-          const baseMarkerY = isHeldInArms
+          // A swimmer's head is far ahead of the feet
+          const swims = Boolean(water) && Math.abs(liePitch) > 0.5;
+          rig.marker.position.z = swims ? Math.sign(liePitch) * 1.3 : 0;
+          const baseMarkerY = swims
+            ? 1.05 / simHeightScale
+            : isHeldInArms
             ? 0.98
             : isLyingInCrib || Math.abs(liePitch) > 0.5
             ? 0.72
@@ -4839,21 +5145,18 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
         // The bear itself is in somebody's arms
         if (furnObj?.catalogId === 'teddy_bear') fEntry.group.scale.setScalar(busy === 'teddy' ? 0.001 : 1);
-        if (ud.floating) {
-          // The ring floats in the empty pool and waits on the edge while somebody is in the water
-          const ring = ud.floating as THREE.Mesh;
-          const aside = busy ? 1 : 0;
-          const move = 1 - Math.exp(-safeDt * 3);
-          ring.position.x += ((aside ? -1.3 : -1.02) - ring.position.x) * move;
-          ring.position.z += ((aside ? 0.78 : 0.5) - ring.position.z) * move;
-          ring.position.y += ((aside ? 0.46 : 0.36 + Math.sin(elapsed * 1.3) * 0.012) - ring.position.y) * move;
-          (ud.mattresses as THREE.Group[]).forEach((bed, n) => {
-            const f = floaters.get(`${fid}:${n}`);
-            bed.visible = Boolean(f);
-            if (!f) return;
-            bed.position.set(0.02, 0.365 + f.bob, f.z);
-            bed.rotation.y = f.drift;
-          });
+        if (ud.pool) {
+          tickPool(ud.pool, elapsed, 1 - Math.min(1, lampPower));
+          // Lamps under water light up whoever swims at night
+          const { x, z } = fEntry.group.position;
+          pushFixtureLight(x, -0.75, z, 0x9fe8ff, lampPower * 7, 7, 1.3, 1);
+        }
+        if (ud.floats) {
+          // Bobs and turns a little, unless somebody lies on it
+          const k = ud.floats as number;
+          fEntry.group.position.y = WATER_Y + Math.sin(elapsed * 1.4 + fEntry.group.position.x) * 0.014 * k;
+          fEntry.group.rotation.z = Math.sin(elapsed * 1.1 + fEntry.group.position.z) * 0.03 * k;
+          fEntry.group.rotation.y = ((furnObj?.rotation ?? 0) * Math.PI) / 2 + (busy ? 0 : Math.sin(elapsed * 0.23 + fEntry.group.position.x) * 0.22);
         }
         if (ud.swing || furnObj?.catalogId === 'rocking_horse') {
           const amp = (ud.rideAmp as number | undefined) ?? 0;

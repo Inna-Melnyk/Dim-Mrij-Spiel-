@@ -92,7 +92,12 @@ export const MORE_INTERACTIONS: Record<string, FurnitureInteraction[]> = {
   plant_monstera: [act('talk_plant', 'Поговорити з рослиною', { fun: 8, comfort: 6 }, 'idle', { skillGain: { skill: 'gardening', xp: 8 } })],
   outdoor_bench: [act('feed_birds', 'Погодувати птахів', { fun: 12, comfort: 8 }, 'idle')],
   garden_fountain: [act('toss_coin', 'Кинути монетку', { fun: 8 }, 'idle', { moneyDelta: -1 })],
-  outdoor_pool: [act('float_pool', 'Поніжитися на воді', { comfort: 22, fun: 18, hygiene: 6 }, 'swim')],
+  outdoor_pool: [
+    act('pool_tread', 'Погратися у воді', { fun: 44, hygiene: 14, energy: -6, social: 8 }, 'swim'),
+    act('pool_jump', 'Стрибати бомбочкою', { fun: 58, hygiene: 14, energy: -12 }, 'swim', { skillGain: { skill: 'fitness', xp: 20 } }),
+    act('float_pool', 'Поніжитися на воді', { comfort: 22, fun: 18, hygiene: 6 }, 'swim'),
+    act('pool_edge', 'Посидіти на краю', { comfort: 18, fun: 14 }, 'sit'),
+  ],
   mailbox: [act('send_letter', 'Надіслати листа', { social: 12 }, 'idle')],
 };
 

@@ -2202,9 +2202,9 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     price: 980,
     width: 3,
     depth: 2,
-    defaultColor: '#0ea5e9',
-    swatches: ['#0ea5e9', '#14b8a6', '#38bdf8'],
-    description: 'Освіжаючий басейн просто на подвір’ї — плавайте та заряджайтеся енергією!',
+    defaultColor: '#22b8d6',
+    swatches: ['#22b8d6', '#14b8a6', '#38bdf8', '#3b82f6', '#6d8bf5'],
+    description: 'Басейн у землі такої форми, як ви самі намалюєте.',
     interactions: [
       {
         id: 'swim_laps',
