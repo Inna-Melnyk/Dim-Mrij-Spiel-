@@ -168,6 +168,7 @@ import {
   PaintingStyleId,
   PaintingTechniqueId,
   PlacedFurniture,
+  PoolShape,
   PregnancyState,
   ProgrammingProjectTypeId,
   RoofSection,
@@ -190,6 +191,7 @@ import {
   getRoomCells,
   pickRandomWalkablePoint,
 } from './pathfinding';
+import { cellsOf, isPoolThing, poolAt, POOL_FLOAT_IDS, POOL_ID, readShape, shapeSize, waterCells } from './pool';
 
 import {
   hasMeaningfulProgress,
@@ -684,7 +686,7 @@ export function migrateLotYard(house: HouseLayout): HouseLayout {
   if ((house.lotVersion ?? 0) >= LOT_LAYOUT_VERSION) return house;
   const occupied = new Set<string>();
   for (const pf of house.furniture) {
-    for (const c of getFurnitureFootprint(pf.catalogId, pf.gridX, pf.gridZ, pf.rotation).cells) {
+    for (const c of cellsOf(pf)) {
       occupied.add(`${c.x},${c.z}`);
     }
   }
@@ -922,8 +924,15 @@ export function getFurnitureFootprint(
   catalogId: string,
   gridX: number,
   gridZ: number,
-  rotation: 0 | 1 | 2 | 3
+  rotation: 0 | 1 | 2 | 3,
+  /** Pools: the shape the player drew */
+  pool?: PoolShape
 ): { cells: Array<{ x: number; z: number }>; w: number; d: number } {
+  if (pool)
+    return {
+      cells: cellsOf({ instanceId: '', catalogId, gridX, gridZ, rotation: 0, color: '', pool }),
+      ...shapeSize(pool),
+    };
   const item = CATALOG_MAP[catalogId];
   const baseW = item ? item.width : 1;
   const baseD = item ? item.depth : 1;
@@ -946,6 +955,10 @@ export function canPlaceFurniture(
   rotation: 0 | 1 | 2 | 3,
   ignoreInstanceId?: string
 ): boolean {
+  // A pool keeps the shape it was drawn in, and its ladders and rings come along
+  const moving = catalogId === POOL_ID ? house.furniture.find((f) => f.instanceId === ignoreInstanceId) : undefined;
+  if (moving) return canDig(house, cellsOf({ ...moving, gridX, gridZ }), ignoreInstanceId).ok;
+  if (isPoolThing(catalogId) && !poolAt(waterCells(house), catalogId, gridX, gridZ, rotation)) return false;
   const { cells, w, d } = getFurnitureFootprint(catalogId, gridX, gridZ, rotation);
   for (const c of cells) {
     if (!isCellInLot(c.x, c.z)) return false;
@@ -972,8 +985,8 @@ export function canPlaceFurniture(
   for (const placed of house.furniture) {
     if (placed.instanceId === ignoreInstanceId) continue;
     if (Boolean(CATALOG_MAP[placed.catalogId]?.isCeiling) !== ceiling) continue;
-    const fp = getFurnitureFootprint(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation);
-    for (const c of fp.cells) {
+    if (placed.catalogId === POOL_ID && POOL_FLOAT_IDS.has(catalogId)) continue;
+    for (const c of cellsOf(placed)) {
       occupied.add(`${c.x},${c.z}`);
     }
   }
@@ -981,6 +994,57 @@ export function canPlaceFurniture(
     if (occupied.has(`${c.x},${c.z}`)) return false;
   }
   return true;
+}
+
+/** Can a pool be dug in these cells? `blocked`: the ones where something is in the way */
+export function canDig(
+  house: HouseLayout,
+  cells: Array<{ x: number; z: number }>,
+  /** The pool that is being moved; it and everything at its edge make room */
+  movingId?: string
+): { ok: boolean; blocked: Set<string> } {
+  const water = waterCells(house);
+  const taken = new Set<string>();
+  for (const f of house.furniture) {
+    if (f.instanceId === movingId || CATALOG_MAP[f.catalogId]?.isCeiling) continue;
+    if (isPoolThing(f.catalogId)) {
+      if (movingId ? poolAt(water, f.catalogId, f.gridX, f.gridZ, f.rotation)?.instanceId === movingId : POOL_FLOAT_IDS.has(f.catalogId)) continue;
+    }
+    if (f.catalogId === POOL_ID && !movingId) continue;
+    for (const c of cellsOf(f)) taken.add(`${c.x},${c.z}`);
+  }
+  const mine = new Set(cells.map((c) => `${c.x},${c.z}`));
+  const walls = new Set(house.walls.map((w) => `${w.orientation}_${w.x}_${w.z}`));
+  const blocked = new Set<string>();
+  for (const { x, z } of cells) {
+    const wet = (cx: number, cz: number) => mine.has(`${cx},${cz}`);
+    if (
+      !isCellInLot(x, z) ||
+      taken.has(`${x},${z}`) ||
+      // Nobody can come home through water
+      (x === LOT_GATE_CELL.x && z === LOT_GATE_CELL.z) ||
+      // Water does not run under a wall
+      (walls.has(`v_${x}_${z}`) && wet(x - 1, z)) ||
+      (walls.has(`v_${x + 1}_${z}`) && wet(x + 1, z)) ||
+      (walls.has(`h_${x}_${z}`) && wet(x, z - 1)) ||
+      (walls.has(`h_${x}_${z + 1}`) && wet(x, z + 1))
+    )
+      blocked.add(`${x},${z}`);
+  }
+  return { ok: blocked.size === 0, blocked };
+}
+
+/** Would these pools leave a door nobody can walk to from the gate any more? */
+export function cutsOffDoor(before: HouseLayout, after: HouseLayout): boolean {
+  const reach = (h: HouseLayout, x: number, z: number) => {
+    const end = findPathWorld(h, LOT_GATE_CELL.x + 0.5, LOT_GATE_CELL.z + 0.5, x + 0.5, z + 0.5, undefined, true).at(-1);
+    return Boolean(end) && Math.hypot(end!.x - x - 0.5, end!.z - z - 0.5) < 0.6;
+  };
+  return before.walls.some((w) => {
+    if (w.opening !== 'door') return false;
+    const sides = w.orientation === 'h' ? [[w.x, w.z - 1], [w.x, w.z]] : [[w.x - 1, w.z], [w.x, w.z]];
+    return sides.some(([x, z]) => isCellInLot(x, z) && reach(before, x, z) && !reach(after, x, z));
+  });
 }
 
 /**
@@ -1024,8 +1088,7 @@ export function canPlaceDoorOnWall(
     ) {
       continue;
     }
-    const fp = getFurnitureFootprint(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation);
-    for (const c of fp.cells) {
+    for (const c of cellsOf(placed)) {
       if ((c.x === cellA.x && c.z === cellA.z) || (c.x === cellB.x && c.z === cellB.z)) {
         return { ok: false, reason: 'blocked', blockerName: item?.name ?? 'Меблі' };
       }
@@ -1229,7 +1292,7 @@ export function findSmartRotatedPlacement(
 }
 
 export function getFurnitureCenterWorld(placed: PlacedFurniture): { x: number; z: number } {
-  const { w, d } = getFurnitureFootprint(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation);
+  const { w, d } = getFurnitureFootprint(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation, placed.pool);
   return {
     x: placed.gridX + w / 2,
     z: placed.gridZ + d / 2,
@@ -1709,7 +1772,7 @@ export interface SimulationStepResult {
 }
 
 /** Room for more than one at a time */
-const SHARED_SEATS = /bed_double|bed_queen|sofa|tv_|pool|table|rug|fireplace|speaker/;
+const SHARED_SEATS = /bed_double|bed_queen|sofa|tv_|outdoor_pool|table|rug|fireplace|speaker/;
 /** Cribs and children's beds are not for grown-ups */
 const fitsAge = (catalogId: string, stage: string): boolean =>
   catalogId.startsWith('baby_') || catalogId === 'potty_chair'
@@ -4555,12 +4618,12 @@ export function encodeHouseBlueprint(house: HouseLayout): string {
     h: { walls, floorTiles, wallStyleId, wallColor, doorColor, windowColor, roofStyle, roofColor, roofSections },
     f: house.furniture
       .filter((x) => !x.memorialSimName)
-      .map((x) => [x.catalogId, x.gridX, x.gridZ, x.rotation, x.color, x.materialFinish ?? 'default']),
+      .map((x) => [x.catalogId, x.gridX, x.gridZ, x.rotation, x.color, x.materialFinish ?? 'default', ...(x.pool ? [x.pool] : [])]),
   };
   return 'DM2:' + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
 }
 
-type BlueprintItem = [string, number, number, 0 | 1 | 2 | 3, string, MaterialFinishId?];
+type BlueprintItem = [string, number, number, 0 | 1 | 2 | 3, string, MaterialFinishId?, unknown?];
 
 /** Codes come from other people: anything that does not look like a house is refused */
 export function decodeHouseBlueprint(code: string): HouseLayout | null {
@@ -4580,7 +4643,7 @@ export function decodeHouseBlueprint(code: string): HouseLayout | null {
     const base = createInitialGameState().house;
     const furniture: PlacedFurniture[] = data.f
       .filter((it) => Array.isArray(it) && Boolean(CATALOG_MAP[it[0]]) && cell(it[1]) && cell(it[2]) && it[0] !== 'memorial_urn')
-      .map(([cid, gx, gz, rot, col, mf], i) => ({
+      .map(([cid, gx, gz, rot, col, mf, pool], i) => ({
         instanceId: `imp_${Date.now()}_${i}`,
         catalogId: cid,
         gridX: Math.max(LOT.minX, Math.min(LOT.maxX - 1, gx)),
@@ -4588,6 +4651,7 @@ export function decodeHouseBlueprint(code: string): HouseLayout | null {
         rotation: ([0, 1, 2, 3] as const).find((r) => r === rot) ?? 0,
         color: colour(col, CATALOG_MAP[cid].defaultColor)!,
         materialFinish: mf && mf !== 'default' ? mf : undefined,
+        ...(cid === POOL_ID && pool ? { pool: readShape(pool) } : {}),
       }));
     const name = String(data.n || 'Імпортований дім').slice(0, 40);
     const h = data.h;

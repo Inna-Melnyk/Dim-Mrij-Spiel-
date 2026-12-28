@@ -1,3 +1,4 @@
+import { treadBeat } from './poolMotion';
 import * as THREE from 'three';
 import type { SimRig } from './models';
 import type { HandProp, TableItem } from './simProps';
@@ -206,7 +207,13 @@ export type Kind = string;
 const BY_ID: Array<[RegExp, Kind]> = [
   [/^(bubble_bath|bath_duck)/, 'bath'],
   [/^(rain_shower|sing_shower)/, 'shower'],
-  [/^float_pool/, 'float'],
+  [/^(float_pool|lie_mattress)/, 'float'],
+  [/^pool_tread/, 'tread'],
+  [/^pool_jump/, 'pooljump'],
+  [/^pool_edge/, 'poolsit'],
+  [/^dive_board/, 'dive'],
+  [/^ride_slide/, 'poolslide'],
+  [/^ride_ring/, 'ringfloat'],
   [/^walk_treadmill/, 'belt_walk'],
   [/^run_workout/, 'belt_run'],
   [/^(pushups)/, 'pushups'],
@@ -452,6 +459,8 @@ export interface Moment {
   /** How tall the other one is compared with this Sim */
   other: number;
   toddlerWalk: number;
+  /** 0..1: how far a movement with an end has got */
+  phase?: number;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1372,7 +1381,7 @@ const MOVES: Record<Kind, Move> = {
     const draw = at(0.3, 0.55) * (1 - at(0.58, 0.72));
     const kick = at(0.55, 0.66) * (1 - at(0.68, 0.84));
     // Tucks up to turn at the wall
-    const tuck = m.sleep.turning;
+    const tuck = m.phase ?? 0;
     p.legs.forEach((l, i) => {
       l.x = -0.45 * draw - 1.3 * tuck;
       l.z = sides[i] * (0.6 * draw + 0.32 * kick);
@@ -1382,6 +1391,170 @@ const MOVES: Record<Kind, Move> = {
     p.lean = -0.16 * chin;
     p.headPitch = -0.85 + 0.12 * chin;
     p.rate = 14;
+  },
+  tread(p, m) {
+    // Upright in deep water: the legs pedal, the hands stroke the water, now and then a wave or a splash
+    const { wave, slap } = treadBeat(m.t, m.seed);
+    const w = m.t * 3.4;
+    sides.forEach((s, i) => {
+      const c = w + i * PI;
+      const l = p.legs[i];
+      l.x = -0.5 + 0.36 * sin(c);
+      l.z = s * 0.2;
+      l.knee = 0.95 + 0.5 * sin(c + 1.3);
+      l.foot = 0.5;
+      const k = m.t * 2.6 + i * 0.4;
+      hand(p, i as 0 | 1, s * (0.4 + 0.1 * sin(k)), 1.06 + 0.025 * cos(k * 2), 0.24 + 0.07 * cos(k), true);
+    });
+    if (wave > 0.01) hand(p, 1, mix(0.4, 0.3 + 0.13 * sin(m.t * 7.5), wave), mix(1.06, 1.72, wave), mix(0.24, 0.08, wave), true);
+    if (slap > 0.01) {
+      const push = sin((m.t + m.seed * 5.3 - 3.5) * ((2 * PI) / 0.6)) * slap;
+      sides.forEach((s, i) => hand(p, i as 0 | 1, s * 0.2, 1.12 + 0.07 * push, 0.34 + 0.13 * push, true));
+    }
+    p.lean = 0.1 - 0.06 * wave;
+    p.side = 0.04 * sin(w * 0.5);
+    p.headPitch = -0.1;
+    p.headRoll = 0.05 * sin(m.t * 0.8);
+    p.rate = 12;
+  },
+  ringfloat(p, m) {
+    // Hangs in a swimming ring, the arms lie on it
+    sides.forEach((s, i) => {
+      const c = m.t * 1.9 + i * PI;
+      p.legs[i].x = -0.55 + 0.25 * sin(c);
+      p.legs[i].z = s * 0.1;
+      p.legs[i].knee = 0.75 + 0.3 * sin(c + 1.2);
+      p.legs[i].foot = 0.5;
+      hand(p, i as 0 | 1, s * (0.36 + 0.02 * sin(m.t + i)), 1.17 + (m.scale < 0.6 ? 0.06 : 0), 0.17, true);
+    });
+    p.lean = -0.06;
+    p.headPitch = -0.12;
+    p.headRoll = 0.08 * sin(m.t * 0.6 + m.seed);
+    p.rate = 6;
+  },
+  poolready(p, m) {
+    // On the edge: swings the arms back and bends the knees
+    const u = m.phase ?? 0;
+    const drop = 0.13 * sin(u * PI);
+    footing(p, m.scale, 0.01 + drop, [{ z: 0.02 }, { z: 0.02 }]);
+    const back = sin(min(1, u * 1.35) * PI);
+    sides.forEach((_, i) => setArm(p, i as 0 | 1, mix(0.1, 1.9, smooth(0.7, 1, u)) - 0.85 * back, 0.14, 0.25));
+    p.lean = 0.05 + 0.3 * back;
+    p.headPitch = 0.12;
+    p.rate = 12;
+  },
+  hop(p, m) {
+    // Feet first, the arms fly up
+    const u = m.phase ?? 0;
+    p.legs.forEach((l, i) => {
+      l.x = -0.5 * sin(u * PI) - 0.1 * i;
+      l.knee = 0.9 * sin(u * PI) + 0.1;
+      l.foot = 0.4;
+    });
+    sides.forEach((_, i) => setArm(p, i as 0 | 1, 0.7 + 0.5 * u, 0.7 + 0.5 * sin(u * PI), 0.3));
+    p.headPitch = 0.1;
+    p.rate = 16;
+  },
+  pooljump(p, m) {
+    // A bomb: knees to the chest, arms around them
+    const u = m.phase ?? 0;
+    const tuck = smooth(0.12, 0.42, u);
+    p.legs.forEach((l, i) => {
+      l.x = -0.25 - 1.75 * tuck;
+      l.z = sides[i] * 0.03;
+      l.knee = 0.35 + 1.75 * tuck;
+      l.foot = 0.35;
+    });
+    if (tuck < 0.4) sides.forEach((_, i) => setArm(p, i as 0 | 1, 2.4, 0.35, 0.2));
+    else sides.forEach((s, i) => hand(p, i as 0 | 1, s * 0.1, 0.86, 0.4));
+    p.lean = 0.42 * tuck;
+    p.headPitch = 0.12 * tuck;
+    p.rate = 18;
+  },
+  dive(p, m) {
+    // Stretched out, hands first
+    const u = m.phase ?? 0;
+    const bend = sin(min(1, u * 1.6) * PI);
+    p.legs.forEach((l) => {
+      l.x = -0.55 * bend;
+      l.knee = 0.1 + 0.25 * bend;
+      l.foot = 0.9;
+    });
+    sides.forEach((s, i) => hand(p, i as 0 | 1, s * 0.05, 1.78, 0.02, true));
+    p.lean = 0.5 * bend;
+    p.headPitch = 0.3;
+    p.rate = 18;
+  },
+  climbstep(p, m) {
+    // Up the rungs, hands on the rails
+    const c = (m.phase ?? 0) * 2 * PI;
+    sides.forEach((s, i) => {
+      const up = max(0, sin(c + i * PI));
+      p.legs[i].x = -0.95 * up;
+      p.legs[i].knee = 1.25 * up;
+      p.legs[i].foot = -0.2 * up;
+      hand(p, i as 0 | 1, s * 0.28, 1.12 + 0.12 * sin(c + (1 - i) * PI), 0.3, true);
+    });
+    p.lean = 0.16;
+    p.headPitch = -0.15;
+    p.rate = 14;
+  },
+  slidesit(p, m) {
+    // Sits down at the top, then the arms go up
+    const u = m.phase ?? 0;
+    p.bodyY = mix(0, 0.03 - PELVIS_BOTTOM * m.scale, u);
+    p.legs.forEach((l, i) => {
+      l.x = -(HALF - 0.12) * u;
+      l.z = sides[i] * 0.04;
+      l.knee = 0.25 * u;
+      l.foot = 0.3;
+    });
+    const wild = u >= 1 ? 1 : 0;
+    sides.forEach((s, i) =>
+      wild ? hand(p, i as 0 | 1, s * (0.36 + 0.05 * sin(m.t * 9 + i)), 1.62, 0.1, true) : hand(p, i as 0 | 1, s * 0.28, 0.98, 0.12, true)
+    );
+    p.lean = -0.12 * u;
+    p.headPitch = 0.05;
+    p.rate = 10;
+  },
+  climbout(p, m) {
+    // Hands on the stone, pushes up, a knee over the rim, and stands
+    const u = m.phase ?? 0;
+    const pull = smooth(0.18, 0.7, u);
+    const knee = smooth(0.42, 0.62, u) * (1 - smooth(0.78, 1, u));
+    const stand2 = smooth(0.72, 1, u);
+    p.legs[0].x = -0.3 * (1 - pull) - 0.15 * knee;
+    p.legs[0].knee = 0.5 * (1 - stand2);
+    p.legs[0].foot = 0.7 * (1 - stand2);
+    p.legs[1].x = -1.75 * knee - 0.2 * (1 - pull);
+    p.legs[1].knee = 1.95 * knee + 0.4 * (1 - pull);
+    // The rim comes down along the body while it rises
+    const rim = mix(1.13, 0.2, pull);
+    if (stand2 < 0.45) sides.forEach((s, i) => hand(p, i as 0 | 1, s * 0.25, max(0.52, rim + 0.09), 0.3));
+    else sides.forEach((_, i) => setArm(p, i as 0 | 1, 0.15, 0.12, 0.25));
+    p.lean = 0.75 * smooth(0.25, 0.55, u) * (1 - stand2);
+    p.headPitch = -0.35 * smooth(0.25, 0.55, u) * (1 - stand2);
+    p.rate = 13;
+  },
+  poolsit(p, m) {
+    // On the rim with the legs in the water, which kick now and then
+    p.bodyY = 0.004 - PELVIS_BOTTOM * m.scale;
+    const kick = pulse(m.t + m.seed * 3, 7, 2.6, 4.2);
+    sides.forEach((s, i) => {
+      const c = m.t * (kick > 0.05 ? 7 : 1.5) + i * PI;
+      p.legs[i].x = -HALF + 0.14 - 0.14 * kick * max(0, sin(c));
+      p.legs[i].y = s * (m.gendered ? 0.03 : 0.1);
+      p.legs[i].knee = HALF - 0.3 - (0.09 + 0.5 * kick) * sin(c);
+      p.legs[i].foot = 0.35;
+    });
+    const talk = pulse(m.t, 9, 2.6, m.seed * 4);
+    hand(p, 0, -0.24, 0.72, -0.1);
+    if (talk > 0.02) hand(p, 1, mix(0.24, 0.26, talk), mix(0.72, 1.2 + 0.05 * sin(m.t * 5), talk), mix(-0.1, 0.24, talk));
+    else hand(p, 1, 0.24, 0.72, -0.1);
+    p.lean = -0.14 + 0.02 * sin(m.t * 1.2);
+    p.headPitch = 0.1;
+    p.headYaw = 0.35 * sin(m.t * 0.4 + m.seed);
+    p.rate = 7;
   },
   float(p, m) {
     // Stretched out on an air mattress: a hand under the head, the other one trails in the water

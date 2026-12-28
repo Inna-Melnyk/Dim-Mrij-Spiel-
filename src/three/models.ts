@@ -8,8 +8,11 @@ import {
   MaterialFinishId,
   ServedMealState,
   SimAppearance,
+  PoolShape,
 } from '../types/game';
+import { shapeOf, shapeSize } from '../engine/pool';
 import { buildExtraFurniture } from './modelsExtra';
+import { buildPool } from './poolModel';
 import {
   getDynamicComputerScreenTexture,
   getDynamicPaintingTexture,
@@ -20,6 +23,8 @@ import {
 } from './textures';
 
 export interface FurnitureDynamicState {
+  /** Shape of a pool */
+  pool?: PoolShape;
   easelState?: EaselPaintingState;
   gardenState?: GardenPlantState;
   computerState?: ComputerProjectState;
@@ -1687,59 +1692,12 @@ export function buildFurnitureModel(
     }
 
     case 'outdoor_pool': {
-      hitW = 2.94;
-      hitH = 0.55;
-      hitD = 1.94;
-      addContactShadow(g, 3.04, 2.04);
-      const copingMat = applyMaterialFinish('#e2e8f0', 'ceramic', materialFinish, maxAniso);
-      // Coping border walls
-      addPart(g, new RoundedBoxGeometry(2.9, 0.4, 0.22, 2, 0.03), copingMat, 0, 0.2, -0.84);
-      addPart(g, new RoundedBoxGeometry(2.9, 0.4, 0.22, 2, 0.03), copingMat, 0, 0.2, 0.84);
-      addPart(g, new RoundedBoxGeometry(0.22, 0.4, 1.5, 2, 0.03), copingMat, -1.34, 0.2, 0);
-      addPart(g, new RoundedBoxGeometry(0.22, 0.4, 1.5, 2, 0.03), copingMat, 1.34, 0.2, 0);
-      // Turquoise basin floor
-      addPart(g, new THREE.BoxGeometry(2.5, 0.05, 1.5), makeCeramicMat(primaryColor), 0, 0.04, 0);
-      // Glossy translucent water plane
-      const poolWaterMat = new THREE.MeshPhysicalMaterial({
-        color: primaryColor,
-        roughness: 0.05,
-        metalness: 0.06,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.04,
-        transparent: true,
-        opacity: 0.6,
-        depthWrite: false,
-      });
-      addPart(g, new THREE.BoxGeometry(2.48, 0.27, 1.48), poolWaterMat, 0, 0.2, 0, false);
-      // Chrome pool ladder
-      [-0.22, 0.22].forEach((lz) => {
-        addPart(g, new THREE.CylinderGeometry(0.022, 0.022, 0.52, 10), chromeMat, 1.24, 0.42, lz);
-        addPart(g, new THREE.TorusGeometry(0.12, 0.02, 8, 16, Math.PI), chromeMat, 1.34, 0.68, lz);
-      });
-      // Bright floating pool ring
-      const ring = addPart(
-        g,
-        new THREE.TorusGeometry(0.24, 0.075, 12, 22),
-        makeCeramicMat('#fb7185'),
-        -1.02,
-        0.36,
-        0.5
-      );
-      ring.rotation.x = Math.PI / 2;
-      ring.scale.setScalar(0.8);
-      g.userData.floating = ring;
-      // Air mattresses, one for each half of the pool; only there while somebody lies on them
-      g.userData.mattresses = ['#fbbf24', '#f472b6'].map((color) => {
-        const bed = new THREE.Group();
-        const vinyl = makeCeramicMat(color);
-        const white = makeCeramicMat('#fffdf8');
-        for (let i = 0; i < 5; i++) addPart(bed, new THREE.CapsuleGeometry(0.058, 1.42, 6, 12), i % 2 ? white : vinyl, 0.06, 0, (i - 2) * 0.108).rotation.z = Math.PI / 2;
-        addPart(bed, new THREE.CapsuleGeometry(0.075, 0.42, 6, 12), vinyl, -0.7, 0.05, 0).rotation.x = Math.PI / 2;
-        bed.visible = false;
-        g.add(bed);
-        return bed;
-      });
-      break;
+      const shape = dynamicState?.pool ?? shapeOf({ rotation: 0 });
+      const { w, d } = shapeSize(shape);
+      g.add(buildPool(shape, primaryColor, w, d));
+      g.userData.pool = g.children[g.children.length - 1].userData.pool;
+      // Only the water and the rim can be tapped, whatever the shape
+      return g;
     }
 
     case 'patio_table': {

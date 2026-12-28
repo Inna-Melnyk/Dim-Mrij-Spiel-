@@ -208,6 +208,23 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('smoke_detector', 'Датчик диму', 'kitchen', 90, ['#f8fafc', '#e2e8f0'], 'Почує дим і сам викличе пожежників.', [], [1, 1], { isCeiling: true }),
   item('alarm_sensor', 'Сигналізація', 'living', 250, ['#f8fafc', '#1f2937'], 'Помітить непроханого гостя й викличе поліцію.', [], [1, 1], { isCeiling: true }),
   item('robot_vacuum', 'Робот-пилосос', 'living', 420, ['#1f2937', '#f8fafc', '#b5654d'], 'Сам прибирає пил та крихти, поки ви зайняті.', [], [1, 1], { isWalkable: true }),
+  // Built by the pool: they find its edge by themselves
+  item('pool_ladder', 'Драбинка для басейну', 'garden', 120, ['#e2e8f0', '#38bdf8', '#f59e0b'], 'Зручно зайти у воду й вийти з неї. Сама стає до краю басейну.', [
+    act('swim_ladder', 'Поплавати', 7, { fun: 50, hygiene: 30, energy: -10, comfort: 24 }, 'swim', { skillGain: { skill: 'fitness', xp: 36 }, statKey: 'workoutsDone' }),
+  ]),
+  item('pool_board', 'Трамплін', 'garden', 340, ['#38bdf8', '#f472b6', '#fbbf24', '#34d399'], 'Розбіг, стрибок — і сторч у воду. Сам стає до краю басейну.', [
+    act('dive_board', 'Стрибати з трампліна', 6, { fun: 64, hygiene: 20, energy: -14 }, 'swim', { skillGain: { skill: 'fitness', xp: 40 }, statKey: 'workoutsDone' }),
+  ], [1, 2]),
+  item('pool_slide', 'Водна гірка', 'garden', 620, ['#fbbf24', '#38bdf8', '#f472b6', '#a78bfa'], 'Угору драбинкою, вниз — просто в басейн.', [
+    act('ride_slide', 'З’їжджати з гірки', 6, { fun: 72, hygiene: 16, energy: -10 }, 'swim'),
+  ], [1, 2]),
+  item('pool_ring', 'Надувне коло', 'garden', 45, ['#fb7185', '#38bdf8', '#fbbf24', '#34d399'], 'Плаває в басейні й тримає на воді.', [
+    act('ride_ring', 'Погойдатися на колі', 6, { fun: 34, comfort: 20, hygiene: 8 }, 'swim'),
+  ]),
+  item('pool_mattress', 'Надувний матрац', 'garden', 70, ['#fbbf24', '#f472b6', '#38bdf8', '#a3e635'], 'Лягти й нічого не робити.', [
+    act('lie_mattress', 'Полежати на матраці', 6, { comfort: 40, fun: 18, energy: 6 }, 'swim'),
+  ], [1, 2]),
+  item('pool_ball', 'М’яч для води', 'garden', 20, ['#fb7185', '#a78bfa', '#34d399'], 'Легкий м’яч, що гойдається на хвилях.', []),
   item('memorial_urn', 'Пам’ятна урна', 'garden', 90, ['#cbd5e1', '#d4a94e', '#64748b'], 'Світла пам’ять про близьких попередніх поколінь.', [
     act('mourn_memorial', 'Вшанувати пам’ять', 6, { comfort: 8, social: 6 }, 'idle'),
     act('recall_memories', 'Згадати теплі миті', 5, { comfort: 14, fun: 4 }, 'idle'),

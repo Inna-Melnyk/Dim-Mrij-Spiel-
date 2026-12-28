@@ -1,6 +1,7 @@
 import { CATALOG_MAP } from '../data/catalog';
 import { HouseLayout, PlacedFurniture } from '../types/game';
 import { LOT } from './lot';
+import { cellsOf, poolOf, POOL_FLOAT_IDS, POOL_ID, shapeOf, shapeSize } from './pool';
 
 export interface GridPoint {
   x: number;
@@ -20,6 +21,7 @@ export interface NavGrid {
 }
 
 function getFootprint(placed: PlacedFurniture): { w: number; d: number } {
+  if (placed.catalogId === POOL_ID) return shapeSize(shapeOf(placed));
   const item = CATALOG_MAP[placed.catalogId];
   const baseW = item ? item.width : 1;
   const baseD = item ? item.depth : 1;
@@ -39,14 +41,9 @@ export function buildNavGrid(house: HouseLayout, ignoreFurnitureId?: string): Na
     if (pf.instanceId === ignoreFurnitureId) continue;
     const item = CATALOG_MAP[pf.catalogId];
     if (item?.isWalkable) continue;
-    const fp = getFootprint(pf);
-    for (let dx = 0; dx < fp.w; dx++) {
-      for (let dz = 0; dz < fp.d; dz++) {
-        const cx = pf.gridX + dx;
-        const cz = pf.gridZ + dz;
-        if (cx >= minX && cx < minX + w && cz >= minZ && cz < minZ + d) {
-          blocked[(cz - minZ) * w + (cx - minX)] = true;
-        }
+    for (const { x: cx, z: cz } of cellsOf(pf)) {
+      if (cx >= minX && cx < minX + w && cz >= minZ && cz < minZ + d) {
+        blocked[(cz - minZ) * w + (cx - minX)] = true;
       }
     }
   }
@@ -397,6 +394,12 @@ export function findWalkableInteractionSpot(
   fromX?: number,
   fromZ?: number
 ): GridPoint {
+  // Whatever floats in the water is reached from the edge of its pool
+  if (POOL_FLOAT_IDS.has(placed.catalogId)) {
+    const pool = poolOf(house, placed);
+    if (pool) return findWalkableInteractionSpot(house, pool, fromX, fromZ);
+  }
+  const isPool = placed.catalogId === POOL_ID;
   const item = CATALOG_MAP[placed.catalogId];
   const { w, d } = getFootprint(placed);
 
@@ -431,10 +434,8 @@ export function findWalkableInteractionSpot(
   const candidates: Candidate[] = [];
   const seen = new Set<string>();
 
-  for (let dx = 0; dx < w; dx++) {
-    for (let dz = 0; dz < d; dz++) {
-      const fx = placed.gridX + dx;
-      const fz = placed.gridZ + dz;
+  {
+    for (const { x: fx, z: fz } of cellsOf(placed)) {
       const neighbors: Array<[number, number]> = [
         [0, 1],
         [1, 0],
@@ -450,7 +451,7 @@ export function findWalkableInteractionSpot(
         const key = `${cx},${cz}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const isFront = nx === frontDir[0] && nz === frontDir[1];
+        const isFront = !isPool && nx === frontDir[0] && nz === frontDir[1];
         const refX = fromX ?? placed.gridX + w / 2;
         const refZ = fromZ ?? placed.gridZ + d / 2;
         const dist = Math.hypot(cx + 0.5 - refX, cz + 0.5 - refZ);
@@ -502,7 +503,7 @@ export function findWalkableInteractionSpot(
   const centerX = placed.gridX + w / 2;
   const centerZ = placed.gridZ + d / 2;
   const own: Array<[number, number]> = [];
-  for (let dx = 0; dx < w; dx++) for (let dz = 0; dz < d; dz++) own.push([placed.gridX + dx, placed.gridZ + dz]);
+  for (const c of cellsOf(placed)) own.push([c.x, c.z]);
   const near = nearestInRoom(nav, own.filter(([x, z]) => inNav(nav, x, z)), centerX, centerZ) ?? findNearestWalkableCell(nav, centerX, centerZ);
   return { x: near.x + 0.5, z: near.z + 0.5 };
 }

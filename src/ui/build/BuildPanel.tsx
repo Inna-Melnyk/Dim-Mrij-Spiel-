@@ -56,6 +56,7 @@ import {
   Undo2,
   Utensils,
   Wand2,
+  Waves,
   X,
 } from 'lucide-react';
 import {
@@ -68,6 +69,7 @@ import {
 } from '../../data/catalog';
 import { FurnitureCatalogItem, GameState, MaterialFinishId, PlacedFurniture, RoofShapeId } from '../../types/game';
 import { BuildToolState } from '../../components/SceneViewport';
+import { POOL_CELL_PRICE, POOL_ID, type PoolStroke } from '../../engine/pool';
 import { CatalogTile, FurnitureThumb, surfaceBackground } from './CatalogTile';
 
 interface Props {
@@ -311,7 +313,8 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
   ],
   garden: [
     { id: 'plants', label: 'Рослини', icon: Sprout, items: ['garden_tree', 'garden_hedge', 'flower_bed', 'garden_planter', 'garden_pot_herb'] },
-    { id: 'relax', label: 'Відпочинок', icon: Sun, items: ['outdoor_bench', 'sun_lounger', 'garden_swing', 'picnic_table', 'patio_table', 'bbq_grill', 'outdoor_pool'] },
+    { id: 'relax', label: 'Відпочинок', icon: Sun, items: ['outdoor_bench', 'sun_lounger', 'garden_swing', 'picnic_table', 'patio_table', 'bbq_grill'] },
+    { id: 'pool', label: 'Басейн', icon: Waves, items: ['pool_ladder', 'pool_board', 'pool_slide', 'pool_ring', 'pool_mattress', 'pool_ball'] },
     { id: 'columns', label: 'Колони для альтанки', icon: Columns3, items: ['column_wood', 'column_brick', 'column_classic'] },
     { id: 'light', label: 'Світло', icon: Lamp, items: ['garden_lamp'] },
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['garden_gnome', 'birdhouse', 'garden_arch', 'garden_fountain', 'memorial_urn'] },
@@ -320,8 +323,34 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
 };
 
 
+/** Ways to draw a pool */
+const POOL_SHAPES: Array<{ id: PoolStroke; label: string }> = [
+  { id: 'rect', label: 'Прямокутний басейн: проведіть пальцем від кута до кута. Торкніться — готовий басейн' },
+  { id: 'oval', label: 'Округлий басейн: проведіть пальцем від краю до краю. Торкніться — готовий басейн' },
+  { id: 'brush', label: 'Вільна форма: малюйте басейн пальцем, клітинка за клітинкою' },
+  { id: 'erase', label: 'Засипати: проведіть по воді' },
+];
+
+const PoolIcon: React.FC<{ shape: PoolStroke; color: string }> = ({ shape, color }) => {
+  const rim = { fill: color, stroke: '#f1ede3', strokeWidth: 2.4, strokeLinejoin: 'round' as const };
+  return (
+    <svg viewBox="0 0 36 32" className="w-10 h-9" aria-hidden>
+      {shape === 'rect' && <rect x="3" y="7" width="30" height="18" rx="1.5" {...rim} />}
+      {shape === 'oval' && <ellipse cx="18" cy="16" rx="15" ry="10" {...rim} />}
+      {shape === 'brush' && <path d="M5 11 C8 3 17 6 20 9 C24 12 33 8 32 17 C31 26 21 22 17 24 C11 28 1 21 5 11 Z" {...rim} />}
+      {shape === 'erase' && (
+        <>
+          <rect x="3" y="7" width="30" height="18" rx="1.5" fill="#5f7f4a" stroke="#f1ede3" strokeWidth="2.4" strokeDasharray="4 3" />
+          <path d="M13 11 L23 21 M23 11 L13 21" stroke="#fb7185" strokeWidth="3" strokeLinecap="round" />
+        </>
+      )}
+      {shape !== 'erase' && <path d="M10 15 q2.5 -2 5 0 t5 0 M15 20 q2.5 -2 5 0 t5 0" fill="none" stroke="#fff" strokeOpacity="0.75" strokeWidth="1.5" />}
+    </svg>
+  );
+};
+
 const FENCE_IDS = ['fence_wood', 'fence_corner', 'fence_gate', 'column_wood', 'column_brick', 'column_classic'];
-const MAPPED_IDS = new Set(Object.values(ROOM_SUBS).flatMap((subs) => subs.flatMap((sb) => sb.items)));
+const MAPPED_IDS = new Set([POOL_ID, ...Object.values(ROOM_SUBS).flatMap((subs) => subs.flatMap((sb) => sb.items))]);
 
 const byPrice = <T extends { price: number }>(list: T[]): T[] => [...list].sort((a, b) => a.price - b.price);
 
@@ -688,6 +717,35 @@ export const BuildPanel: React.FC<Props> = (props) => {
         ))}
       </>
     ) : null;
+    const atPool = cat === 'garden' && (sub === 'pool' || sub === 'all');
+    const poolColor = buildTool.poolColor ?? CATALOG_MAP[POOL_ID].defaultColor;
+    if (buildTool.kind === 'pool' && atPool)
+      header = (
+        <>
+          {CATALOG_MAP[POOL_ID].swatches.map((sw) => (
+            <Dot key={sw} hex={sw} label="Колір води" active={poolColor === sw} onClick={() => onSetBuildTool({ ...buildTool, poolColor: sw })} />
+          ))}
+          <ColorPicker value={poolColor} label="Свій колір води" onChange={(hex) => onSetBuildTool({ ...buildTool, poolColor: hex })} />
+        </>
+      );
+    const poolTiles = atPool
+      ? POOL_SHAPES.map((s) => (
+          <CatalogTile
+            key={s.id}
+            title={s.label}
+            price={s.id === 'erase' ? `+§${Math.round(POOL_CELL_PRICE * 0.75)}` : `§${POOL_CELL_PRICE}/▦`}
+            priceTone={s.id === 'erase' ? 'good' : 'normal'}
+            active={buildTool.kind === 'pool' && (buildTool.poolMode ?? 'rect') === s.id}
+            onClick={() => {
+              const same = buildTool.kind === 'pool' && buildTool.poolMode === s.id;
+              onSetBuildTool(same ? { kind: 'select', rotation: 0 } : { kind: 'pool', poolMode: s.id, poolColor, rotation: 0 });
+              setSub('pool');
+            }}
+          >
+            <PoolIcon shape={s.id} color={poolColor} />
+          </CatalogTile>
+        ))
+      : [];
     tiles = items.map((item) => (
       <CatalogTile
         key={item.id}
@@ -700,6 +758,13 @@ export const BuildPanel: React.FC<Props> = (props) => {
         <FurnitureThumb catalogId={item.id} color={item.swatches[0] ?? item.defaultColor} size={44} />
       </CatalogTile>
     ));
+    if (poolTiles.length)
+      tiles = (
+        <>
+          {sub === 'pool' ? poolTiles : poolTiles.slice(0, 1)}
+          {tiles}
+        </>
+      );
   }
 
   const selItem = selectedFurniture ? CATALOG_MAP[selectedFurniture.catalogId] : null;
