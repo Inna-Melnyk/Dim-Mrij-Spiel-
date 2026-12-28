@@ -11,6 +11,7 @@ import {
 } from './models';
 
 import { buildPoolThing } from './poolModel';
+import { buildStairs } from './upperFloor';
 import { buildVenueThing } from './venueModels';
 
 type Hit = [number, number, number];
@@ -67,6 +68,7 @@ export function buildExtraFurniture(g: THREE.Group, id: string, color: string, m
   const glow = (c: string) => makeStandard(c, 0.6, 0, { emissive: c, emissiveIntensity: 0.55 });
   const cord = makeStandard('#1f2937', 0.6);
 
+  if (id.startsWith('stairs_')) return buildStairs(g, id, color, maxAniso);
   const poolHit = buildPoolThing(g, id, color);
   if (poolHit) return poolHit;
   const venueHit = buildVenueThing(g, id, color, maxAniso);

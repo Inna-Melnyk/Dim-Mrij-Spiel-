@@ -89,6 +89,7 @@ import {
   canPlaceFurniture,
   canPlaceWindowOnWall,
   computeAutoRoofRects,
+  coveredRects,
   getEnclosedIndoorCells,
   getFurnitureFootprint,
   getSimEmotion,
@@ -98,6 +99,8 @@ import {
 import { getRoomCells, getWallZoneCells } from '../engine/pathfinding';
 import { getPregnancyProgress } from '../engine/lifecycle';
 import { LOT, LOT_GATE_CELL, hasMailWaiting, isCellInLot } from '../engine/lot';
+import { flat, hasUpper, isUp, lotAt, stairsOf, UP_DX, UP_Y, upperFloor } from '../engine/levels';
+import { buildRailings, buildSlabs, climbedTo, liftPoint } from '../three/upperFloor';
 import {
   buildFurnitureModel,
   buildStylizedTree,
@@ -163,6 +166,8 @@ interface SceneViewportProps {
   weather?: WeatherType;
   mode: GameMode;
   wallMode: WallDisplayMode;
+  /** The floor the player looks at and builds on */
+  level?: 1 | 2;
   cameraPreset: CameraPreset;
   cameraTrigger: number;
   buildTool: BuildToolState;
@@ -1012,6 +1017,22 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const simGroup = new THREE.Group();
     const ghostGroup = new THREE.Group();
     scene.add(floorGroup, wallGroup, furnitureGroup, simGroup, ghostGroup);
+    // The second floor: the same things in the coordinates of the engine, lifted over the house
+    const upper = new THREE.Group();
+    upper.position.set(-UP_DX, UP_Y, 0);
+    const floorUp = new THREE.Group();
+    const wallUp = new THREE.Group();
+    const pictureUp = new THREE.Group();
+    const spotUp = new THREE.Group();
+    const furnitureUp = new THREE.Group();
+    const simUp = new THREE.Group();
+    upper.add(floorUp, wallUp, pictureUp, spotUp, furnitureUp, simUp);
+    upper.visible = false;
+    scene.add(upper);
+    const viewUp = () => propsRef.current.level === 2 && hasUpper(propsRef.current.house);
+    /** What can be tapped: the second floor only while it is on the picture */
+    const shown = (ground: THREE.Group, up: THREE.Group) => (upper.visible ? [...ground.children, ...up.children] : ground.children);
+    const lotNow = () => lotAt(viewUp());
 
     // Pre-allocated 3D Rain Weather Particle System (zero per-frame allocations)
     const RAIN_COUNT = 220;
@@ -1131,6 +1152,22 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       return bp.mode === 'build' && bp.buildTool.kind === 'roof' ? roofPlane : groundPlane;
     };
     const raycaster = new THREE.Raycaster();
+    const levelPlane = new THREE.Plane();
+    /** Where the finger meets a plane of the floor on view, as a place on the grid (into _vec3A) */
+    const pick = (plane: THREE.Plane, exact = false): boolean => {
+      const up = viewUp();
+      levelPlane.copy(plane);
+      if (up && !exact) levelPlane.constant -= UP_Y;
+      if (!raycaster.ray.intersectPlane(levelPlane, _vec3A)) return false;
+      if (!up) return true;
+      _vec3A.x += UP_DX;
+      // Past the edge of the second floor the finger lands in the garden
+      const live = propsRef.current.mode === 'live';
+      if (live && !exact && !upperFloor(propsRef.current.house).has(`${Math.floor(_vec3A.x)},${Math.floor(_vec3A.z)}`))
+        return Boolean(raycaster.ray.intersectPlane(plane, _vec3A));
+      return true;
+    };
+    const onPlan = (at: THREE.Vector3, seg: { x: number }) => at.clone().setX(at.x + (isUp(seg.x) ? UP_DX : 0));
     const pointer = new THREE.Vector2();
     let downX = 0;
     let downY = 0;
@@ -1172,7 +1209,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         camera.position.x += dx;
         camera.position.z += dz;
       }
-      controls.target.y = 0.4;
+      // The camera rises with the floor it looks at
+      const wantY = 0.4 + (viewUp() ? UP_Y : 0);
+      const dy = Math.abs(wantY - controls.target.y) < 0.01 ? wantY - controls.target.y : (wantY - controls.target.y) * 0.14;
+      controls.target.y += dy;
+      camera.position.y += dy;
     };
 
     let floorStroke: {
@@ -1353,15 +1394,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       if (dxv === 0 && dzv === 0) return edges;
       if (Math.abs(dxv) >= Math.abs(dzv)) {
         const z = st.startZ;
-        if (z < LOT.minZ + 1 || z > LOT.maxZ - 1) return edges;
+        if (z < lotNow().minZ + 1 || z > lotNow().maxZ - 1) return edges;
         for (let x = Math.min(st.startX, st.endX); x < Math.max(st.startX, st.endX); x++) {
-          if (x >= LOT.minX && x <= LOT.maxX - 1) edges.push({ x, z, orientation: 'h' });
+          if (x >= lotNow().minX && x <= lotNow().maxX - 1) edges.push({ x, z, orientation: 'h' });
         }
       } else {
         const x = st.startX;
-        if (x < LOT.minX + 1 || x > LOT.maxX - 1) return edges;
+        if (x < lotNow().minX + 1 || x > lotNow().maxX - 1) return edges;
         for (let z = Math.min(st.startZ, st.endZ); z < Math.max(st.startZ, st.endZ); z++) {
-          if (z >= LOT.minZ && z <= LOT.maxZ - 1) edges.push({ x, z, orientation: 'v' });
+          if (z >= lotNow().minZ && z <= lotNow().maxZ - 1) edges.push({ x, z, orientation: 'v' });
         }
       }
       return edges;
@@ -1424,11 +1465,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       if (!st) return;
       updatePointer(ev);
       raycaster.setFromCamera(pointer, camera);
-      if (!raycaster.ray.intersectPlane(groundPlane, _vec3A)) return;
+      if (!pick(groundPlane)) return;
       const nx = st.kind === 'wall' ? Math.round(_vec3A.x) : Math.floor(_vec3A.x);
       const nz = st.kind === 'wall' ? Math.round(_vec3A.z) : Math.floor(_vec3A.z);
-      const cx = Math.max(LOT.minX, Math.min(st.kind === 'wall' ? LOT.maxX : LOT.maxX - 1, nx));
-      const cz = Math.max(LOT.minZ, Math.min(st.kind === 'wall' ? LOT.maxZ : LOT.maxZ - 1, nz));
+      const cx = Math.max(lotNow().minX, Math.min(st.kind === 'wall' ? lotNow().maxX : lotNow().maxX - 1, nx));
+      const cz = Math.max(lotNow().minZ, Math.min(st.kind === 'wall' ? lotNow().maxZ : lotNow().maxZ - 1, nz));
       if (cx !== st.endX || cz !== st.endZ) {
         st.endX = cx;
         st.endZ = cz;
@@ -1477,16 +1518,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       wx: number,
       wz: number
     ): { x: number; z: number; orientation: 'h' | 'v' } | null => {
-      if (wx < LOT.minX - 0.3 || wx > LOT.maxX + 0.3 || wz < LOT.minZ - 0.3 || wz > LOT.maxZ + 0.3) return null;
+      if (wx < lotNow().minX - 0.3 || wx > lotNow().maxX + 0.3 || wz < lotNow().minZ - 0.3 || wz > lotNow().maxZ + 0.3) return null;
       const dxEdge = Math.abs(wx - Math.round(wx));
       const dzEdge = Math.abs(wz - Math.round(wz));
       if (dxEdge < dzEdge) {
-        const ex = Math.max(LOT.minX + 1, Math.min(LOT.maxX - 1, Math.round(wx)));
-        const ez = Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, Math.floor(wz)));
+        const ex = Math.max(lotNow().minX + 1, Math.min(lotNow().maxX - 1, Math.round(wx)));
+        const ez = Math.max(lotNow().minZ, Math.min(lotNow().maxZ - 1, Math.floor(wz)));
         return { x: ex, z: ez, orientation: 'v' };
       }
-      const ex = Math.max(LOT.minX, Math.min(LOT.maxX - 1, Math.floor(wx)));
-      const ez = Math.max(LOT.minZ + 1, Math.min(LOT.maxZ - 1, Math.round(wz)));
+      const ex = Math.max(lotNow().minX, Math.min(lotNow().maxX - 1, Math.floor(wx)));
+      const ez = Math.max(lotNow().minZ + 1, Math.min(lotNow().maxZ - 1, Math.round(wz)));
       return { x: ex, z: ez, orientation: 'h' };
     };
 
@@ -1499,7 +1540,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       return !(mat.transparent && mat.opacity < 0.6);
     };
     const nearestHouseBlocker = (): number => {
-      for (const hit of raycaster.intersectObjects(wallGroup.children, true)) {
+      for (const hit of raycaster.intersectObjects([...shown(wallGroup, wallUp), ...(upper.visible ? floorUp.children : [])], true)) {
         // Roof meshes are skipped by wall painting, but they do hide what is inside
         if (hit.object.userData.ignoreWallHit && !hit.object.userData.roofSectionId) continue;
         if (isShownSolid(hit.object)) return hit.distance;
@@ -1508,7 +1549,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     };
 
     const findFurnitureHit = (): string | null => {
-      const hits = raycaster.intersectObjects(furnitureGroup.children, true);
+      const hits = raycaster.intersectObjects(shown(furnitureGroup, furnitureUp), true);
       // Nothing inside can be picked through the roof or a wall
       const blockAt = hits.length > 0 ? nearestHouseBlocker() : Infinity;
       for (const hit of hits) {
@@ -1525,15 +1566,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     };
 
     const findPictureHit = (): string | null => {
-      const hit = raycaster.intersectObjects(pictureGroup.children, true)[0];
+      const hit = raycaster.intersectObjects(shown(pictureGroup, pictureUp), true)[0];
       if (!hit || hit.distance > nearestHouseBlocker() + 0.02) return null;
       // What is really in front of it, not the generous touch area around a thing
-      const before = raycaster.intersectObjects(furnitureGroup.children, true).find((h) => isShownSolid(h.object));
+      const before = raycaster.intersectObjects(shown(furnitureGroup, furnitureUp), true).find((h) => isShownSolid(h.object));
       return before && before.distance < hit.distance ? null : ((hit.object.parent?.userData.pictureId as string) ?? null);
     };
 
     const findWallOpeningHit = (): string | null => {
-      const hits = raycaster.intersectObjects(wallGroup.children, true);
+      const hits = raycaster.intersectObjects(shown(wallGroup, wallUp), true);
       for (const hit of hits) {
         let cur: THREE.Object3D | null = hit.object;
         while (cur && !cur.userData.openingWallId) cur = cur.parent;
@@ -1561,12 +1602,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       /** A roof gable: painting it paints the outer faces of the walls under it */
       gableFaces?: Array<{ wallId: string; side: 'A' | 'B' }>;
     } | null => {
-      const hits = raycaster.intersectObjects(wallGroup.children, true);
+      const hits = raycaster.intersectObjects(shown(wallGroup, wallUp), true);
       const houseWalls = propsRef.current.house.walls;
       for (const hit of hits) {
         const gableFaces = hit.object.userData.gableFaces as Array<{ wallId: string; side: 'A' | 'B' }> | undefined;
         if (gableFaces && gableFaces.length > 0) {
-          return { wallId: gableFaces[0].wallId, side: gableFaces[0].side, hitPoint: hit.point.clone(), gableFaces };
+          return { wallId: gableFaces[0].wallId, side: gableFaces[0].side, hitPoint: hit.point.clone().setX(hit.point.x + (houseWalls.find((w) => w.id === gableFaces[0].wallId && isUp(w.x)) ? UP_DX : 0)), gableFaces };
         }
         if (hit.object.userData.ignoreWallHit) continue;
         let cur: THREE.Object3D | null = hit.object;
@@ -1587,17 +1628,17 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           if (n && Math.abs(n.x) >= 0.5) {
             side = n.x > 0 ? 'B' : 'A';
           } else {
-            const dx = hit.point.x - seg.x;
-            side = Math.abs(dx) > 0.015 ? (dx > 0 ? 'B' : 'A') : camera.position.x >= seg.x ? 'B' : 'A';
+            const dx = hit.point.x - flat(seg.x);
+            side = Math.abs(dx) > 0.015 ? (dx > 0 ? 'B' : 'A') : camera.position.x >= flat(seg.x) ? 'B' : 'A';
           }
         }
-        return { wallId: seg.id, side, hitPoint: hit.point.clone() };
+        return { wallId: seg.id, side, hitPoint: onPlan(hit.point, seg) };
       }
       return null;
     };
 
     const findRoofSectionHit = (): string | null => {
-      const hits = raycaster.intersectObjects(wallGroup.children, true);
+      const hits = raycaster.intersectObjects(shown(wallGroup, wallUp), true);
       for (const hit of hits) {
         let cur: THREE.Object3D | null = hit.object;
         while (cur && !cur.userData.roofSectionId) cur = cur.parent;
@@ -1625,7 +1666,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const seg = houseWalls.find((w) => w.id === hitFace.wallId);
         if (seg) return { x: seg.x, z: seg.z, orientation: seg.orientation };
       }
-      if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+      if (pick(groundPlane)) {
         return computeWallEdgeFromPoint(_vec3A.x, _vec3A.z);
       }
       return null;
@@ -1762,7 +1803,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               controls.enabled = false;
               prevSingleTouch = null;
               touchGestureMoved = false;
-              if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+              if (pick(groundPlane)) {
                 const gx = Math.floor(_vec3A.x);
                 const gz = Math.floor(_vec3A.z);
                 if (isCellInLot(gx, gz)) {
@@ -1775,7 +1816,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
         }
 
-        if (raycaster.ray.intersectPlane(buildPlane(), _vec3A)) {
+        if (pick(buildPlane())) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
@@ -1865,8 +1906,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             ev.button === 0 &&
             p.onWallStroke
           ) {
-            const vx = Math.max(LOT.minX, Math.min(LOT.maxX, Math.round(_vec3A.x)));
-            const vz = Math.max(LOT.minZ, Math.min(LOT.maxZ, Math.round(_vec3A.z)));
+            const vx = Math.max(lotNow().minX, Math.min(lotNow().maxX, Math.round(_vec3A.x)));
+            const vz = Math.max(lotNow().minZ, Math.min(lotNow().maxZ, Math.round(_vec3A.z)));
             controls.enabled = false;
             lineStroke = {
               pointerId: ev.pointerId,
@@ -1912,7 +1953,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
         updatePointer(ev);
         raycaster.setFromCamera(pointer, camera);
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (pick(groundPlane)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
@@ -1952,7 +1993,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (directHit) {
           curX = directHit.hitPoint.x;
           curZ = directHit.hitPoint.z;
-        } else if (raycaster.ray.intersectPlane(sweepPlane, _vec3A)) {
+        } else if (pick(sweepPlane, true)) {
           curX = _vec3A.x;
           curZ = _vec3A.z;
         }
@@ -2035,9 +2076,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
         updatePointer(ev);
         raycaster.setFromCamera(pointer, camera);
-        if (raycaster.ray.intersectPlane(roofPlane, _vec3A)) {
-          const gx = Math.max(LOT.minX, Math.min(LOT.maxX - 1, Math.floor(_vec3A.x)));
-          const gz = Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, Math.floor(_vec3A.z)));
+        if (pick(roofPlane)) {
+          const gx = Math.max(lotNow().minX, Math.min(lotNow().maxX - 1, Math.floor(_vec3A.x)));
+          const gz = Math.max(lotNow().minZ, Math.min(lotNow().maxZ - 1, Math.floor(_vec3A.z)));
           if (rp || gx !== roofStroke.endX || gz !== roofStroke.endZ) {
             roofStroke.endX = gx;
             roofStroke.endZ = gz;
@@ -2063,9 +2104,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
         updatePointer(ev);
         raycaster.setFromCamera(pointer, camera);
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
-          const gx = Math.max(LOT.minX, Math.min(LOT.maxX - 1, Math.floor(_vec3A.x)));
-          const gz = Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, Math.floor(_vec3A.z)));
+        if (pick(groundPlane)) {
+          const gx = Math.max(lotNow().minX, Math.min(lotNow().maxX - 1, Math.floor(_vec3A.x)));
+          const gz = Math.max(lotNow().minZ, Math.min(lotNow().maxZ - 1, Math.floor(_vec3A.z)));
           if (rp || gx !== poolStroke.endX || gz !== poolStroke.endZ) {
             for (const c of traceGridLine(poolStroke.endX, poolStroke.endZ, gx, gz)) poolStroke.cells.set(`${c.x},${c.z}`, c);
             poolStroke.endX = gx;
@@ -2110,7 +2151,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
         updatePointer(ev);
         raycaster.setFromCamera(pointer, camera);
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (pick(groundPlane)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
@@ -2250,12 +2291,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         hoverWallMode === 'move_opening'
       ) {
         sceneObjectsRef.current.hoveredWallEdge = resolveOpeningWallEdge();
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (pick(groundPlane)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           sceneObjectsRef.current.hoveredCell = isCellInLot(gx, gz) ? { x: gx, z: gz } : null;
         }
-      } else if (raycaster.ray.intersectPlane(buildPlane(), _vec3A)) {
+      } else if (pick(buildPlane())) {
         const gx = Math.floor(_vec3A.x);
         const gz = Math.floor(_vec3A.z);
         if (isCellInLot(gx, gz)) {
@@ -2320,7 +2361,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         updatePointer(ev);
         raycaster.setFromCamera(pointer, camera);
         let dropCell = sceneObjectsRef.current.hoveredCell;
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (pick(groundPlane)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) dropCell = { x: gx, z: gz };
@@ -2343,9 +2384,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (!rs.pending) {
           updatePointer(ev);
           raycaster.setFromCamera(pointer, camera);
-          if (raycaster.ray.intersectPlane(roofPlane, _vec3A)) {
-            rs.endX = Math.max(LOT.minX, Math.min(LOT.maxX - 1, Math.floor(_vec3A.x)));
-            rs.endZ = Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, Math.floor(_vec3A.z)));
+          if (pick(roofPlane)) {
+            rs.endX = Math.max(lotNow().minX, Math.min(lotNow().maxX - 1, Math.floor(_vec3A.x)));
+            rs.endZ = Math.max(lotNow().minZ, Math.min(lotNow().maxZ - 1, Math.floor(_vec3A.z)));
           }
         }
         releaseTouchPointer(ev);
@@ -2450,13 +2491,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       // A painting is being hung: only the glowing spots count
       if (p.hanging) {
-        const spot = raycaster.intersectObjects(spotGroup.children, true)[0]?.object.parent;
+        const spot = raycaster.intersectObjects(shown(spotGroup, spotUp), true)[0]?.object.parent;
         if (spot) p.onHangAt?.(spot.userData.face as WallFace);
         return;
       }
       if (p.mode === 'build' ? p.buildTool.kind === 'select' || p.buildTool.kind === 'delete' : true) {
         const pictureId = findPictureHit();
-        const sims = pictureId && p.mode === 'live' ? raycaster.intersectObjects(simGroup.children.filter((c) => c.visible), true) : [];
+        const sims = pictureId && p.mode === 'live' ? raycaster.intersectObjects(shown(simGroup, simUp).filter((c) => c.visible), true) : [];
         if (pictureId && sims.length === 0) {
           p.onPictureClick?.(pictureId, ev.clientX, ev.clientY);
           return;
@@ -2468,7 +2509,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (p.wallMode === 'roof') {
           const hitRoofId = findRoofSectionHit();
           if (hitRoofId) {
-            const gx = raycaster.ray.intersectPlane(groundPlane, _vec3A) ? Math.floor(_vec3A.x) : 0;
+            const gx = pick(groundPlane) ? Math.floor(_vec3A.x) : 0;
             const gz = Math.floor(_vec3A.z);
             p.onRoofSectionEraseAt?.(hitRoofId, gx, gz);
             return;
@@ -2496,7 +2537,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             return;
           }
         }
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (pick(groundPlane)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz) && p.house.floorTiles[`${gx},${gz}`]) {
@@ -2511,7 +2552,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const hitRoofId = findRoofSectionHit();
         let gx = 0;
         let gz = 0;
-        if (raycaster.ray.intersectPlane(roofPlane, _vec3A)) {
+        if (pick(roofPlane)) {
           gx = Math.floor(_vec3A.x);
           gz = Math.floor(_vec3A.z);
         }
@@ -2545,7 +2586,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
           return;
         }
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (pick(groundPlane)) {
           const edge = computeWallEdgeFromPoint(_vec3A.x, _vec3A.z);
           if (edge) {
             p.onWallEdgeClick(edge.x, edge.z, edge.orientation);
@@ -2556,7 +2597,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       // 2. Build Mode: Floor painting tool (fallback single tap)
       if (p.mode === 'build' && p.buildTool.kind === 'floor') {
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (pick(groundPlane)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
@@ -2568,7 +2609,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       // 3. Build Mode: Moving a selected furniture item -> drop onto tapped grid cell
       if (p.mode === 'build' && p.buildTool.kind === 'move') {
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (pick(groundPlane)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
@@ -2581,7 +2622,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       // 4. Build Mode: Placing new catalog furniture (if tapping directly on an existing piece while blocked, select it instead!)
       if (p.mode === 'build' && p.buildTool.kind === 'furniture') {
         const hitId = findFurnitureHit();
-        if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+        if (pick(groundPlane)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
@@ -2604,7 +2645,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       // 5. Live Mode: Sim clicks
       if (p.mode === 'live') {
         const petHit = raycaster.intersectObjects(petActors.group.children.filter((c) => c.visible), true)[0];
-        const simNear = petHit && raycaster.intersectObjects(simGroup.children.filter((c) => c.visible), true)[0];
+        const simNear = petHit && raycaster.intersectObjects(shown(simGroup, simUp).filter((c) => c.visible), true)[0];
         if (petHit && !(simNear && simNear.distance < petHit.distance - 0.25)) {
           let cur: THREE.Object3D | null = petHit.object;
           while (cur && !cur.userData.petId) cur = cur.parent;
@@ -2613,7 +2654,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             return;
           }
         }
-        const simHits = raycaster.intersectObjects(simGroup.children.filter((c) => c.visible), true);
+        const simHits = raycaster.intersectObjects(shown(simGroup, simUp).filter((c) => c.visible), true);
         if (simHits.length > 0) {
           let cur: THREE.Object3D | null = simHits[0].object;
           while (cur && !cur.userData.simId) cur = cur.parent;
@@ -2641,12 +2682,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
 
       // 7. Ground click (walk in Live Mode, or move selected / deselect in Build Mode)
-      if (raycaster.ray.intersectPlane(groundPlane, _vec3A)) {
+      if (pick(groundPlane)) {
         const gx = Math.floor(_vec3A.x);
         const gz = Math.floor(_vec3A.z);
         if (isCellInLot(gx, gz)) {
           if (p.mode === 'live') {
-            walkRipple.position.set(_vec3A.x, 0.055, _vec3A.z);
+            liftPoint(walkRipple.position.set(_vec3A.x, 0.055, _vec3A.z));
             walkRipple.scale.set(0.3, 0.3, 0.3);
             walkRipple.visible = true;
             sceneObjectsRef.current.walkRippleAge = 0;
@@ -2726,6 +2767,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const syncSceneFromProps = (elapsed: number, dt: number) => {
       const p = propsRef.current;
       const so = sceneObjectsRef.current;
+      const up2 = viewUp();
+      upper.visible = hasUpper(p.house) && (up2 || p.wallMode === 'roof');
+      strokePreview.position.set(up2 ? -UP_DX : 0, up2 ? UP_Y : 0, 0);
 
       // 1. Realistic Atmospheric Day / Dawn / Sunset / Night Cycle
       const h = p.timeOfDay;
@@ -2745,10 +2789,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const nightFactor = 1 - dayFactor;
       gateVehicles.update(p.sims, p.speed, nightFactor);
       const weather = p.weather ?? 'sunny';
+      petActors.upstairs = upper.visible;
+      petActors.climb = (x, z) => climbedTo(p.house, x, z);
       petActors.update(p.pets, p.speed === 0 ? 0 : dt, elapsed);
       setSeason(p.day ?? 1, weather === 'snow');
       homeEffects.setSnowman(p.house.snowman);
-      homeEffects.update(p.house.mess, p.fire, elapsed);
+      homeEffects.update(p.house.mess, p.fire, elapsed, upper.visible);
       const lampPower = p.powerOff ? 0 : Math.max(
         0,
         // Grey weather only brings lamps on a bit earlier at dusk; in daylight they are off
@@ -2846,13 +2892,17 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       // 2. Grid visibility
       // Roof tool: a see-through grid lifted to the top of the walls, only over the house
       const roofToolOn = p.mode === 'build' && p.buildTool.kind === 'roof';
-      gridHelper.visible = p.mode === 'build' && !roofToolOn;
-      if (roofToolOn) {
+      gridHelper.visible = p.mode === 'build' && !roofToolOn && !up2;
+      // Upstairs too the grid covers only the house
+      const ownGrid = roofToolOn || (p.mode === 'build' && up2);
+      if (ownGrid) {
+        const LOT = lotNow();
         let minX = Infinity;
         let minZ = Infinity;
         let maxX = -Infinity;
         let maxZ = -Infinity;
         for (const w of p.house.walls) {
+          if (isUp(w.x) !== up2) continue;
           minX = Math.min(minX, w.x);
           minZ = Math.min(minZ, w.z);
           maxX = Math.max(maxX, w.orientation === 'h' ? w.x + 1 : w.x);
@@ -2867,7 +2917,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             }
           : LOT;
         // Columns in the garden get their own grid, so a pavilion roof is just as easy to aim
-        const posts = p.house.furniture.filter((f) => ROOF_POST_RE.test(f.catalogId));
+        const posts = p.house.furniture.filter((f) => ROOF_POST_RE.test(f.catalogId) && isUp(f.gridX) === up2 && roofToolOn);
         const postArea =
           posts.length >= 2
             ? {
@@ -2877,7 +2927,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
                 maxZ: Math.max(...posts.map((f) => f.gridZ)) + 1,
               }
             : null;
-        const sig = JSON.stringify([area, postArea]);
+        const sig = JSON.stringify([area, postArea, roofToolOn, up2]);
         if (sig !== so.roofGridSig) {
           if (so.roofGrid) {
             scene.remove(so.roofGrid);
@@ -2890,12 +2940,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
           so.roofGrid = buildLotGrid(area);
           if (postArea) so.roofGrid.add(buildLotGrid(postArea));
-          so.roofGrid.position.y = ROOF_GRID_Y;
+          so.roofGrid.position.set(up2 ? -UP_DX : 0, (roofToolOn ? ROOF_GRID_Y : 0) + (up2 ? UP_Y : 0), 0);
           scene.add(so.roofGrid);
           so.roofGridSig = sig;
         }
       }
-      if (so.roofGrid) so.roofGrid.visible = roofToolOn;
+      if (so.roofGrid) so.roofGrid.visible = ownGrid;
 
       // 3. Sync PBR Floors with custom color support, bump & sheen
       // Stringify the floor only when the tiles object changed (state updates are immutable)
@@ -2931,6 +2981,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         so.floorSig = floorSig;
         disposeObject3D(floorGroup);
         floorGroup.clear();
+        disposeObject3D(floorUp);
+        floorUp.clear();
+        const slabsUp = buildSlabs(p.house);
+        if (slabsUp) floorUp.add(slabsUp);
         const tileGeo = new THREE.BoxGeometry(1.002, 0.042, 1.002);
         const matByKey = new Map<string, THREE.MeshPhysicalMaterial>();
         const tileMat = (tileVal: string) => {
@@ -2999,7 +3053,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const tile = new THREE.Mesh(tileGeo, tileMat(tileVal));
           tile.position.set(x + 0.5, 0.01, z + 0.5);
           tile.receiveShadow = true;
-          floorGroup.add(tile);
+          (isUp(x) ? floorUp : floorGroup).add(tile);
         }
       }
 
@@ -3014,14 +3068,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         houseMinZ = Infinity;
         houseMaxZ = -Infinity;
         for (const w of p.house.walls) {
+          const wx = flat(w.x);
           if (w.orientation === 'h') {
-            if (w.x < houseMinX) houseMinX = w.x;
-            if (w.x + 1 > houseMaxX) houseMaxX = w.x + 1;
+            if (wx < houseMinX) houseMinX = wx;
+            if (wx + 1 > houseMaxX) houseMaxX = wx + 1;
             if (w.z < houseMinZ) houseMinZ = w.z;
             if (w.z > houseMaxZ) houseMaxZ = w.z;
           } else {
-            if (w.x < houseMinX) houseMinX = w.x;
-            if (w.x > houseMaxX) houseMaxX = w.x;
+            if (wx < houseMinX) houseMinX = wx;
+            if (wx > houseMaxX) houseMaxX = wx;
             if (w.z < houseMinZ) houseMinZ = w.z;
             if (w.z + 1 > houseMaxZ) houseMaxZ = w.z + 1;
           }
@@ -3041,7 +3096,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
 
       const cutawayQuadKey = p.wallMode === 'cutaway' ? `${so.camSignX},${so.camSignZ}` : 'fixed';
-      const wallInputsKey = `${p.wallMode}|${cutawayQuadKey}|${poolSig}`;
+      const wallInputsKey = `${up2 ? 2 : 1}|${p.wallMode}|${cutawayQuadKey}|${poolSig}`;
       const wallInputsSame =
         so.wallSigInputs !== null &&
         so.wallSigInputs.house === p.house &&
@@ -3056,7 +3111,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           )
           .join(';');
         const floorKeysSig = Object.keys(p.house.floorTiles).sort().join(';');
-        return `${p.house.wallStyleId}|${p.house.wallColor ?? ''}|${p.house.doorColor ?? ''}|${p.house.windowColor ?? ''}|${p.house.roofStyle ?? 'gable'}|${p.house.roofColor ?? ''}|${roofSectionsSig}|${p.wallMode}|${cutawayQuadKey}|${floorKeysSig}|${poolSig}|${p.house.walls
+        return `${p.house.wallStyleId}|${p.house.wallColor ?? ''}|${p.house.doorColor ?? ''}|${p.house.windowColor ?? ''}|${p.house.roofStyle ?? 'gable'}|${p.house.roofColor ?? ''}|${roofSectionsSig}|${p.wallMode}|${up2 ? 2 : 1}|${stairsOf(p.house).map((q) => `${q.top.x},${q.top.z}`).join(';')}|${cutawayQuadKey}|${floorKeysSig}|${poolSig}|${p.house.walls
           .map(
             (w) =>
               `${w.id}:${w.opening ?? ''}:${w.openingColor ?? ''}:${w.coatA?.styleId ?? ''}:${w.coatA?.color ?? ''}:${w.coatB?.styleId ?? ''}:${w.coatB?.color ?? ''}`
@@ -3073,6 +3128,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         so.wallSig = wallSig;
         disposeObject3D(wallGroup);
         wallGroup.clear();
+        disposeObject3D(wallUp);
+        wallUp.clear();
+        wallUp.add(buildRailings(p.house));
+        const wallBase = wallGroup;
         tallWalls.clear();
         so.windowBeams = [];
         so.doors = [];
@@ -3169,6 +3228,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         } | null = null;
 
         for (const seg of p.house.walls) {
+          const segUp = isUp(seg.x);
+          const planX = flat(seg.x);
+          const wallGroup = segUp ? wallUp : wallBase;
           const isH = seg.orientation === 'h';
           // Determine outward exterior normal (nx, nz) from enclosed indoor rooms & floor footprint
           let outNx = 0;
@@ -3202,14 +3264,14 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               outNx = floorEast ? -1 : 1;
               isTrueExteriorPerimeter = true;
             } else if (!inWest && !inEast) {
-              if (seg.x <= houseMinX) outNx = -1;
-              else if (seg.x >= houseMaxX) outNx = 1;
-              else outNx = seg.x < houseCx ? -1 : 1;
+              if (planX <= houseMinX) outNx = -1;
+              else if (planX >= houseMaxX) outNx = 1;
+              else outNx = planX < houseCx ? -1 : 1;
             }
           }
 
           // Dynamic flush exterior plinth along true outer walls only (never inside rooms!)
-          if (isTrueExteriorPerimeter && (outNx !== 0 || outNz !== 0)) {
+          if (!segUp && isTrueExteriorPerimeter && (outNx !== 0 || outNz !== 0)) {
             const wxP = isH ? seg.x + 0.5 : seg.x;
             const wzP = isH ? seg.z : seg.z + 0.5;
             if (seg.opening !== 'door') {
@@ -3235,7 +3297,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             (outNx !== 0 || outNz !== 0) && outNx * so.camSignX + outNz * so.camSignZ < 0;
 
           const height =
-            p.wallMode === 'low'
+            up2 && !segUp
+              ? 2.4
+              : p.wallMode === 'low'
               ? 0.48
               : p.wallMode === 'full' || p.wallMode === 'roof'
               ? 2.4
@@ -3487,7 +3551,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
                 : -1
               : outNx !== 0
               ? -outNx
-              : seg.x <= houseCx
+              : planX <= houseCx
               ? 1
               : -1;
             // Light shaft (4 side faces between the opening and its floor projection) and the
@@ -3622,12 +3686,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
         // Adaptive & Buildable 3D Roof System (covers every enclosed room & custom roof sections!)
         const globalRoofStyle = p.house.roofStyle ?? 'gable';
-        if (p.wallMode === 'roof' && globalRoofStyle !== 'none') {
-          const activeRoofSections: RoofSection[] =
-            p.house.roofSections && p.house.roofSections.length > 0
-              ? p.house.roofSections
-              : computeAutoRoofRects(p.house);
-
+        const allRoofs: RoofSection[] =
+          globalRoofStyle === 'none'
+            ? []
+            : p.house.roofSections && p.house.roofSections.length > 0
+            ? p.house.roofSections
+            : computeAutoRoofRects(p.house);
+        // From the second floor one looks down on the roofs of the lower wings
+        const activeRoofSections = allRoofs.filter((r) => p.wallMode === 'roof' || (up2 && !isUp(r.minX)));
+        if (activeRoofSections.length > 0) {
           const defaultRoofHex = p.house.roofColor ?? '#475569';
           const gableWallMat = getWallFaceMat(p.house.wallStyleId, p.house.wallColor);
           /** Walls right under one gable end of a roof section, and which of their sides faces out */
@@ -3713,8 +3780,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           activeRoofSections.forEach((sec, idx) => {
             if (!roofCoversRoom(p.house, sec, roomIds)) return;
             const area = Math.max(1, sec.maxX - sec.minX) * Math.max(1, sec.maxZ - sec.minZ);
-            if (area > largestArea) {
-              largestArea = area;
+            if (isUp(sec.minX) ? area * 100 > largestArea : area > largestArea) {
+              largestArea = isUp(sec.minX) ? area * 100 : area;
               largestIdx = idx;
             }
           });
@@ -3879,15 +3946,17 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               tagRoofMesh(chimneyCap);
             }
 
-            wallGroup.add(secGroup);
+            (isUp(sec.minX) ? wallUp : wallGroup).add(secGroup);
           });
-        } else if (globalRoofStyle !== 'none') {
+        }
+        {
           // The roof is hidden while the camera looks into the rooms, but it must still keep the sun
           // and moon out: an invisible slab that only casts shadows, so light enters through windows
-          const sections: RoofSection[] =
-            p.house.roofSections && p.house.roofSections.length > 0
-              ? p.house.roofSections
-              : computeAutoRoofRects(p.house);
+          const sections: RoofSection[] = [
+            ...allRoofs.filter((r) => !activeRoofSections.includes(r)),
+            // The second floor itself while it is out of sight
+            ...(upper.visible ? [] : coveredRects(p.house)),
+          ];
           for (const sec of sections) {
             const spanX = Math.max(1, sec.maxX - sec.minX);
             const spanZ = Math.max(1, sec.maxZ - sec.minZ);
@@ -3896,7 +3965,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             slab.castShadow = true;
             slab.userData.ignoreWallHit = true;
             slab.raycast = () => {};
-            wallGroup.add(slab);
+            (isUp(sec.minX) ? wallUp : wallGroup).add(slab);
           }
         }
       }
@@ -3917,11 +3986,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           pictureSig = sig;
           disposeObject3D(pictureGroup);
           pictureGroup.clear();
+          disposeObject3D(pictureUp);
+          pictureUp.clear();
           for (const x of shown) {
             const g = buildFramedPicture(x.art, so.maxAniso);
             g.userData.pictureId = x.id;
             putOn(g, x);
-            pictureGroup.add(g);
+            (isUp(g.position.x) ? pictureUp : pictureGroup).add(g);
           }
         }
         const art = p.hanging ? sourceArt(p.house, p.hanging) : undefined;
@@ -3931,24 +4002,26 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           spotSig = nextSpots;
           disposeObject3D(spotGroup);
           spotGroup.clear();
+          disposeObject3D(spotUp);
+          spotUp.clear();
           for (const f of spots) {
             const g = buildFreeSpot(art!);
             g.userData.face = f;
             putOn(g, f);
-            spotGroup.add(g);
+            (isUp(g.position.x) ? spotUp : spotGroup).add(g);
           }
         }
       }
-      if (spotGroup.children.length > 0) {
+      if (spotGroup.children.length + spotUp.children.length > 0) {
         const pulse = 0.78 + Math.sin(elapsed * 4) * 0.2;
-        for (const g of spotGroup.children) ((g.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = pulse;
+        for (const g of [...spotGroup.children, ...spotUp.children]) ((g.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = pulse;
       }
 
       // 5. Sync Placed Furniture (including progressive Easel & Garden visual stages!)
       const activeIds = new Set(p.house.furniture.map((f) => f.instanceId));
       for (const [id, entry] of so.furnitureMap.entries()) {
         if (!activeIds.has(id)) {
-          furnitureGroup.remove(entry.group);
+          entry.group.removeFromParent();
           disposeObject3D(entry.group);
           so.furnitureMap.delete(id);
         }
@@ -3975,7 +4048,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         let existing = so.furnitureMap.get(pf.instanceId);
         if (!existing || existing.sig !== sig) {
           if (existing) {
-            furnitureGroup.remove(existing.group);
+            existing.group.removeFromParent();
             disposeObject3D(existing.group);
           }
           const model = buildFurnitureModel(
@@ -3998,7 +4071,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           model.position.set(pf.gridX + fp.w / 2, 0.032, pf.gridZ + fp.d / 2);
           model.rotation.y = pf.catalogId === POOL_ID ? 0 : (pf.rotation * Math.PI) / 2;
           model.userData.furnitureId = pf.instanceId;
-          furnitureGroup.add(model);
+          (isUp(pf.gridX) ? furnitureUp : furnitureGroup).add(model);
           existing = { sig, group: model };
           so.furnitureMap.set(pf.instanceId, existing);
         }
@@ -4016,7 +4089,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const sel = furnLookup(p.house.furniture).byId.get(p.selectedFurnitureId ?? '');
         if (sel) {
           const fp = getFurnitureFootprint(sel.catalogId, sel.gridX, sel.gridZ, sel.rotation, sel.pool);
-          selectionBox.position.set(sel.gridX + fp.w / 2, 0.056, sel.gridZ + fp.d / 2);
+          liftPoint(selectionBox.position.set(sel.gridX + fp.w / 2, 0.056, sel.gridZ + fp.d / 2));
           selectionBox.scale.set(fp.w + 0.08, 1, fp.d + 0.08);
           (selectionBox.material as THREE.MeshBasicMaterial).opacity =
             movingId ? 0.22 : 0.36 + Math.sin(elapsed * 4.5) * 0.1;
@@ -4086,9 +4159,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
         const fp = getFurnitureFootprint(ghostId, spot.x, spot.z, spot.rotation, ghostPool);
         const liftY = p.buildTool.kind === 'move' ? 0.12 : 0.045;
-        ghostGroup.position.set(spot.x + fp.w / 2, liftY, spot.z + fp.d / 2);
+        liftPoint(ghostGroup.position.set(spot.x + fp.w / 2, liftY, spot.z + fp.d / 2));
         ghostGroup.rotation.y = ghostPool ? 0 : (spot.rotation * Math.PI) / 2;
-        ghostGroup.visible = true;
+        // Not left behind on the other floor
+        ghostGroup.visible = isUp(spot.x) === up2;
       } else {
         ghostGroup.visible = false;
       }
@@ -4097,7 +4171,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       if (p.mode === 'build' && p.buildTool.kind === 'wall' && so.hoveredWallEdge) {
         const edge = so.hoveredWallEdge;
         const isH = edge.orientation === 'h';
-        wallGhost.position.set(isH ? edge.x + 0.5 : edge.x, 1.18, isH ? edge.z : edge.z + 0.5);
+        liftPoint(wallGhost.position.set(isH ? edge.x + 0.5 : edge.x, 1.18, isH ? edge.z : edge.z + 0.5));
         wallGhost.rotation.y = isH ? 0 : Math.PI / 2;
         const wMode = p.buildTool.wallOpeningMode ?? 'build';
         const wgMat = wallGhost.material as THREE.MeshBasicMaterial;
@@ -4159,17 +4233,17 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       // 6c. 1x1 Floor Tile Swipe Brush Cursor Preview
       if (p.mode === 'build' && p.buildTool.kind === 'roof' && so.hoveredCell) {
-        floorBrushCursor.position.set(so.hoveredCell.x + 0.5, ROOF_GRID_Y + 0.052, so.hoveredCell.z + 0.5);
+        liftPoint(floorBrushCursor.position.set(so.hoveredCell.x + 0.5, ROOF_GRID_Y + 0.052, so.hoveredCell.z + 0.5));
         (floorBrushCursor.material as THREE.MeshBasicMaterial).color.set(
           p.buildTool.roofToolMode === 'erase' ? '#f43f5e' : '#38bdf8'
         );
         floorBrushCursor.visible = true;
       } else if (p.mode === 'build' && p.buildTool.kind === 'pool' && so.hoveredCell) {
-        floorBrushCursor.position.set(so.hoveredCell.x + 0.5, 0.07, so.hoveredCell.z + 0.5);
+        liftPoint(floorBrushCursor.position.set(so.hoveredCell.x + 0.5, 0.07, so.hoveredCell.z + 0.5));
         (floorBrushCursor.material as THREE.MeshBasicMaterial).color.set(p.buildTool.poolMode === 'erase' ? '#f43f5e' : '#22d3ee');
         floorBrushCursor.visible = true;
       } else if (p.mode === 'build' && p.buildTool.kind === 'floor' && so.hoveredCell) {
-        floorBrushCursor.position.set(so.hoveredCell.x + 0.5, 0.052, so.hoveredCell.z + 0.5);
+        liftPoint(floorBrushCursor.position.set(so.hoveredCell.x + 0.5, 0.052, so.hoveredCell.z + 0.5));
         const fMat = floorBrushCursor.material as THREE.MeshBasicMaterial;
         if (p.buildTool.floorStyleId === '__erase__') {
           fMat.color.set('#f43f5e');
@@ -4188,7 +4262,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const simIds = new Set(p.sims.map((s) => s.id));
       for (const [id, entry] of so.simMap.entries()) {
         if (!simIds.has(id)) {
-          simGroup.remove(entry.rig.root);
+          entry.rig.root.removeFromParent();
           disposeObject3D(entry.rig.root);
           if (entry.mattress) {
             simGroup.remove(entry.mattress);
@@ -4239,7 +4313,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         sceneSound.begin({
           x, z, far: camera.position.distanceTo(controls.target), rx: e[0], rz: e[2],
           paused: p.speed === 0, fast: p.speed, build: p.mode === 'build',
-          indoors: Boolean(so.indoor?.has(`${Math.floor(x)},${Math.floor(z)}`)),
+          indoors: Boolean(so.indoor?.has(`${Math.floor(x) + (up2 ? UP_DX : 0)},${Math.floor(z)}`)),
           hour: p.timeOfDay, weather, season: seasonOf(p.day ?? 1),
         });
         for (const pet of p.pets ?? [])
@@ -4273,7 +4347,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (!entry || entry.sig !== sig) {
           const prevEntry = entry;
           if (entry) {
-            simGroup.remove(entry.rig.root);
+            entry.rig.root.removeFromParent();
             disposeObject3D(entry.rig.root);
           }
           const rig = buildSimCharacterModel(worn, so.maxAniso, pregTrimester);
@@ -4331,7 +4405,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
         // Compute realistic furniture-mounted position & orientation when interacting!
         let posX = sim.x;
-        let posY = 0.032;
+        let posY = 0.032 + (isMoving ? climbedTo(p.house, sim.x, sim.z) : 0);
         let posZ = sim.z;
         let rotY = sim.rotationY;
         let liePitch = 0;
@@ -4846,6 +4920,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           posY = 0.19 * simHeightScale;
         }
 
+        // Over the head of the stairs: the same place, now counted on the other floor
+        if (entry.inited && isUp(posX) !== isUp(entry.vx) && Math.abs(flat(posX) - flat(entry.vx)) < 2.4) {
+          const by = isUp(posX) ? 1 : -1;
+          entry.vx += by * UP_DX;
+          entry.vy -= by * UP_Y;
+        }
+
         // Smooth 60fps position, rotation & posture interpolation (eliminates 10Hz stepping!)
         const prevVx = entry.vx;
         const prevVz = entry.vz;
@@ -4901,6 +4982,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (since > 0.5 && seat && activeFurn && (kind === 'swing' || kind === 'ride')) riddenIds.add(activeFurn.instanceId);
 
         rig.root.position.set(entry.vx + Math.sin(entry.vRotY) * rideAhead, entry.vy + rideY, entry.vz + Math.cos(entry.vRotY) * rideAhead);
+        const storey = isUp(entry.vx) ? simUp : simGroup;
+        if (rig.root.parent !== storey) storey.add(rig.root);
         rig.root.rotation.y = entry.vRotY;
         rig.bodyGroup.rotation.x = entry.vPitch + (kind === 'ride' ? -rideAngle : rideAngle);
 
@@ -5139,6 +5222,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         priority: number
       ) => {
         if (intensity <= 0.02) return;
+        const lampUp = isUp(x);
+        // Only the floor on view needs its lamps: the pool of lights is small
+        if (lampUp ? !upper.visible : up2 && so.indoor?.has(`${Math.floor(x)},${Math.floor(z)}`)) return;
+        if (lampUp) {
+          x -= UP_DX;
+          y += UP_Y;
+        }
         const dx = x - camTx;
         const dz = z - camTz;
         fixtureLightScratch.push({
@@ -5518,7 +5608,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       for (const pin of pins) {
         const el = pinElsRef.current.get(pin.id);
         if (!el) continue;
-        _projVec.set(pin.x, pin.y, pin.z).project(camera);
+        liftPoint(_projVec.set(pin.x, pin.y, pin.z)).project(camera);
         const seen = pin.sticky || _projVec.z <= 1 && Math.abs(_projVec.x) < 1.02 && Math.abs(_projVec.y) < 1.02;
         el.style.visibility = seen ? 'visible' : 'hidden';
         let sx = (_projVec.x * 0.5 + 0.5) * w;
@@ -5542,7 +5632,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const rig = sceneObjectsRef.current.simMap.get(item.simId)?.rig;
         if (!el || !rig) continue;
         rig.marker.getWorldPosition(_projVec).project(camera);
-        const seen = rig.root.visible && _projVec.z <= 1;
+        const seen = rig.root.visible && (upper.visible || rig.root.parent !== simUp) && _projVec.z <= 1;
         el.style.visibility = seen ? 'visible' : 'hidden';
         if (!seen) continue;
         const sx = (_projVec.x * 0.5 + 0.5) * w;
@@ -5562,7 +5652,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (!el) continue;
         const ageSec = Math.max(0, (now - fb.createdAt) / 1000);
         const alpha = ageSec < 1.6 ? 1 : Math.max(0, 1 - (ageSec - 1.6) / 0.85);
-        _projVec.set(fb.worldX, fb.worldY + ageSec * 0.42, fb.worldZ);
+        liftPoint(_projVec.set(fb.worldX, fb.worldY + ageSec * 0.42, fb.worldZ));
         _projVec.project(camera);
         if (_projVec.z > 1 || alpha <= 0.01) {
           el.style.opacity = '0';

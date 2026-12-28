@@ -22,9 +22,8 @@ import { awayPlace, isActionRunning } from './gameTime';
 import { findPathWorld, pickRandomWalkablePoint } from './pathfinding';
 import { addMess } from './homeCare';
 import { areBloodRelatives, canSimsRomance, getSimAgeGroup } from './lifecycle';
-import { LOT } from './lot';
 import { petAction } from './pets';
-import { computeRoomIds } from './rooms';
+import { computeRoomIds, roomIdAt } from './rooms';
 import { seasonOf } from './seasons';
 import { getPersonality, isCouple } from './social';
 
@@ -259,7 +258,7 @@ export function characterStep(prev: GameState, res: SimulationStepResult, dt: nu
   let rooms: ReturnType<typeof computeRoomIds> | undefined;
   const roomOf = (s: { x: number; z: number }) => {
     rooms ??= computeRoomIds(g.house.walls, g.house.floorTiles);
-    return rooms[(Math.floor(s.z) - LOT.minZ) * (LOT.maxX - LOT.minX) + (Math.floor(s.x) - LOT.minX)] ?? 0;
+    return roomIdAt(rooms, s.x, s.z);
   };
   const near = (a: SimCharacter, b: { x: number; z: number }, d: number) =>
     Math.hypot(a.x - b.x, a.z - b.z) <= d && roomOf(a) === roomOf(b);

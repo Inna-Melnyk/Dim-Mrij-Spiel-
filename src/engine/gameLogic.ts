@@ -1,5 +1,5 @@
 import { formatDays, nextDayPhrase } from './weekdays';
-import { computeRoomIds } from './rooms';
+import { computeRoomIds, roomIdAt } from './rooms';
 import { venueHouse, venueOf } from '../data/venues';
 import { leaveVenue, venueStep } from './venue';
 import { answerLetter, applyRemote, EVENT_KINDS, getContact, guestStay, neighbourSim, newsOf, visitorIdOf } from './contacts';
@@ -148,6 +148,7 @@ import { createEmptySkills,
   createInitialGameState,
 } from '../data/content';
 import { LOT, LOT_GATE_CELL, MAIL_ARRIVAL_HOUR, clampLotX, clampLotZ, hasMailWaiting, isCellInLot } from './lot';
+import { hasUpper, isLanding, isStairs, isUp, lotAt, stairsFrom, stairsProblem, UP_DX, upperFloor } from './levels';
 import {
   FriendProfile,
   AchievementDef,
@@ -188,6 +189,7 @@ import {
   BabyCareKind,
 } from '../types/game';
 import {
+  floorsLinked,
   findPathWorld,
   findWalkableInteractionSpot,
   getRoomCells,
@@ -953,6 +955,9 @@ export function getFurnitureFootprint(
   return { cells, w, d };
 }
 
+/** Yard things that make no sense on the second floor */
+const GROUND_ONLY = /^(mailbox|trash_|lot_gate|garden_fountain|bbq_|tree_|apple_tree|sandbox|kids_slide|play_swing|festive_tree_big|venue_)/;
+
 export function canPlaceFurniture(
   house: HouseLayout,
   catalogId: string,
@@ -968,6 +973,29 @@ export function canPlaceFurniture(
   const { cells, w, d } = getFurnitureFootprint(catalogId, gridX, gridZ, rotation);
   for (const c of cells) {
     if (!isCellInLot(c.x, c.z)) return false;
+  }
+  if (isStairs(catalogId) && stairsProblem(house, gridX, gridZ, rotation, ignoreInstanceId)) return false;
+  if (isUp(gridX)) {
+    // Up there things stand on the floor, and what belongs to the garden stays in the garden
+    if (catalogId === POOL_ID || isPoolThing(catalogId) || GROUND_ONLY.test(catalogId)) return false;
+    const floor = upperFloor(house);
+    if (!cells.every((c) => floor.has(`${c.x},${c.z}`))) return false;
+  }
+  if (!CATALOG_MAP[catalogId]?.isCeiling && !CATALOG_MAP[catalogId]?.isWalkable && cells.some((c) => isLanding(house, c.x, c.z, ignoreInstanceId))) return false;
+  if (isStairs(catalogId)) {
+    // Room to get on and off, and nothing in the opening above
+    const s = stairsFrom({ instanceId: '', gridX, gridZ, rotation });
+    if (!isCellInLot(s.bottom.x, s.bottom.z)) return false;
+    const ends = new Set([s.top, s.bottom].map((c) => `${c.x},${c.z}`));
+    const hole = new Set(s.cells.map((c) => `${c.x + UP_DX},${c.z}`));
+    for (const f of house.furniture) {
+      if (f.instanceId === ignoreInstanceId) continue;
+      const it = CATALOG_MAP[f.catalogId];
+      for (const c of cellsOf(f)) {
+        const k = `${c.x},${c.z}`;
+        if (hole.has(k) || (ends.has(k) && !it?.isCeiling && !it?.isWalkable)) return false;
+      }
+    }
   }
 
   // Prevent any furniture footprint from slicing across a wall segment!
@@ -1108,8 +1136,14 @@ export function canPlaceDoorOnWall(
  * (unreachable from outside the lot boundary without crossing a wall, door, or window).
  */
 export function getEnclosedIndoorCells(house: HouseLayout): Set<string> {
-  const minX = LOT.minX - 1;
-  const maxX = LOT.maxX; // inclusive virtual ring around lot
+  const indoor = enclosedCells(house, 0);
+  if (house.walls.some((w) => isUp(w.x))) for (const c of enclosedCells(house, UP_DX)) indoor.add(c);
+  return indoor;
+}
+
+function enclosedCells(house: HouseLayout, dx0: number): Set<string> {
+  const minX = LOT.minX + dx0 - 1;
+  const maxX = LOT.maxX + dx0; // inclusive virtual ring around lot
   const minZ = LOT.minZ - 1;
   const maxZ = LOT.maxZ;
 
@@ -1176,7 +1210,7 @@ export function getEnclosedIndoorCells(house: HouseLayout): Set<string> {
   }
 
   const indoor = new Set<string>();
-  for (let x = LOT.minX; x < LOT.maxX; x++) {
+  for (let x = minX + 1; x < maxX; x++) {
     for (let z = LOT.minZ; z < LOT.maxZ; z++) {
       if (!outdoor[idx(x, z)]) {
         indoor.add(`${x},${z}`);
@@ -1193,6 +1227,25 @@ export function getEnclosedIndoorCells(house: HouseLayout): Set<string> {
 export function computeAutoRoofRects(house: HouseLayout): RoofSection[] {
   const indoor = getEnclosedIndoorCells(house);
   if (indoor.size === 0) return [];
+  if (!hasUpper(house)) return roofRects(indoor, LOT);
+  const up = new Set([...indoor].filter((k) => isUp(parseInt(k, 10))));
+  const floor = upperFloor(house);
+  // Rooms with another floor above them need no roof of their own
+  const ground = new Set([...indoor].filter((k) => {
+    const [x, z] = k.split(',').map(Number);
+    return !isUp(x) && !up.has(`${x + UP_DX},${z}`) && !floor.has(`${x + UP_DX},${z}`);
+  }));
+  return [...roofRects(ground, LOT), ...roofRects(up, lotAt(true))];
+}
+
+/** Rooms that lie under the second floor, as rectangles */
+export function coveredRects(house: HouseLayout): RoofSection[] {
+  if (!hasUpper(house)) return [];
+  const floor = upperFloor(house);
+  return roofRects(new Set([...floor].map((k) => { const [x, z] = k.split(',').map(Number); return `${x - UP_DX},${z}`; })), LOT);
+}
+
+function roofRects(indoor: Set<string>, LOT: { minX: number; maxX: number; minZ: number; maxZ: number }): RoofSection[] {
 
   const cols = LOT.maxX - LOT.minX;
   const rows = LOT.maxZ - LOT.minZ;
@@ -1411,7 +1464,7 @@ function prepareActionStart(
     return {
       action: {
         id: `unreachable_${Date.now()}`,
-        label: 'Туди не дістатися: немає дверей',
+        label: 'Туди не дістатися: немає дверей чи сходів',
         targetX: sim.x,
         targetZ: sim.z,
         durationSec: 1.5,
@@ -2081,6 +2134,13 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         const wdx = wp.x - x;
         const wdz = wp.z - z;
         const wdist = Math.hypot(wdx, wdz);
+        if (Math.abs(wdx) > UP_DX / 2) {
+          // The head of the stairs: the same place, counted as the other floor from here on
+          x = wp.x;
+          z = wp.z;
+          path.shift();
+          continue;
+        }
         if (wdist <= remainingStep + 0.04) {
           x = wp.x;
           z = wp.z;
@@ -3312,7 +3372,11 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
     } else if (!isWalkingNow && !currentAction && actionQueue.length > 0) {
       advanceToNextQueued();
     } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny && !sim.isDaycareTeacher && !sim.isBurglar && sim.venueRole !== 'staff') {
-      const usable = isVisiting ? navHouse : usableHouse(prev, navHouse);
+      const inOrder = isVisiting ? navHouse : usableHouse(prev, navHouse);
+      // Without stairs the other floor might as well not exist
+      const usable = floorsLinked(navHouse)
+        ? inOrder
+        : { ...inOrder, furniture: inOrder.furniture.filter((f) => isUp(f.gridX) === isUp(x)) };
       // Emotion- & need-aware autonomy (only when completely idle with empty queue!)
       const lowestNeed = (Object.entries(needs) as Array<[keyof typeof needs, number]>).sort((a, b) => a[1] - b[1])[0];
       // Before going out they eat and freshen up even when it is not urgent yet; late at night they go to bed
@@ -3637,7 +3701,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
   if ((flirts.length > 0 || quarrels.length > 0) && !isVisiting) {
     const rooms = computeRoomIds(prev.house.walls, prev.house.floorTiles);
     const roomOf = (s: SimCharacter) =>
-      rooms[(Math.floor(s.z) - LOT.minZ) * (LOT.maxX - LOT.minX) + (Math.floor(s.x) - LOT.minX)] ?? 0;
+      roomIdAt(rooms, s.x, s.z);
     const seesPlace = (w: SimCharacter, at: SimCharacter) =>
       !awayPlace(w) && w.currentAction?.animation !== 'sleep' && roomOf(w) === roomOf(at) && Math.hypot(w.x - at.x, w.z - at.z) <= 9;
     for (const q of quarrels) {
@@ -4698,7 +4762,7 @@ export function decodeHouseBlueprint(code: string): HouseLayout | null {
       .map(([cid, gx, gz, rot, col, mf, pool], i) => ({
         instanceId: `imp_${Date.now()}_${i}`,
         catalogId: cid,
-        gridX: Math.max(LOT.minX, Math.min(LOT.maxX - 1, gx)),
+        gridX: Math.round(clampLotX(gx + 0.5, 0.5) - 0.5),
         gridZ: Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, gz)),
         rotation: ([0, 1, 2, 3] as const).find((r) => r === rot) ?? 0,
         color: colour(col, CATALOG_MAP[cid].defaultColor)!,
