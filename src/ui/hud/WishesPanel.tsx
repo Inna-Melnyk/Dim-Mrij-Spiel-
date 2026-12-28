@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Check, ChevronLeft, Gift, Star, X } from 'lucide-react';
 import { LIFE_REWARDS, WISH_MAP, lifeGoalOf } from '../../data/wishes';
-import { goalStage, hasWishes, rewardProblem } from '../../engine/dailyLife';
+import { goalStage, hasWishes, MAX_WISHES, rewardProblem } from '../../engine/dailyLife';
 import { GameState, SimCharacter } from '../../types/game';
 
 interface Props {
@@ -77,16 +77,29 @@ export const WishesPanel: React.FC<Props> = ({ sim, state, onDropWish, onBuyRewa
 
   return (
     <div className="space-y-2">
-      <ul className="space-y-1.5">
+      <ul className="space-y-1.5" aria-live="polite">
+        {(sim.wishesDone ?? []).slice(0, Math.max(0, MAX_WISHES - (sim.wishes?.length ?? 0))).map((w) => (
+          <li key={w.id} className="hud-pop rounded-xl bg-emerald-500/20 border border-emerald-400/40 pl-2.5 pr-3 h-11 flex items-center gap-2">
+            <Check className="w-5 h-5 text-emerald-300 shrink-0" />
+            <span className="flex-1 min-w-0">
+              <span className="block text-[12px] font-bold text-white leading-tight truncate">{w.label}</span>
+              <span className="block text-[11px] text-emerald-200 leading-tight">Здійснилося</span>
+            </span>
+            <span className="text-[13px] font-extrabold text-amber-300 font-mono-num shrink-0">+{w.points} ★</span>
+          </li>
+        ))}
         {(sim.wishes ?? []).map((w) => {
           const d = WISH_MAP[w.defId];
           if (!d) return null;
           return (
-            <li key={w.id} className="rounded-xl bg-white/6 pl-2.5 pr-1 h-10 flex items-center gap-2">
+            <li key={w.id} className="rounded-xl bg-white/6 pl-2.5 pr-1 h-11 flex items-center gap-2">
               <span className="text-lg leading-none shrink-0" aria-hidden>
                 {d.icon}
               </span>
-              <span className="flex-1 min-w-0 text-[12px] font-semibold text-white leading-tight line-clamp-2">{d.label(w)}</span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-[12px] font-semibold text-white leading-tight truncate">{d.label(w)}</span>
+                <span className="block text-[11px] text-slate-300 leading-tight truncate">{d.how}</span>
+              </span>
               {w.target > 1 && (
                 <span className="text-[11px] text-slate-300 font-mono-num shrink-0">
                   {Math.min(w.target, Math.floor(w.progress))}/{w.target}
@@ -104,7 +117,7 @@ export const WishesPanel: React.FC<Props> = ({ sim, state, onDropWish, onBuyRewa
             </li>
           );
         })}
-        {!sim.wishes?.length && (
+        {!sim.wishes?.length && !sim.wishesDone?.length && (
           <li className="py-1.5 text-[12px] text-slate-300">Поки нічого не хочеться. Нові бажання з’являться згодом.</li>
         )}
       </ul>
