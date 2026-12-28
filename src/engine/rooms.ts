@@ -1,23 +1,43 @@
 import type { HouseLayout } from '../types/game';
-import { LOT } from './lot';
+import { LOT, UP_DX } from './lot';
 
 const W = LOT.maxX - LOT.minX;
 const D = LOT.maxZ - LOT.minZ;
 
-/** Room id per lot cell: 0 for the yard and anything open to it, 1.. for enclosed rooms. */
-export function computeRoomIds(
+/** Cells of the ground floor; the second floor follows in the same order */
+export const ROOM_CELLS = W * D;
+
+/** Room at a place of either floor, out of what computeRoomIds gave */
+export function roomIdAt(ids: Uint8Array, x: number, z: number): number {
+  const up = x >= (LOT.minX + LOT.maxX + UP_DX) / 2;
+  const cx = Math.floor(up ? x - UP_DX : x) - LOT.minX;
+  const cz = Math.floor(z) - LOT.minZ;
+  if (cx < 0 || cz < 0 || cx >= W || cz >= D) return 0;
+  return ids[(up ? ROOM_CELLS : 0) + cz * W + cx] ?? 0;
+}
+
+/** Room id per cell of both floors: 0 for the yard and anything open to it, 1.. for enclosed rooms. */
+export function computeRoomIds(walls: HouseLayout['walls'], floorTiles: HouseLayout['floorTiles'] = {}): Uint8Array {
+  const out = new Uint8Array(ROOM_CELLS * 2);
+  const next = fillRooms(walls, floorTiles, 0, out.subarray(0, ROOM_CELLS), 1);
+  if (walls.some((w) => w.x > LOT.maxX)) fillRooms(walls, floorTiles, UP_DX, out.subarray(ROOM_CELLS), next);
+  return out;
+}
+
+function fillRooms(
   walls: HouseLayout['walls'],
-  floorTiles: HouseLayout['floorTiles'] = {}
-): Uint8Array {
+  floorTiles: HouseLayout['floorTiles'],
+  dx: number,
+  out: Uint8Array,
+  nextId: number
+): number {
   const hBounds = new Set<string>();
   const vBounds = new Set<string>();
   for (const w of walls) {
-    if (w.orientation === 'h') hBounds.add(`${w.x},${w.z}`);
-    else vBounds.add(`${w.x},${w.z}`);
+    if (w.orientation === 'h') hBounds.add(`${w.x - dx},${w.z}`);
+    else vBounds.add(`${w.x - dx},${w.z}`);
   }
   const ids = new Int32Array(W * D).fill(-1);
-  const out = new Uint8Array(W * D);
-  let nextId = 1;
   const idx = (x: number, z: number) => (z - LOT.minZ) * W + (x - LOT.minX);
   for (let sz = LOT.minZ; sz < LOT.maxZ; sz++) {
     for (let sx = LOT.minX; sx < LOT.maxX; sx++) {
@@ -51,7 +71,7 @@ export function computeRoomIds(
   // mostly walls get their own id. Paths and patios (floor with few walls around) stay yard.
   const seen = new Uint8Array(W * D);
   const floored = (x: number, z: number) =>
-    x >= LOT.minX && z >= LOT.minZ && x < LOT.maxX && z < LOT.maxZ && !!floorTiles[`${x},${z}`];
+    x >= LOT.minX && z >= LOT.minZ && x < LOT.maxX && z < LOT.maxZ && !!floorTiles[`${x + dx},${z}`];
   for (let sz = LOT.minZ; sz < LOT.maxZ; sz++) {
     for (let sx = LOT.minX; sx < LOT.maxX; sx++) {
       const k0 = idx(sx, sz);
@@ -90,5 +110,5 @@ export function computeRoomIds(
       }
     }
   }
-  return out;
+  return nextId;
 }

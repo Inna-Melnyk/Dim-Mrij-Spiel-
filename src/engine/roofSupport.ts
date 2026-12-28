@@ -1,6 +1,6 @@
-import { computeRoomIds } from './rooms';
+import { computeRoomIds, roomIdAt } from './rooms';
+import { isUp, UP_DX, upperFloor } from './levels';
 import type { HouseLayout } from '../types/game';
-import { LOT } from './lot';
 
 /** Furniture that can hold up a roof corner (garden pavilions and the like) */
 export const ROOF_POST_RE = /column|pillar|post|pergola/;
@@ -15,9 +15,12 @@ export function isRoofRectSupported(
   rect: { minX: number; minZ: number; maxX: number; maxZ: number }
 ): boolean {
   const ids = computeRoomIds(house.walls, house.floorTiles);
-  const W = LOT.maxX - LOT.minX;
-  const roomAt = (x: number, z: number) =>
-    x >= LOT.minX && z >= LOT.minZ && x < LOT.maxX && z < LOT.maxZ ? ids[(z - LOT.minZ) * W + (x - LOT.minX)] : 0;
+  const roomAt = (x: number, z: number) => roomIdAt(ids, x, z);
+  // Under the second floor there is no sky for a roof
+  const upper = upperFloor(house);
+  if (upper.size && !isUp(rect.minX))
+    for (let x = rect.minX; x < rect.maxX; x++)
+      for (let z = rect.minZ; z < rect.maxZ; z++) if (upper.has(`${x + UP_DX},${z}`)) return false;
   const edges = new Set(house.walls.map((w) => `${w.orientation},${w.x},${w.z}`));
   const touchesWall = (x: number, z: number) =>
     edges.has(`h,${x},${z}`) || edges.has(`h,${x},${z + 1}`) || edges.has(`v,${x},${z}`) || edges.has(`v,${x + 1},${z}`);
@@ -67,9 +70,7 @@ export function roofCoversRoom(
   rect: { minX: number; minZ: number; maxX: number; maxZ: number },
   ids = computeRoomIds(house.walls, house.floorTiles)
 ): boolean {
-  const W = LOT.maxX - LOT.minX;
-  for (let x = Math.max(rect.minX, LOT.minX); x < Math.min(rect.maxX, LOT.maxX); x++)
-    for (let z = Math.max(rect.minZ, LOT.minZ); z < Math.min(rect.maxZ, LOT.maxZ); z++)
-      if (ids[(z - LOT.minZ) * W + (x - LOT.minX)] !== 0) return true;
+  for (let x = rect.minX; x < rect.maxX; x++)
+    for (let z = rect.minZ; z < rect.maxZ; z++) if (roomIdAt(ids, x, z) !== 0) return true;
   return false;
 }

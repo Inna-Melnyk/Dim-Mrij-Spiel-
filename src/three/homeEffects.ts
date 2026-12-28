@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { isUp } from '../engine/levels';
+import { liftPoint } from './upperFloor';
 import { buildSnowman } from './season';
 import { GameState, HomeMess } from '../types/game';
 
@@ -63,16 +65,17 @@ export class HomeEffects {
     if (at) this.snowman.position.set(at.x, 0, at.z);
   }
 
-  update(mess: HomeMess[] | undefined, fire: GameState['fire'], elapsed: number) {
+  update(mess: HomeMess[] | undefined, fire: GameState['fire'], elapsed: number, upstairs = true) {
     if (mess !== this.shown) {
       this.shown = mess;
       this.mess.clear();
       for (const m of mess ?? []) this.mess.add(this.patch(m));
     }
-    this.fire.visible = Boolean(fire);
+    for (const g of this.mess.children) g.visible = upstairs || !g.userData.upstairs;
+    this.fire.visible = Boolean(fire) && (upstairs || !isUp(fire!.x));
     if (!fire) return;
     const size = 0.45 + (fire.power / 100) * 0.95;
-    this.fire.position.set(fire.x, 0.55, fire.z);
+    liftPoint(this.fire.position.set(fire.x, 0.55, fire.z));
     this.flames.forEach((f, i) => {
       const beat = Math.sin(elapsed * (7 + i) + i * 1.7) * 0.5 + 0.5;
       f.scale.set(size * (0.8 + beat * 0.3), size * (0.75 + beat * 0.8), size * (0.8 + beat * 0.3));
@@ -103,7 +106,8 @@ export class HomeEffects {
       one.receiveShadow = true;
       g.add(one);
     }
-    g.position.set(m.x, 0.035, m.z);
+    liftPoint(g.position.set(m.x, 0.035, m.z));
+    g.userData.upstairs = isUp(m.x);
     return g;
   }
 }

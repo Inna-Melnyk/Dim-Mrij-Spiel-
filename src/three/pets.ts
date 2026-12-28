@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { isUp } from '../engine/levels';
+import { liftPoint } from './upperFloor';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Pet } from '../types/game';
 
@@ -97,6 +99,10 @@ export class PetActors {
   readonly group = new THREE.Group();
   private rigs = new Map<string, Rig>();
 
+  /** Is the second floor on the picture, and how high are the stairs at a place? */
+  upstairs = false;
+  climb: (x: number, z: number) => number = () => 0;
+
   update(pets: Pet[] | undefined, dt: number, elapsed: number) {
     const live = new Set<string>();
     for (const [i, pet] of (pets ?? []).entries()) {
@@ -125,7 +131,8 @@ export class PetActors {
     r.z += (pet.z - r.z) * k;
     const turn = Math.atan2(Math.sin(pet.rot - r.rot), Math.cos(pet.rot - r.rot));
     r.rot += turn * (1 - Math.exp(-dt * 10));
-    r.root.position.set(r.x, 0.03, r.z);
+    liftPoint(r.root.position.set(r.x, 0.03 + this.climb(r.x, r.z), r.z));
+    if (isUp(r.x) && !this.upstairs) r.root.visible = false;
     r.root.rotation.y = r.rot;
     const walking = pet.path.length > 0;
     const act = walking ? 'walk' : (pet.act?.id ?? 'stand');

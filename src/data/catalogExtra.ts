@@ -43,6 +43,8 @@ const item = (
 const admire = (label = 'Помилуватися') => act('admire_' + label.length, label, 3, { comfort: 10, fun: 6 }, 'idle');
 
 export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
+  item('stairs_classic', 'Сходи класичні', 'living', 620, ['#a9713f', '#5c3a21', '#d6b48a', '#e7e5e4', '#334155'], 'Ведуть на другий поверх. Білі балясини, дерев’яні сходинки.', [], [1, 3]),
+  item('stairs_modern', 'Сходи сучасні', 'living', 880, ['#d6b48a', '#a9713f', '#5c3a21', '#f1f5f9', '#1f2937'], 'Ведуть на другий поверх. Легкі сходинки на темному металі.', [], [1, 3]),
   // ---- Living room ----
   item('side_table', 'Приставний столик', 'living', 60, ['#b8844c', '#f1f5f9', '#334155', '#5c3a21'], 'Круглий столик біля дивана для чашки чаю.', [admire('Покласти книжку')]),
   item('table_lamp', 'Настільна лампа', 'living', 45, ['#fde68a', '#f8fafc', '#fda4af', '#93c5fd'], 'Маленька лампа з абажуром на тумбочку чи столик.', [

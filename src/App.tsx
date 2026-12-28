@@ -89,6 +89,20 @@ import {
 } from './engine/homeCare';
 import { VENUES } from './data/venues';
 import { buskerAction, enterVenue, jobTitle, leaveVenue, orderActions, TREAT_PRICE, treatAction } from './engine/venue';
+import {
+  buildSecondFloor,
+  hasUpper,
+  isStairs,
+  isUp,
+  removeSecondFloor,
+  settleLevels,
+  stairsFrom,
+  stairsProblem,
+  upperFloor,
+  upperGround,
+} from './engine/levels';
+import { findPathWorld, floorsLinked } from './engine/pathfinding';
+import { LevelSwitch } from './ui/hud/LevelSwitch';
 import { OUTING_MAP, OutingId } from './data/outings';
 import { outingAction, outingProblem, snowmanSpot, tripProblem } from './engine/outings';
 import { seasonOf } from './engine/seasons';
@@ -379,8 +393,31 @@ function formatClock(hours: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+const downstairs = {
+  x: LOT_GATE_CELL.x + 0.5,
+  z: LOT_GATE_CELL.z - 0.5,
+  targetX: LOT_GATE_CELL.x + 0.5,
+  targetZ: LOT_GATE_CELL.z - 0.5,
+  path: [],
+};
+
 export default function App() {
-  const [state, setState] = useState<GameState>(() => loadGameState());
+  const [state, setRawState] = useState<GameState>(() => loadGameState());
+  const levelProblemRef = useRef<(why: string) => void>(() => {});
+  /** Every change of the house passes here: nothing may hang in the air upstairs */
+  const setState = useCallback((update: React.SetStateAction<GameState>) => {
+    setRawState((prev) => {
+      const next = typeof update === 'function' ? update(prev) : update;
+      if (next.house === prev.house || modeRef.current !== 'build') return next;
+      if (next.house.walls === prev.house.walls && next.house.floorTiles === prev.house.floorTiles && next.house.furniture === prev.house.furniture) return next;
+      const { house, problem } = settleLevels(prev.house, next.house);
+      if (problem) {
+        queueMicrotask(() => levelProblemRef.current(problem));
+        return prev;
+      }
+      return house === next.house ? next : { ...next, house };
+    });
+  }, []);
   const [mode, setMode] = useState<GameMode>('live');
   /** The game opens on the map of the town; a family's life runs only while its home is on screen */
   const [screen, setScreen] = useState<'town' | 'home'>('town');
@@ -388,6 +425,8 @@ export default function App() {
   const [homeSeeker, setHomeSeeker] = useState<string | null>(null);
   const [entering, setEntering] = useState<string | null>(null);
   const [wallMode, setWallMode] = useState<WallDisplayMode>('cutaway');
+  /** The floor on view */
+  const [level, setLevel] = useState<1 | 2>(1);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('isometric');
   const [cameraTrigger, setCameraTrigger] = useState(0);
   const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>(null);
@@ -1903,12 +1942,29 @@ export default function App() {
         if (!canPlaceFurniture(cur.house, item.id, gridX, gridZ, spot.rotation)) {
           if (isPoolThing(item.id))
             pushToast(waterCells(cur.house).size ? 'Поставте біля басейну' : 'Спершу викопайте басейн', waterCells(cur.house).size ? 'Торкніться води або її краю' : 'Двір → Басейн', 'warning');
-          else pushToast('Сюди не можна поставити', 'Заважає стіна або інші меблі — поверніть (R) або оберіть іншу клітинку', 'warning');
+          else
+            pushToast(
+              'Сюди не можна поставити',
+              (isStairs(item.id) && stairsProblem(cur.house, gridX, gridZ, spot.rotation)) ||
+                (isStairs(item.id)
+                  ? 'Сходам треба вільне місце внизу і вгорі — поверніть або оберіть інше місце'
+                  : 'Заважає стіна або інші меблі — поверніть (R) або оберіть іншу клітинку'),
+              'warning'
+            );
           return;
         }
         pushBuildSnapshot();
         soundEngine.playPlace();
         const newId = `furn_${Date.now()}`;
+        if (isStairs(item.id)) {
+          setBuildTool({ kind: 'select', rotation: 0 });
+          // Stairs may stand anywhere, but nobody uses them when their foot is shut in
+          const { bottom } = stairsFrom({ instanceId: newId, gridX, gridZ, rotation: spot.rotation });
+          const withStairs = { ...cur.house, furniture: [...cur.house.furniture, { instanceId: newId, catalogId: item.id, gridX, gridZ, rotation: spot.rotation, color: item.defaultColor }] };
+          const end = findPathWorld(withStairs, LOT_GATE_CELL.x + 0.5, LOT_GATE_CELL.z + 0.5, bottom.x + 0.5, bottom.z + 0.5, undefined, true).at(-1);
+          if (!end || Math.hypot(end.x - bottom.x - 0.5, end.z - bottom.z - 0.5) > 0.6)
+            pushToast('До сходів не пройти', 'Звільніть шлях до нижньої сходинки або поверніть сходи', 'warning');
+        }
         setState((prev) => ({
           ...prev,
           money: prev.money - item.price,
@@ -2113,7 +2169,11 @@ export default function App() {
       if (placed.gridX !== gridX || placed.gridZ !== gridZ || placed.rotation !== rot) {
         if (!canPlaceFurniture(cur.house, placed.catalogId, gridX, gridZ, rot, instanceId)) {
           soundEngine.playTap();
-          pushToast('Сюди не можна поставити', 'Заважає стіна або інші меблі', 'warning');
+          pushToast(
+            'Сюди не можна поставити',
+            (isStairs(placed.catalogId) && stairsProblem(cur.house, gridX, gridZ, rot, instanceId)) || 'Заважає стіна або інші меблі',
+            'warning'
+          );
         } else if (postHoldsRoof(cur.house, instanceId, { gridX, gridZ })) {
           pushToast('Колона тримає дах', 'Спершу приберіть дах над нею', 'warning');
         } else {
@@ -2207,6 +2267,14 @@ export default function App() {
   const handleFloorPaintCells = useCallback(
     (cells: Array<{ x: number; z: number }>, isStrokeStart: boolean) => {
       if (mode !== 'build' || stateRef.current.visitingFriendId || cells.length === 0) return;
+      if (isUp(cells[0].x) && buildTool.floorStyleId !== '__erase__') {
+        const ground = upperGround(stateRef.current.house);
+        cells = cells.filter((c) => ground.has(`${c.x},${c.z}`));
+        if (cells.length === 0) {
+          if (isStrokeStart) pushToast('Тут підлога не триматиметься', 'Другий поверх стоїть на кімнатах; балкон може виступати на одну клітинку', 'warning');
+          return;
+        }
+      }
       if (buildTool.kind !== 'floor' || !buildTool.floorStyleId) return;
       if (isStrokeStart) {
         floorStrokeSnapshottedRef.current = false;
@@ -2382,7 +2450,12 @@ export default function App() {
         }));
         return;
       }
-      const fresh = edges.filter((e) => !byId.has(`${e.orientation}_${e.x}_${e.z}`));
+      const floorUp = upperFloor(cur.house);
+      const fresh = edges.filter(
+        (e) =>
+          !byId.has(`${e.orientation}_${e.x}_${e.z}`) &&
+          (!isUp(e.x) || floorUp.has(`${e.x},${e.z}`) || floorUp.has(e.orientation === 'h' ? `${e.x},${e.z - 1}` : `${e.x - 1},${e.z}`))
+      );
       if (fresh.length === 0) return;
       const affordable = Math.min(fresh.length, Math.floor(cur.money / 30));
       if (affordable === 0) {
@@ -4196,6 +4269,13 @@ export default function App() {
     }
   };
 
+  levelProblemRef.current = (why) => pushToast('Так не можна', why, 'warning');
+  // The picture follows the active Sim up and down the stairs
+  const simLevel: 1 | 2 = activeSim && isUp(activeSim.x) ? 2 : 1;
+  useEffect(() => {
+    if (mode === 'live') setLevel(simLevel);
+  }, [simLevel, activeSim?.id, state.visitingFriendId, mode]);
+
   const handleSetMode = (nextMode: GameMode) => {
     soundEngine.playTap();
     setMode(nextMode);
@@ -4203,9 +4283,53 @@ export default function App() {
     setHanging(null);
     if (nextMode === 'live') {
       setSelectedFurnitureId(null);
+      if (!state.visitingFriendId && !floorsLinked(state.house))
+        pushToast('На другий поверх не потрапити', 'Поставте сходи: будівництво → «Стіни, поверх і сходи»', 'warning');
     } else {
       setBuildTool({ kind: 'select', rotation: 0 });
     }
+  };
+
+  const handleLevel = (to: 1 | 2) => {
+    soundEngine.playTap();
+    setLevel(to);
+    setContextMenu(null);
+    if (mode === 'build') setSelectedFurnitureId(null);
+    if (wallMode === 'roof') setWallMode('cutaway');
+  };
+
+  const handleAddFloor = () => {
+    const plan = buildSecondFloor(state.house);
+    if (!plan) {
+      pushToast('Спершу зведіть дім', 'Другий поверх стоїть на закритих кімнатах', 'warning');
+      return;
+    }
+    if (state.money < plan.cost) {
+      pushToast('Недостатньо коштів', `Другий поверх коштує §${plan.cost.toLocaleString('uk-UA')}`, 'warning');
+      return;
+    }
+    pushBuildSnapshot();
+    soundEngine.playPlace();
+    setState((prev) => ({ ...prev, money: prev.money - plan.cost, house: plan.house }));
+    handleLevel(2);
+    pushToast('Другий поверх готовий', 'Тепер поставте сходи на першому поверсі', 'success');
+  };
+
+  const handleRemoveFloor = () => {
+    const { house, things, refund } = removeSecondFloor(state.house);
+    const back = refund + things.reduce((sum, f) => sum + Math.round((CATALOG_MAP[f.catalogId]?.price ?? 0) / 2), 0);
+    pushBuildSnapshot();
+    soundEngine.playSell();
+    setState((prev) => ({
+      ...prev,
+      money: prev.money + back,
+      house,
+      // Whoever was upstairs is at the front gate now
+      sims: prev.sims.map((s) => (isUp(s.x) ? { ...s, ...downstairs, currentAction: null, actionQueue: [] } : s)),
+      pets: prev.pets?.map((p) => (isUp(p.x) ? { ...p, x: downstairs.x, z: downstairs.z, path: [] } : p)),
+    }));
+    handleLevel(1);
+    pushToast('Другий поверх прибрано', `Повернуто §${back.toLocaleString('uk-UA')}`, 'info');
   };
 
   const handleCycleWallMode = () => {
@@ -4915,6 +5039,7 @@ export default function App() {
         weather={state.weather ?? 'sunny'}
         mode={mode}
         wallMode={wallMode}
+        level={level}
         cameraPreset={cameraPreset}
         cameraTrigger={cameraTrigger}
         buildTool={buildTool}
@@ -4984,8 +5109,9 @@ export default function App() {
       )}
 
       {/* Visiting Friend / Active Scenario Compact Top-Right Strip */}
-      {(state.visitingFriendId || activeScenario) && (
+      {(state.visitingFriendId || activeScenario || hasUpper(activeHouse)) && (
         <div className="fixed top-16 right-3 z-20 flex flex-col items-end gap-2 max-w-[300px]">
+          {hasUpper(activeHouse) && <LevelSwitch level={level} onLevel={handleLevel} />}
           {state.visitingFriendId && (
             <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#101a19]/95 border border-emerald-400/40 text-xs text-white shadow-xl">
               <span className="truncate">{state.venue ? `${activeHouse.name} · до ${pad2(OUTING_MAP[state.venue.id].close)}` : `У гостях: ${activeHouse.name}`}</span>
@@ -6442,6 +6568,10 @@ export default function App() {
       ) : (
       <BuildPanel
         state={state}
+        level={level}
+        onLevel={handleLevel}
+        onAddFloor={handleAddFloor}
+        onRemoveFloor={handleRemoveFloor}
         buildTool={buildTool}
         onSetBuildTool={(tool) => {
           soundEngine.playTap();

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { LOT } from '../engine/lot';
 import type { HouseLayout } from '../types/game';
-import { computeRoomIds } from '../engine/rooms';
+import { UP_Y } from '../engine/levels';
+import { computeRoomIds, roomIdAt } from '../engine/rooms';
 
 /**
  * Lamps light only the room they stand in.
@@ -49,13 +50,17 @@ varying vec3 vRoomWorldPos;
 uniform sampler2D uRoomMask;
 uniform vec4 uRoomMaskRect;
 uniform mat4 uRoomViewToWorld;
-float roomIdAt( vec2 xz ) {
-  vec2 uv = clamp( ( xz - uRoomMaskRect.xy ) / uRoomMaskRect.zw, vec2( 0.0 ), vec2( 1.0 ) );
+uniform float uRoomUpY;
+// The texture holds both floors: the lower one in its first half
+float roomIdAt( vec3 at, float upY ) {
+  vec2 uv = clamp( ( at.xz - uRoomMaskRect.xy ) / uRoomMaskRect.zw, vec2( 0.001 ), vec2( 0.999 ) );
+  uv.y = uv.y * 0.5 + ( at.y > upY ? 0.5 : 0.0 );
   return texture2D( uRoomMask, uv ).r;
 }
 float roomLightFactor( vec3 lightViewPos ) {
   vec3 lightWorld = ( uRoomViewToWorld * vec4( lightViewPos, 1.0 ) ).xyz;
-  return abs( roomIdAt( lightWorld.xz ) - roomIdAt( vRoomWorldPos.xz ) ) < 0.002 ? 1.0 : 0.0;
+  // Ceiling lights of the lower floor sit a little above its ceiling
+  return abs( roomIdAt( lightWorld, uRoomUpY + 0.3 ) - roomIdAt( vRoomWorldPos, uRoomUpY ) ) < 0.002 ? 1.0 : 0.0;
 }`;
 
 const POINT_LIGHT_LINE = 'getPointLightInfo( pointLight, geometryPosition, directLight );';
@@ -86,8 +91,8 @@ const SOFTEN_END = `#if defined( STANDARD )
 #endif`;
 
 export function createRoomLightMask(): RoomLightMask {
-  const data = new Uint8Array(W * D * 4);
-  const texture = new THREE.DataTexture(data, W, D, THREE.RGBAFormat);
+  const data = new Uint8Array(W * D * 2 * 4);
+  const texture = new THREE.DataTexture(data, W, D * 2, THREE.RGBAFormat);
   texture.magFilter = THREE.NearestFilter;
   texture.minFilter = THREE.NearestFilter;
   texture.generateMipmaps = false;
@@ -98,6 +103,8 @@ export function createRoomLightMask(): RoomLightMask {
     uRoomMask: { value: texture },
     uRoomMaskRect: { value: new THREE.Vector4(LOT.minX, LOT.minZ, W, D) },
     uRoomViewToWorld: { value: new THREE.Matrix4() },
+    // Out of reach while the house has one floor: its roof belongs to the rooms under it
+    uRoomUpY: { value: 1000 },
   };
 
   const patched = new WeakSet<THREE.Material>();
@@ -138,7 +145,7 @@ export function createRoomLightMask(): RoomLightMask {
 
   let lastWalls: HouseLayout['walls'] | null = null;
   let lastFloor: HouseLayout['floorTiles'] | null = null;
-  let roomIds: Uint8Array = new Uint8Array(W * D);
+  let roomIds: Uint8Array = new Uint8Array(W * D * 2);
 
   return {
     patchScene(scene) {
@@ -155,13 +162,12 @@ export function createRoomLightMask(): RoomLightMask {
       lastFloor = floorTiles;
       const ids = computeRoomIds(walls, floorTiles);
       roomIds = ids;
+      uniforms.uRoomUpY.value = walls.some((w) => w.x > LOT.maxX) ? UP_Y - 0.1 : 1000;
       for (let i = 0; i < ids.length; i++) data[i * 4] = ids[i];
       texture.needsUpdate = true;
     },
     roomAt(x, z) {
-      const cx = Math.max(0, Math.min(W - 1, Math.floor(x) - LOT.minX));
-      const cz = Math.max(0, Math.min(D - 1, Math.floor(z) - LOT.minZ));
-      return roomIds[cz * W + cx];
+      return roomIdAt(roomIds, x, z);
     },
     setCamera(camera) {
       uniforms.uRoomViewToWorld.value.copy(camera.matrixWorld);

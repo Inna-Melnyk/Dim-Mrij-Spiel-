@@ -1,4 +1,5 @@
 /** Cats and dogs of the household: what they need, what they do all day and what people do with them */
+import { UP_DX } from './lot';
 import { GameState, HouseLayout, Pet, PetKind, PlacedFurniture, SimAction, SimCharacter } from '../types/game';
 import type { SimulationStepResult } from './gameLogic';
 import { finishedAction, withMood } from './dailyLife';
@@ -246,6 +247,12 @@ export function petsStep(prev: GameState, res: SimulationStepResult, dt: number)
         const dx = path[0].x - p.x;
         const dz = path[0].z - p.z;
         const d = Math.hypot(dx, dz);
+        if (Math.abs(dx) > UP_DX / 2) {
+          p.x = path[0].x;
+          p.z = path[0].z;
+          path.shift();
+          continue;
+        }
         if (d > 0.01) p.rot = Math.atan2(dx, dz);
         if (d <= left) {
           p.x = path[0].x;

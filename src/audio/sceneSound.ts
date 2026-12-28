@@ -1,3 +1,4 @@
+import { flat } from '../engine/levels';
 import type { SimEmotionId, WeatherType } from '../types/game';
 import { filter, hash, SR } from './dsp';
 import { mixer, Player } from './mixer';
@@ -203,6 +204,8 @@ class SceneSound {
 
   /** Loudness and side of something in the scene */
   private hear(x: number, z: number, reach = 5) {
+    // Upstairs: the same place on the plan
+    x = flat(x);
     const v = this.view;
     const dx = x - v.x;
     const dz = z - v.z;

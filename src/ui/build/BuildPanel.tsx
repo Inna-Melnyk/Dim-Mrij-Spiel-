@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
   AppWindow,
@@ -70,10 +70,15 @@ import {
 import { FurnitureCatalogItem, GameState, MaterialFinishId, PlacedFurniture, RoofShapeId } from '../../types/game';
 import { BuildToolState } from '../../components/SceneViewport';
 import { POOL_CELL_PRICE, POOL_ID, type PoolStroke } from '../../engine/pool';
+import { buildSecondFloor, hasUpper } from '../../engine/levels';
 import { CatalogTile, FurnitureThumb, surfaceBackground } from './CatalogTile';
 
 interface Props {
   state: GameState;
+  level: 1 | 2;
+  onLevel: (level: 1 | 2) => void;
+  onAddFloor: () => void;
+  onRemoveFloor: () => void;
   buildTool: BuildToolState;
   onSetBuildTool: (tool: BuildToolState) => void;
   selectedFurniture: PlacedFurniture | null;
@@ -117,7 +122,7 @@ const ROOM_CATS: { id: RoomTabId; label: string; icon: LucideIcon }[] = [
 
 /** Construction categories: amber icons */
 const BUILD_CATS: { id: Cat; label: string; icon: LucideIcon }[] = [
-  { id: 'walls', label: 'Стіни', icon: BrickWall },
+  { id: 'walls', label: 'Стіни, поверх і сходи', icon: BrickWall },
   { id: 'doors', label: 'Двері', icon: DoorOpen },
   { id: 'windows', label: 'Вікна', icon: AppWindow },
   { id: 'floors', label: 'Підлога', icon: Grid2x2 },
@@ -180,6 +185,30 @@ const RoofIcon: React.FC<{ shape: RoofShapeId }> = ({ shape }) => (
     {shape === 'flat' && <rect x="5" y="14" width="22" height="4" rx="1" fill="#64748b" stroke="#334155" />}
     {shape === 'none' && (
       <path d="M5 15 H27" stroke="#f87171" strokeWidth="2" strokeDasharray="3 2" />
+    )}
+  </svg>
+);
+
+/** A house with its upper floor marked: to be built, or to be taken away */
+const FloorIcon: React.FC<{ gone?: boolean }> = ({ gone }) => (
+  <svg viewBox="0 0 32 32" className="w-9 h-9" aria-hidden>
+    <rect x="6" y="18" width="20" height="10" rx="1" fill="#e7dfd0" stroke="#0f172a" strokeOpacity="0.35" />
+    <rect
+      x="6"
+      y="7"
+      width="20"
+      height="10"
+      rx="1"
+      fill={gone ? 'none' : '#fbbf24'}
+      stroke={gone ? '#fb7185' : '#b45309'}
+      strokeWidth="1.6"
+      strokeDasharray={gone ? '3 2' : undefined}
+    />
+    <path d="M10 21h4v4h-4z M18 21h4v4h-4z" fill="#5b8db8" />
+    {gone ? (
+      <path d="M12 9 L20 15 M20 9 L12 15" stroke="#fb7185" strokeWidth="2.2" strokeLinecap="round" />
+    ) : (
+      <path d="M16 9v6 M13 12h6" stroke="#1f2937" strokeWidth="2.2" strokeLinecap="round" />
     )}
   </svg>
 );
@@ -350,8 +379,9 @@ const PoolIcon: React.FC<{ shape: PoolStroke; color: string }> = ({ shape, color
   );
 };
 
+const STAIRS_IDS = ['stairs_classic', 'stairs_modern'];
 const FENCE_IDS = ['fence_wood', 'fence_corner', 'fence_gate', 'column_wood', 'column_brick', 'column_classic'];
-const MAPPED_IDS = new Set([POOL_ID, ...Object.values(ROOM_SUBS).flatMap((subs) => subs.flatMap((sb) => sb.items))]);
+const MAPPED_IDS = new Set([POOL_ID, ...STAIRS_IDS, ...Object.values(ROOM_SUBS).flatMap((subs) => subs.flatMap((sb) => sb.items))]);
 
 const byPrice = <T extends { price: number }>(list: T[]): T[] => [...list].sort((a, b) => a.price - b.price);
 
@@ -369,6 +399,13 @@ export const BuildPanel: React.FC<Props> = (props) => {
   const sub = subByCat[cat] ?? 'all';
   const setSub = (id: string) => setSubByCat((m) => ({ ...m, [cat]: id }));
   const house = state.house;
+  const twoFloors = hasUpper(house);
+  const newFloor = useMemo(
+    () => (cat === 'walls' && !twoFloors ? buildSecondFloor(house) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cat, twoFloors, house.walls, house.floorTiles]
+  );
+  const [askRemove, setAskRemove] = useState(false);
 
   const owned = FURNITURE_CATALOG.filter(
     (item) =>
@@ -487,6 +524,47 @@ export const BuildPanel: React.FC<Props> = (props) => {
             <X className="absolute -right-2 -bottom-1 w-4 h-4 text-rose-400" strokeWidth={3} />
           </span>
         </CatalogTile>
+        {twoFloors ? (
+          <CatalogTile
+            title={askRemove ? 'Торкніться ще раз: зникне весь другий поверх із меблями' : 'Прибрати другий поверх'}
+            price={askRemove ? 'Точно?' : undefined}
+            priceTone="bad"
+            active={askRemove}
+            onClick={() => {
+              setAskRemove(!askRemove);
+              if (askRemove) props.onRemoveFloor();
+            }}
+          >
+            <FloorIcon gone />
+          </CatalogTile>
+        ) : (
+          <CatalogTile
+            title="Другий поверх: над усіма кімнатами, зі стінами й вікнами"
+            price={newFloor ? `§${newFloor.cost.toLocaleString('uk-UA')}` : undefined}
+            priceTone={newFloor && state.money < newFloor.cost ? 'bad' : 'normal'}
+            onClick={props.onAddFloor}
+          >
+            <FloorIcon />
+          </CatalogTile>
+        )}
+        {STAIRS_IDS.map((id) => {
+          const it = CATALOG_MAP[id];
+          return (
+            <CatalogTile
+              key={id}
+              title={twoFloors ? it.name : `${it.name} — спершу додайте другий поверх`}
+              price={`§${it.price}`}
+              priceTone={state.money < it.price ? 'bad' : 'normal'}
+              active={buildTool.kind === 'furniture' && buildTool.catalogId === id}
+              onClick={() => {
+                if (props.level === 2) props.onLevel(1);
+                pickFurniture(id, it.defaultColor);
+              }}
+            >
+              <FurnitureThumb catalogId={id} color={it.defaultColor} size={52} />
+            </CatalogTile>
+          );
+        })}
       </>
     );
   } else if (cat === 'doors' || cat === 'windows') {

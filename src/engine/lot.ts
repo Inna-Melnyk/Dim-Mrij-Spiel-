@@ -16,12 +16,18 @@ export const LOT_DEPTH = LOT.maxZ - LOT.minZ;
 /** Cell of the front gate (where the walkway meets the road). */
 export const LOT_GATE_CELL = { x: 4, z: LOT.maxZ - 1 } as const;
 
+/** Cells of the second floor count too: they lie UP_DX further east (engine/levels.ts) */
+export const UP_DX = 32;
+const upstairs = (x: number) => x >= (LOT.minX + LOT.maxX + UP_DX) / 2;
+
 export function isCellInLot(x: number, z: number): boolean {
-  return x >= LOT.minX && z >= LOT.minZ && x < LOT.maxX && z < LOT.maxZ;
+  const cx = upstairs(x) ? x - UP_DX : x;
+  return cx >= LOT.minX && z >= LOT.minZ && cx < LOT.maxX && z < LOT.maxZ;
 }
 
 export function clampLotX(x: number, margin = 0.6): number {
-  return Math.max(LOT.minX + margin, Math.min(LOT.maxX - margin, x));
+  const dx = upstairs(x) ? UP_DX : 0;
+  return Math.max(LOT.minX + dx + margin, Math.min(LOT.maxX + dx - margin, x));
 }
 
 export function clampLotZ(z: number, margin = 0.6): number {

@@ -1,5 +1,6 @@
 import { CATALOG_MAP } from '../data/catalog';
 import { HouseLayout, PlacedFurniture } from '../types/game';
+import { flat, hasUpper, isUp, lotAt, onStairs, stairsOf, UP_DX, upperFloor, type Stairs } from './levels';
 import { LOT } from './lot';
 import { cellsOf, poolOf, POOL_FLOAT_IDS, POOL_ID, shapeOf, shapeSize } from './pool';
 
@@ -18,6 +19,10 @@ export interface NavGrid {
   vWalls: Set<string>; // solid vertical wall at "x,z" (blocks (x-1,z) <-> (x,z))
   hDoors: Set<string>; // doorways in the same places as the walls above
   vDoors: Set<string>;
+  /** Stairs by the cells they are entered from */
+  stairs: Map<number, Array<{ to: number; stairs: Stairs; up: boolean }>>;
+  /** Beside the second floor there is nothing to stand on, not even to squeeze past */
+  air: Set<number>;
 }
 
 function getFootprint(placed: PlacedFurniture): { w: number; d: number } {
@@ -33,9 +38,19 @@ function getFootprint(placed: PlacedFurniture): { w: number; d: number } {
 export function buildNavGrid(house: HouseLayout, ignoreFurnitureId?: string): NavGrid {
   const minX = LOT.minX;
   const minZ = LOT.minZ;
-  const w = LOT.maxX - LOT.minX;
+  const twoFloors = hasUpper(house);
+  const w = LOT.maxX - LOT.minX + (twoFloors ? UP_DX : 0);
   const d = LOT.maxZ - LOT.minZ;
   const blocked = new Array<boolean>(w * d).fill(false);
+  const air = new Set<number>();
+  if (twoFloors) {
+    const floor = upperFloor(house);
+    for (let x = LOT.maxX; x < minX + w; x++)
+      for (let z = minZ; z < minZ + d; z++) if (!floor.has(`${x},${z}`)) {
+        blocked[(z - minZ) * w + (x - minX)] = true;
+        air.add((z - minZ) * w + (x - minX));
+      }
+  }
 
   for (const pf of house.furniture) {
     if (pf.instanceId === ignoreFurnitureId) continue;
@@ -65,7 +80,15 @@ export function buildNavGrid(house: HouseLayout, ignoreFurnitureId?: string): Na
     }
   }
 
-  return { minX, minZ, w, d, blocked, hWalls, vWalls, hDoors, vDoors };
+  const nav: NavGrid = { minX, minZ, w, d, blocked, hWalls, vWalls, hDoors, vDoors, stairs: new Map(), air };
+  if (twoFloors)
+    for (const s of stairsOf(house)) {
+      if (!isCellWalkable(nav, s.bottom.x, s.bottom.z) || !isCellWalkable(nav, s.top.x, s.top.z)) continue;
+      const [a, b] = [navIdx(nav, s.bottom.x, s.bottom.z), navIdx(nav, s.top.x, s.top.z)];
+      nav.stairs.set(a, [...(nav.stairs.get(a) ?? []), { to: b, stairs: s, up: true }]);
+      nav.stairs.set(b, [...(nav.stairs.get(b) ?? []), { to: a, stairs: s, up: false }]);
+    }
+  return nav;
 }
 
 function inNav(nav: NavGrid, cx: number, cz: number): boolean {
@@ -225,7 +248,18 @@ export function findPathWorld(
   /** Only a free way counts; otherwise somebody walled in by furniture squeezes past it */
   strict = false
 ): GridPoint[] {
+  // Turning round halfway up: on to the end of the stairs that lies nearer to the goal
+  const climbing = onStairs(house, fromX, fromZ);
+  if (climbing && hasUpper(house)) {
+    const { foot, head, top, bottom } = climbing.stairs;
+    const end = isUp(toX) ? top : bottom;
+    const start = isUp(toX) ? [head, { x: head.x + UP_DX, z: head.z }] : [foot];
+    return [...start, ...findPathWorld(house, end.x + 0.5, end.z + 0.5, toX, toZ, ignoreFurnitureId, strict)];
+  }
   const nav = buildNavGrid(house, ignoreFurnitureId);
+  /** Straight-line guess; the other floor is at least one flight of stairs away */
+  const guess = (cx: number, cz: number) =>
+    Math.hypot(flat(goalCell.x) - flat(cx), goalCell.z - cz) + (isUp(goalCell.x) === isUp(cx) ? 0 : 3);
   const startCell = findNearestWalkableCell(nav, fromX, fromZ);
   const goalCell = findNearestWalkableCell(nav, toX, toZ);
 
@@ -255,7 +289,7 @@ export function findPathWorld(
   const openList: number[] = [startIdx];
 
   gScore[startIdx] = 0;
-  fScore[startIdx] = Math.hypot(goalCell.x - startCell.x, goalCell.z - startCell.z);
+  fScore[startIdx] = guess(startCell.x, startCell.z);
   inOpen[startIdx] = 1;
 
   closestIdx = startIdx;
@@ -286,10 +320,23 @@ export function findPathWorld(
 
     const cx = navCellX(nav, cur);
     const cz = navCellZ(nav, cur);
-    const curH = Math.hypot(goalCell.x - cx, goalCell.z - cz);
+    const curH = guess(cx, cz);
     if (curH < closestH) {
       closestH = curH;
       closestIdx = cur;
+    }
+
+    for (const link of nav.stairs.get(cur) ?? []) {
+      if (closed[link.to]) continue;
+      const g = gScore[cur] + 7;
+      if (g >= gScore[link.to]) continue;
+      cameFrom[link.to] = cur;
+      gScore[link.to] = g;
+      fScore[link.to] = g + guess(navCellX(nav, link.to), navCellZ(nav, link.to));
+      if (!inOpen[link.to]) {
+        openList.push(link.to);
+        inOpen[link.to] = 1;
+      }
     }
 
     for (const [dx, dz, cost] of DIRS) {
@@ -299,13 +346,13 @@ export function findPathWorld(
       const nIdx = navIdx(nav, nx, nz);
       if (closed[nIdx]) continue;
       const free = canStep(nav, cx, cz, nx, nz);
-      if (!free && !(squeeze && cost === 1 && canCrossOrthogonal(nav, cx, cz, nx, nz))) continue;
+      if (!free && !(squeeze && cost === 1 && !nav.air.has(nIdx) && canCrossOrthogonal(nav, cx, cz, nx, nz))) continue;
 
       const tentativeG = gScore[cur] + (free ? cost : cost + 9);
       if (tentativeG < gScore[nIdx]) {
         cameFrom[nIdx] = cur;
         gScore[nIdx] = tentativeG;
-        fScore[nIdx] = tentativeG + Math.hypot(goalCell.x - nx, goalCell.z - nz);
+        fScore[nIdx] = tentativeG + guess(nx, nz);
         if (!inOpen[nIdx]) {
           openList.push(nIdx);
           inOpen[nIdx] = 1;
@@ -357,8 +404,24 @@ export function findPathWorld(
     rawPts[rawPts.length - 1] = { x: cx, z: cz };
   }
 
+  /** Steps from the cell before this one, when they lie on the stairs */
+  const climb = (i: number): GridPoint[] => {
+    const a = i === 0 ? startCell : cells[i - 1];
+    if (!cells[i] || isUp(a.x) === isUp(cells[i].x)) return [];
+    const link = nav.stairs.get(navIdx(nav, a.x, a.z))?.find((l) => l.to === navIdx(nav, cells[i].x, cells[i].z));
+    if (!link) return [];
+    const { foot, head } = link.stairs;
+    const above = { x: head.x + UP_DX, z: head.z };
+    const steps = link.up ? [foot, head, above] : [above, head, foot];
+    return i === 0 ? [{ x: a.x + 0.5, z: a.z + 0.5 }, ...steps] : steps;
+  };
   const simplified: GridPoint[] = [];
   for (let i = 0; i < rawPts.length; i++) {
+    const steps = climb(i);
+    if (steps.length || climb(i + 1).length) {
+      simplified.push(...steps, rawPts[i]);
+      continue;
+    }
     if (i === 0 || i === rawPts.length - 1) {
       simplified.push(rawPts[i]);
       continue;
@@ -541,6 +604,7 @@ export function getRoomCells(
   startX: number,
   startZ: number
 ): Set<string> {
+  const LOT = lotAt(isUp(startX));
   const inLot = (x: number, z: number) =>
     x >= LOT.minX && z >= LOT.minZ && x < LOT.maxX && z < LOT.maxZ;
   const result = new Set<string>();
@@ -634,6 +698,7 @@ export function getWallZoneCells(
   startX: number,
   startZ: number
 ): { cells: Set<string>; isExterior: boolean } {
+  const LOT = lotAt(isUp(startX));
   const inLot = (x: number, z: number) =>
     x >= LOT.minX && z >= LOT.minZ && x < LOT.maxX && z < LOT.maxZ;
   const visited = new Set<string>();
@@ -686,3 +751,14 @@ export function getWallZoneCells(
   return { cells: visited, isExterior: touchesOuterBorder };
 }
 
+
+const linked = new WeakMap<HouseLayout, boolean>();
+/** Can one go from floor to floor (or is there only one)? */
+export function floorsLinked(house: HouseLayout): boolean {
+  let ok = linked.get(house);
+  if (ok === undefined) {
+    ok = !hasUpper(house) || buildNavGrid(house).stairs.size > 0;
+    linked.set(house, ok);
+  }
+  return ok;
+}
