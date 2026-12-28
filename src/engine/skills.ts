@@ -2,10 +2,11 @@ import { CATALOG_MAP, SKILL_META } from '../data/catalog';
 import { TRAITS } from '../data/traits';
 import { SKILL_GUIDE, WRITING_MAP, WRITING_SITTING, WritingKind } from '../data/skills';
 import type { GameState, HouseLayout, PlacedFurniture, SimAction, SimCharacter, SimEmotionId, SimSkills, SkillKey } from '../types/game';
+import { canLearn } from './ageRules';
 import { addTally, finishedAction, hasPerk, withMood } from './dailyLife';
 import { getRelationship } from './gameLogic';
 import type { SimulationStepResult } from './gameLogic';
-import { awayPlace, isActionRunning, practicedSkill, toddlerXpForMinutes } from './gameTime';
+import { awayPlace, isActionRunning, practicedSkill } from './gameTime';
 import { ensureToddlerSkills, getSimAgeGroup, TODDLER_MAX_LEVEL, TODDLER_SKILL_META } from './lifecycle';
 import { findWalkableInteractionSpot } from './pathfinding';
 
@@ -85,13 +86,12 @@ export interface Practising {
 export function practising(sim: SimCharacter, sims: SimCharacter[]): Practising | null {
   const a = sim.currentAction;
   if (sim.isVisitor || !isActionRunning(a) || awayPlace(sim)) return null;
-  if (a.hobbyKind === 'toddler_practice' && a.toddlerSkill) {
+  if (getSimAgeGroup(sim) === 'toddler') {
+    if (!a.toddlerSkill) return null;
     const { level, xp } = ensureToddlerSkills(sim)[a.toddlerSkill];
     if (level >= TODDLER_MAX_LEVEL) return null;
-    // Toddlers get their points at the end, so the bar runs ahead towards them
-    const gain = toddlerXpForMinutes(level, Math.min(a.elapsedSec, a.durationSec), a.furnitureId ? 1.2 : 1);
     const { label, color } = TODDLER_SKILL_META[a.toddlerSkill];
-    return { simId: sim.id, label, color, level, pct: Math.min(100, xp + gain) };
+    return { simId: sim.id, label, color, level, pct: Math.min(100, xp) };
   }
   const skill = practicedSkill(a);
   if (!skill || studyPace(sim, a, sims) <= 0) return null;
@@ -131,7 +131,7 @@ export function studyPace(sim: SimCharacter, action: SimAction, sims: SimCharact
 
 /** Skills the mentor can pass on, the widest gap first */
 export const teachable = (mentor: SimCharacter, pupil: SimCharacter): SkillKey[] =>
-  SKILL_KEYS.filter((k) => skillLevel(mentor, k) >= skillLevel(pupil, k) + MENTOR_LEAD).sort(
+  SKILL_KEYS.filter((k) => canLearn(pupil, k) && skillLevel(mentor, k) >= skillLevel(pupil, k) + MENTOR_LEAD).sort(
     (a, b) => skillLevel(mentor, b) - skillLevel(pupil, b) - (skillLevel(mentor, a) - skillLevel(pupil, a))
   );
 

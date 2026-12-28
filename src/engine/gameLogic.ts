@@ -1,7 +1,9 @@
 import { formatDays, nextDayPhrase } from './weekdays';
 import { computeRoomIds, roomIdAt } from './rooms';
 import { venueHouse, venueOf } from '../data/venues';
-import { exchangeNumbers, leaveVenue, venueStep } from './venue';
+import { gaitOf, gaitPlace, gatherToddlers, LEVEL_NOTE, toddlerMay, toddlerPace, toddlersSpeak, waitsForOther } from './toddler';
+import { ageAllows } from './ageRules';
+import { exchangeNumbers, leaveVenue, onlineFriends, venueStep } from './venue';
 import { answerLetter, applyRemote, EVENT_KINDS, getContact, guestStay, neighbourSim, newsOf, visitorIdOf } from './contacts';
 import { CROP_SEASON, holidayOn, rollWeather, seasonOf } from './seasons';
 import { endScenario, SCENARIO_BONUS, scenarioExpired } from './scenarios';
@@ -1878,12 +1880,15 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
   const res = stepPlace(prev, realDtSec);
   // Somebody from the street may have become an acquaintance
   const events = [...res.events];
-  const state = res.state.visitingFriendId ? res.state : exchangeNumbers(res.state, events);
+  const met = onlineFriends(prev, res.state, gameMinutesFor(realDtSec, prev.speed), events);
+  const state = met.visitingFriendId ? met : exchangeNumbers(met, events);
   return state === res.state ? res : { ...res, state, events };
 }
 
-function stepPlace(prev: GameState, realDtSec: number): SimulationStepResult {
-  const res = stepWorld(prev, realDtSec);
+function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
+  if (input.speed === 0 || realDtSec <= 0) return stepWorld(input, realDtSec);
+  const prev = gatherToddlers(input);
+  const res = toddlersSpeak(prev, stepWorld(prev, realDtSec));
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
   const out = petsStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt);
@@ -2116,6 +2121,13 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       }
     }
 
+    // Walking practice: to and fro, the place follows from how long it has been going on
+    if (gaitOf(currentAction)) {
+      path = [];
+      targetX = x;
+      targetZ = z;
+    }
+
     // Ensure a valid A* path exists if Sim still needs to travel to target
     const distToGoal = Math.hypot(targetX - x, targetZ - z);
     if (distToGoal > 0.14 && path.length === 0) {
@@ -2123,13 +2135,12 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
     }
 
     // Follow collision-free A* waypoints smoothly!
-    // Toddlers walk at a cute wobbly pace that speeds up as their Walking skill improves (1..5)
     let isWalkingNow = false;
     if (path.length > 0) {
       const simWalkStage = getSimAgeGroup(sim);
       const walkSpeed =
         simWalkStage === 'toddler'
-          ? 1.15 + (getToddlerSkillLevel(sim, 'walking') - 1) * 0.16
+          ? toddlerPace(sim)
           : simWalkStage === 'elder'
           ? 1.6
           : 1.95;
@@ -2182,8 +2193,21 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       // Walk-only queued command finishes immediately upon arrival!
       if (currentAction.isWalkOnly) {
         advanceToNextQueued();
+      } else if (waitsForOther(sim, currentAction, prev.sims)) {
+        if (currentAction.lookAt) rotationY = Math.atan2(currentAction.lookAt.x - x, currentAction.lookAt.z - z);
       } else {
+      const gait = gaitOf(currentAction);
+      if (gait) {
+        const at = gaitPlace(currentAction, gait);
+        x = at.x;
+        z = at.z;
+        rotationY = at.rot;
+        // A target just ahead keeps the legs going
+        targetX = x + (gait.dir ? Math.sin(at.rot) * 0.2 : 0);
+        targetZ = z + (gait.dir ? Math.cos(at.rot) * 0.2 : 0);
+      }
       // Face target furniture (or looked-at TV) or partner Sim
+      else
       if (currentAction.lookAt) {
         rotationY = Math.atan2(currentAction.lookAt.x - x, currentAction.lookAt.z - z);
       } else if (currentAction.lookAtFurnitureId || currentAction.furnitureId) {
@@ -2219,6 +2243,19 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
             rotationY = Math.atan2(fdx, fdz);
             socialPartnerAngles.set(partner.id, Math.atan2(-fdx, -fdz));
           }
+        }
+      }
+
+      // Toddlers learn minute by minute too, best with a grown-up
+      const little = currentAction.toddlerSkill;
+      if (minutesTicked > 0 && little && currentAction.hobbyKind !== 'toddler_lesson') {
+        const teaching = currentAction.hobbyKind === 'teach_toddler';
+        const pupil = teaching ? prev.sims.find((s) => s.id === currentAction!.targetSimId) : sim;
+        if (pupil) {
+          const how = teaching ? 1.5 * (skills.parenting.level >= 5 ? 1.3 : 1) : currentAction.auto ? 0.15 : 0.5;
+          const toy = currentAction.lookAtFurnitureId || currentAction.furnitureId ? 1.2 : 1;
+          const xp = toddlerXpForMinutes(getToddlerSkillLevel(pupil, little), minutesTicked, how * toy);
+          toddlerSkillXpDeltas.set(pupil.id, [...(toddlerSkillXpDeltas.get(pupil.id) ?? []), { skill: little, xp }]);
         }
       }
 
@@ -2497,7 +2534,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
               .slice(0, 2);
             toddlerSkillXpDeltas.set(
               sim.id,
-              weakest.map((skill) => ({ skill, xp: toddlerXpForMinutes(known[skill].level, 30) }))
+              weakest.map((skill) => ({ skill, xp: toddlerXpForMinutes(known[skill].level, 60) }))
             );
             moodlets = appendMoodlet(moodlets, 'happy', 'День у садочку', currentDayTime, 5);
             events.push({
@@ -3306,15 +3343,6 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
             ) {
               const toddler = prev.sims.find((s) => s.id === currentAction!.targetSimId);
               const tSkill = currentAction.toddlerSkill;
-              const xpGain = toddlerXpForMinutes(
-                toddler ? getToddlerSkillLevel(toddler, tSkill) : 1,
-                currentAction.durationSec,
-                (currentAction.furnitureId ? 1.5 * 1.2 : 1.5) * (skills.parenting.level >= 5 ? 1.3 : 1)
-              );
-              const list = toddlerSkillXpDeltas.get(currentAction.targetSimId) ?? [];
-              list.push({ skill: tSkill, xp: xpGain });
-              toddlerSkillXpDeltas.set(currentAction.targetSimId, list);
-
               const teachNeedDelta: Partial<SimNeeds> =
                 tSkill === 'potty'
                   ? { bladder: 90, hygiene: 28, social: 14, comfort: 16 }
@@ -3353,15 +3381,6 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
             // Solo Toddler skill practice (potty, blocks, solo walking/talking/imagination)
             if (currentAction.hobbyKind === 'toddler_practice' && currentAction.toddlerSkill) {
               const tSkill = currentAction.toddlerSkill;
-              const xpGain = toddlerXpForMinutes(
-                getToddlerSkillLevel(sim, tSkill),
-                currentAction.durationSec,
-                currentAction.furnitureId ? 1.2 : 1
-              );
-              const list = toddlerSkillXpDeltas.get(sim.id) ?? [];
-              list.push({ skill: tSkill, xp: xpGain });
-              toddlerSkillXpDeltas.set(sim.id, list);
-
               feedbacks.push(
                 floatingText('tprac', x, 1.5, z, `+${TODDLER_SKILL_META[tSkill].label}`, TODDLER_SKILL_META[tSkill].color)
               );
@@ -3435,8 +3454,39 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       // Sims talk because they feel like it, not only when they are desperate; guests came for it
       const chatty = sim.venueRole ? 0.03 : timeOfDay >= 7 && timeOfDay < 23 && (!isVisiting || prev.venue) ? (isGuest(sim) ? 0.07 : 0.022 * (has(sim, 'loner') ? 0.2 : has(sim, 'friendly') ? 2 : has(sim, 'mischief') || has(sim, 'family') ? 1.5 : 1)) : 0;
       if (chatty > 0 && lowestNeed[1] >= 32 && Math.random() < dt * chatty) approachSomebody();
+      /** A toddler left alone plays with blocks, makes something up or babbles away */
+      const playAlone = () => {
+        const blocks = usable.furniture.find(
+          (f) => f.catalogId === 'toddler_blocks' && !prev.sims.some((o) => o.id !== sim.id && o.currentAction?.furnitureId === f.instanceId)
+        );
+        const skill = blocks && Math.random() < 0.6 ? 'thinking' : Math.random() < 0.5 ? 'imagination' : 'talking';
+        const prep = prepareActionStart(
+          { ...sim, x, z },
+          {
+            id: `${skill === 'thinking' ? 'toddler_blocks' : skill === 'talking' ? 'toddler_talk' : 'toddler_imagine'}_${Date.now()}`,
+            label: skill === 'thinking' ? 'Складає кубики' : skill === 'talking' ? 'Лепече' : 'Уявна гра',
+            furnitureId: skill === 'thinking' ? blocks!.instanceId : undefined,
+            targetX: x,
+            targetZ: z,
+            durationSec: 15,
+            elapsedSec: 0,
+            needEffects: { fun: 14 },
+            animation: 'play',
+            hobbyKind: 'toddler_practice',
+            toddlerSkill: skill,
+            auto: true,
+          },
+          navHouse,
+          prev.sims
+        );
+        currentAction = prep.action;
+        targetX = prep.targetX;
+        targetZ = prep.targetZ;
+        path = prep.path;
+      };
       // Free time: what this character likes
       const likesToDo = () => {
+        if (simStage === 'toddler') return playAlone();
         const free = pastime({ ...sim, x, z, needs }, prev, usable, (c) => fitsAge(c, simStage));
         if (!free) return;
         let act: SimAction;
@@ -3481,7 +3531,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
           const servedTable = usable.furniture.find(
             (f) => f.servedMeal && f.servedMeal.servingsLeft > 0 && !f.servedMeal.candlesLit
           );
-          if (servedTable && servedTable.servedMeal) {
+          if (servedTable && servedTable.servedMeal && (simStage !== 'toddler' || toddlerMay(sim, 'dining_table'))) {
             const spot = findWalkableInteractionSpot(navHouse, servedTable, x, z);
             const eatAct: SimAction = {
               id: `auto_eat_${Date.now()}`,
@@ -3521,6 +3571,8 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         // A lonely Sim looks for company
         if (!currentAction && pressing === 'social') approachSomebody();
         if (!currentAction) {
+          const suits = (cid: string, ia: { id: string; needEffects: Partial<SimNeeds> }) =>
+            (ia.needEffects[pressing] ?? 0) > 15 && !(simStage === 'toddler' && pressing === 'hunger') && ageAllows(sim, cid, ia.id, true);
           const candidates = usable.furniture
             .map((pf) => ({ pf, item: CATALOG_MAP[pf.catalogId] }))
             .filter(
@@ -3528,7 +3580,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
                 entry.item &&
                 !entry.item.isEasel &&
                 !entry.item.isGardenBed &&
-                entry.item.interactions.some((ia) => (ia.needEffects[pressing] ?? 0) > 15) &&
+                entry.item.interactions.some((ia) => suits(entry.pf.catalogId, ia)) &&
                 fitsAge(entry.pf.catalogId, simStage) &&
                 (SHARED_SEATS.test(entry.pf.catalogId) ||
                   !prev.sims.some((o) => o.id !== sim.id && o.currentAction?.furnitureId === entry.pf.instanceId))
@@ -3538,7 +3590,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
           if (beds.length > 0) candidates.splice(0, candidates.length, ...beds);
           if (candidates.length > 0) {
             const chosen = candidates[Math.floor(Math.random() * candidates.length)];
-            const interaction = chosen.item!.interactions.find((ia) => (ia.needEffects[pressing] ?? 0) > 15)!;
+            const interaction = chosen.item!.interactions.find((ia) => suits(chosen.pf.catalogId, ia))!;
             const tvSeat = findBestSeatFor(navHouse, chosen.pf, prev.sims, sim.id);
             const mountFurn = tvSeat ?? chosen.pf;
             const spot = findWalkableInteractionSpot(navHouse, mountFurn, x, z);
@@ -3812,9 +3864,9 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
           const extraNote =
             entry.skill === 'potty' && res.newLevel === 2
               ? 'Тепер малюк може ходити на горщик самостійно!'
-              : res.newLevel === 5
+              : res.newLevel === 5 && !LEVEL_NOTE[entry.skill]
               ? `Навичку «${meta.label}» повністю опановано!`
-              : meta.summary;
+              : LEVEL_NOTE[entry.skill]?.[res.newLevel - 1] ?? meta.summary;
           events.push({
             title: `${firstName}: ${meta.label} — рівень ${res.newLevel}/5!`,
             subtitle: extraNote,

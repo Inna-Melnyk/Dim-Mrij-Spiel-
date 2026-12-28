@@ -88,6 +88,8 @@ import {
   usableHouse,
 } from './engine/homeCare';
 import { VENUES } from './data/venues';
+import { ageAllows, canCode, canLearn } from './engine/ageRules';
+import { LEVEL_NOW, openSpot, TODDLER_TOPICS, toddlerMay, type ToddlerTopic } from './engine/toddler';
 import { inviteFromStreet, passerProblem, townsfolk, buskerAction, enterVenue, jobTitle, leaveVenue, orderActions, TREAT_PRICE, treatAction } from './engine/venue';
 import {
   buildSecondFloor,
@@ -403,6 +405,12 @@ const downstairs = {
   targetX: LOT_GATE_CELL.x + 0.5,
   targetZ: LOT_GATE_CELL.z - 0.5,
   path: [],
+};
+
+/** Free ones first, then those who are only passing the time, sleepers last */
+const busyness = (a: SimCharacter, b: SimCharacter) => {
+  const rank = (s: SimCharacter) => (!s.currentAction ? 0 : s.currentAction.auto ? 1 : s.currentAction.animation === 'sleep' ? 3 : 2);
+  return rank(a) - rank(b);
 };
 
 export default function App() {
@@ -1471,7 +1479,7 @@ export default function App() {
   const handleStartCodingProject = (furnitureId: string, projectType: ProgrammingProjectTypeId) => {
     const furn = activeHouse.furniture.find((f) => f.instanceId === furnitureId);
     const sim = activeSim;
-    if (!furn || !sim) return;
+    if (!furn || !sim || !canCode(sim)) return;
     const def = PROGRAMMING_PROJECTS.find((p) => p.id === projectType) ?? PROGRAMMING_PROJECTS[0];
     if (sim.skills.programming.level < def.minSkill) {
       pushToast('Потрібен вищий рівень', `Розвиньте Програмування до рівня ${def.minSkill}`, 'warning');
@@ -3376,10 +3384,9 @@ export default function App() {
         carerStage === 'infant' ||
         carerStage === 'toddler'
       ) {
-        carer = curState.sims.find((s) => {
-          if (s.isVisitor || s.id === baby.id) return false;
-          return requiresPickUp ? canPickUpBaby(s) : canComfortBabyInCrib(s);
-        });
+        carer = curState.sims
+          .filter((s) => !s.isVisitor && s.id !== baby.id && !awayPlace(s) && (requiresPickUp ? canPickUpBaby(s) : canComfortBabyInCrib(s)))
+          .sort(busyness)[0];
       }
       if (!carer) {
         pushToast(
@@ -3459,14 +3466,40 @@ export default function App() {
     [enqueueForSim, pushToast]
   );
 
+  /** A chat with a toddler who can talk already, whoever of the two begins it */
+  const handleToddlerChat = (adultId: string, toddlerId: string, topic: ToddlerTopic) => {
+    const { sims } = stateRef.current;
+    const adult = sims.find((s) => s.id === adultId);
+    const toddler = sims.find((s) => s.id === toddlerId);
+    if (!adult || !toddler) return;
+    soundEngine.playTap();
+    enqueueForSim(adultId, [
+      {
+        id: `soc_tod_${Date.now()}`,
+        label: `${topic.label} (${toddler.name.split(' ')[0]})`,
+        targetSimId: toddlerId,
+        targetX: toddler.x,
+        targetZ: toddler.z,
+        durationSec: 12,
+        elapsedSec: 0,
+        needEffects: { social: 22, fun: 10 },
+        animation: 'talk',
+        hobbyKind: 'teach_toddler',
+        toddlerSkill: 'talking',
+        toddlerTopic: topic.id,
+      },
+    ]);
+    setContextMenu(null);
+  };
+
   const handleTeachToddler = useCallback(
-    (toddlerId: string, skill: ToddlerSkillKey, furnitureId?: string) => {
+    (toddlerId: string, skill: ToddlerSkillKey, furnitureId?: string, teacherId = stateRef.current.selectedSimId) => {
       const curState = stateRef.current;
       const toddler = curState.sims.find((s) => s.id === toddlerId);
       if (!toddler) return;
 
       // Pick the active Sim if they are teen/adult/elder; otherwise pick an available parent/adult
-      let teacher = curState.sims.find((s) => s.id === curState.selectedSimId);
+      let teacher = curState.sims.find((s) => s.id === teacherId);
       const tStage = teacher ? getSimAgeGroup(teacher) : 'newborn';
       if (
         !teacher ||
@@ -3476,14 +3509,14 @@ export default function App() {
         tStage === 'toddler' ||
         tStage === 'child'
       ) {
-        teacher = curState.sims.find((s) => {
-          if (s.isVisitor || s.id === toddler.id) return false;
-          const st = getSimAgeGroup(s);
-          return st === 'young_adult' || st === 'adult' || st === 'elder' || st === 'teen';
-        });
+        teacher = curState.sims.filter((s) => !s.isVisitor && s.id !== toddler.id && !awayPlace(s) && canPickUpBaby(s)).sort(busyness)[0];
       }
       if (!teacher) {
-        pushToast('Потрібен дорослий', 'Оберіть дорослого або підлітка для навчання малюка', 'warning');
+        pushToast('Потрібен дорослий', 'Зараз удома немає нікого, хто б навчив малюка', 'warning');
+        return;
+      }
+      if (awayPlace(toddler) || toddler.currentAction?.animation === 'sleep') {
+        pushToast(`${toddler.name.split(' ')[0]} ${awayPlace(toddler) ? 'не вдома' : 'спить'}`, 'Вчитися можна, коли малюк удома й не спить', 'info');
         return;
       }
 
@@ -3495,25 +3528,6 @@ export default function App() {
         : skill === 'thinking'
         ? house.furniture.find((f) => f.catalogId === 'toddler_blocks')
         : undefined;
-
-      let teacherX: number;
-      let teacherZ: number;
-      let toddlerX = toddler.x;
-      let toddlerZ = toddler.z;
-
-      if (targetFurn) {
-        const spot = getInteractionSpot(targetFurn, house, toddler.x, toddler.z);
-        toddlerX = clampLotX(spot.x, 0.6);
-        toddlerZ = clampLotZ(spot.z, 0.6);
-        teacherX = clampLotX(spot.x + 0.55, 0.6);
-        teacherZ = clampLotZ(spot.z + 0.45, 0.6);
-      } else {
-        const dx = teacher.x - toddler.x;
-        const dz = teacher.z - toddler.z;
-        const dist = Math.hypot(dx, dz) || 1;
-        teacherX = clampLotX(toddler.x + (dx / dist) * 0.78, 0.6);
-        teacherZ = clampLotZ(toddler.z + (dz / dist) * 0.78, 0.6);
-      }
 
       const labels: Record<ToddlerSkillKey, string> = {
         walking: 'Вчити ходити',
@@ -3532,10 +3546,11 @@ export default function App() {
           {
             id: `teach_${skill}_${Date.now()}`,
             label: actionLabel,
-            furnitureId: targetFurn?.instanceId,
+            // The toddler sits down at it; engine/toddler.ts brings both together
+            lookAtFurnitureId: targetFurn?.instanceId,
             targetSimId: toddler.id,
-            targetX: teacherX,
-            targetZ: teacherZ,
+            targetX: toddler.x,
+            targetZ: toddler.z,
             durationSec: 5,
             elapsedSec: 0,
             needEffects: { social: 18, fun: 12 },
@@ -3547,27 +3562,8 @@ export default function App() {
         actionLabel
       );
 
-      // Walk the toddler into position to learn alongside the parent
-      if (targetFurn) {
-        enqueueForSim(
-          toddler.id,
-          [
-            {
-              id: `toddler_learn_${skill}_${Date.now()}`,
-              label: `Вчиться: ${TODDLER_SKILL_META[skill].label}`,
-              furnitureId: targetFurn.instanceId,
-              targetX: toddlerX,
-              targetZ: toddlerZ,
-              durationSec: 5,
-              elapsedSec: 0,
-              needEffects: skill === 'potty' ? { bladder: 35 } : { fun: 14, social: 14 },
-              animation: skill === 'potty' ? 'sit' : 'play',
-            },
-          ],
-          `Вчиться: ${TODDLER_SKILL_META[skill].label}`
-        );
-      }
-
+      if (teacher.id !== curState.selectedSimId && teacher.currentAction)
+        pushToast(`${teacher.name.split(' ')[0]} підійде трохи згодом`, 'Спершу закінчить свою справу', 'info');
       setContextMenu(null);
     },
     [enqueueForSim, pushToast]
@@ -3581,6 +3577,11 @@ export default function App() {
       const house = getActiveHouse(curState);
       const furn = furnitureId ? house.furniture.find((f) => f.instanceId === furnitureId) : undefined;
       const spot = furn ? getInteractionSpot(furn, house, toddler.x, toddler.z) : { x: toddler.x, z: toddler.z };
+      const across = skill === 'walking' ? (openSpot(house, spot, { x: spot.x, z: spot.z + 1 }, 1.4) ?? undefined) : undefined;
+      if (skill === 'walking' && !across) {
+        pushToast('Тут затісно', 'Для перших кроків потрібне вільне місце на підлозі', 'info');
+        return;
+      }
 
       const labels: Record<ToddlerSkillKey, string> = {
         walking: 'Тренуватися ходити',
@@ -3590,7 +3591,7 @@ export default function App() {
         imagination: 'Уявна гра',
       };
       const animMap: Record<ToddlerSkillKey, SimAction['animation']> = {
-        walking: 'walk',
+        walking: 'idle',
         talking: 'talk',
         potty: 'sit',
         thinking: 'play',
@@ -3631,13 +3632,14 @@ export default function App() {
             animation: animMap[skill],
             hobbyKind: 'toddler_practice',
             toddlerSkill: skill,
+            lookAt: across,
           },
         ],
         labels[skill]
       );
       setContextMenu(null);
     },
-    [enqueueForSim]
+    [enqueueForSim, pushToast]
   );
 
   // Selected furniture edits in Build Mode
@@ -3993,7 +3995,7 @@ export default function App() {
     const desk =
       (preferredFurnId ? house.furniture.find((f) => f.instanceId === preferredFurnId) : undefined) ??
       house.furniture.find((f) => f.catalogId === 'school_desk') ??
-      house.furniture.find((f) => studyIds.includes(f.catalogId));
+      house.furniture.find((f) => studyIds.includes(f.catalogId) && (canCode(sim) || f.catalogId !== 'desk_computer'));
     const spot = desk ? getInteractionSpot(desk, house, sim.x, sim.z) : { x: sim.x, z: sim.z };
     soundEngine.playTap();
     enqueueForSim(
@@ -4025,6 +4027,10 @@ export default function App() {
     const stage = getSimAgeGroup(sim);
     if (stage !== 'child' && stage !== 'teen') return;
     const proj = SCHOOL_PROJECTS.find((p) => p.id === projectKind) ?? SCHOOL_PROJECTS[0];
+    if (!canLearn(sim, proj.skill)) {
+      refuse(sim, 'ще рано для програмування', 'Такий проєкт роблять у старшій школі');
+      return;
+    }
     if (sim.school?.projectKind && sim.school.projectProgress >= 100) {
       refuse(sim, 'проєкт уже готовий', 'Здасть його на наступному уроці');
       return;
@@ -4034,7 +4040,7 @@ export default function App() {
     const desk =
       (preferredFurnId ? house.furniture.find((f) => f.instanceId === preferredFurnId) : undefined) ??
       house.furniture.find((f) => f.catalogId === 'school_desk') ??
-      house.furniture.find((f) => studyIds.includes(f.catalogId));
+      house.furniture.find((f) => studyIds.includes(f.catalogId) && (canCode(sim) || f.catalogId !== 'desk_computer'));
     const spot = desk ? getInteractionSpot(desk, house, sim.x, sim.z) : { x: sim.x, z: sim.z };
     soundEngine.playTap();
     const label = `Проєкт: ${proj.label}`;
@@ -5334,8 +5340,27 @@ export default function App() {
           locked: (activeSim && sportLock(activeSim, ia)) ?? undefined,
           onSelect: () => handleRunInteraction(furnId, ia),
         });
+        const askFood = (kid: SimCharacter) =>
+          ['Поплакати, бо голодно', '«Ням-ням!»', '«Хочу їсти!»', 'Попросити поїсти', 'Попросити щось смачне'][getToddlerSkillLevel(kid, 'talking') - 1];
+        /** Subjects open up as the toddler learns to talk */
+        const toddlerTalkNode = (adult: SimCharacter, kid: SimCharacter, active: SimCharacter): PieNode => {
+          const talk = getToddlerSkillLevel(kid, 'talking');
+          return {
+            id: 'toddler_talk_about',
+            label: 'Поговорити…',
+            icon: '💬',
+            locked: talk < 3 ? 'Мовлення р.3' : !canPickUpBaby(adult) ? 'Зі старшими' : kid.id !== active.id && kid.currentAction?.animation === 'sleep' ? 'Спить' : undefined,
+            children: TODDLER_TOPICS.map((t) => ({
+              id: `tod_${t.id}`,
+              label: t.label,
+              icon: t.icon,
+              locked: talk < t.level ? `Мовлення р.${t.level}` : undefined,
+              onSelect: () => handleToddlerChat(adult.id, kid.id, t),
+            })),
+          };
+        };
         const sortedInteractions = (list: FurnitureInteraction[]) =>
-          [...list].sort((a, b) => interactionGroup(a) - interactionGroup(b));
+          list.filter((ia) => !activeSim || !liveFurn || ageAllows(activeSim, liveFurn.catalogId, ia.id)).sort((a, b) => interactionGroup(a) - interactionGroup(b));
 
         const trouble = contextMenu.kind === 'furniture' && liveFurn ? outOfOrder(state, liveFurn) : null;
         const due = visiting ? 0 : billDue(state);
@@ -5436,6 +5461,18 @@ export default function App() {
                 onSelect: () => order(orderActions(venueId, o, activeSim, activeHouse, state.sims)),
               });
           }
+        } else if (
+          contextMenu.kind === 'furniture' &&
+          liveFurn &&
+          liveItem &&
+          activeSim &&
+          getSimAgeGroup(activeSim) === 'toddler' &&
+          !liveItem.isFridge &&
+          !liveItem.isStove &&
+          liveFurn.catalogId !== 'toddler_potty' &&
+          !toddlerMay(activeSim, liveFurn.catalogId)
+        ) {
+          info = 'Малюкові ще зарано';
         } else if (contextMenu.kind === 'furniture' && liveFurn && liveItem && activeSim) {
           if (liveItem.isMailbox && due) nodes.push(payNode);
           if (liveFurn.catalogId === 'pet_bowl') {
@@ -5601,6 +5638,9 @@ export default function App() {
               infoColor = '#bef264';
               if (!visiting) nodes.push({ id: 'harvest', label: 'Зібрати', hint: `+§${gs.value}`, icon: '🧺', tone: 'money', onSelect: () => handleHarvestGarden(fid) });
             }
+          } else if (liveItem.isComputer && !canCode(activeSim)) {
+            info = 'Чат, ігри та знайомства. Код — зі старшої школи';
+            nodes.push(...sortedInteractions(liveItem.interactions).map((ia) => furnNode(fid, ia)));
           } else if (liveItem.isComputer) {
             const cs = liveFurn.computerState;
             info = `Програмування р.${skills.programming.level}`;
@@ -5634,10 +5674,10 @@ export default function App() {
             if (cs && cs.progress < 100) nodes.push({ id: 'code_clear', label: 'Видалити проєкт', tone: 'danger', onSelect: () => handleClearCodingProject(fid) });
           } else if (liveItem.isFridge || liveItem.isStove) {
             if (getSimAgeGroup(activeSim) === 'toddler') {
-              info = 'Малюк ще не готує сам';
+              info = 'Малюк ще не готує: нагодує хтось старший';
               nodes.push({
                 id: 'toddler_ask_food',
-                label: 'Попросити поїсти',
+                label: askFood(activeSim),
                 icon: '🥣',
                 tone: 'skill',
                 title: 'Дорослий підійде й погодує малюка',
@@ -5802,7 +5842,7 @@ export default function App() {
 
           const learner = !visiting && !['newborn', 'infant', 'toddler'].includes(getSimAgeGroup(activeSim));
           const studyNodes = (course: boolean): PieNode[] =>
-            SKILL_KEYS.filter((k) => skillLevel(activeSim, k) < MAX_SKILL).map((k) => {
+            SKILL_KEYS.filter((k) => canLearn(activeSim, k) && skillLevel(activeSim, k) < MAX_SKILL).map((k) => {
               const price = coursePrice(skillLevel(activeSim, k));
               return {
                 id: `study_${k}`,
@@ -5814,9 +5854,9 @@ export default function App() {
             });
           if (learner && ['bookshelf_tall', 'wall_shelf_books'].includes(liveFurn.catalogId))
             nodes.push({ id: 'textbook', label: 'Підручник…', icon: '📘', tone: 'skill', children: studyNodes(false) });
-          if (learner && liveItem.isComputer)
+          if (learner && liveItem.isComputer && canCode(activeSim))
             nodes.push({ id: 'course', label: 'Онлайн-курс…', icon: '🎓', tone: 'skill', children: studyNodes(true) });
-          if (learner && (liveItem.isComputer || liveFurn.catalogId === 'desk_simple')) {
+          if (learner && ((liveItem.isComputer && canCode(activeSim)) || liveFurn.catalogId === 'desk_simple')) {
             const draft = activeSim.writing;
             const write = (kind: keyof typeof WRITING_MAP) => {
               soundEngine.playTap();
@@ -5948,7 +5988,7 @@ export default function App() {
             'cafe_table',
             'bookshelf_tall',
           ];
-          if (STUDY_FURN_IDS.includes(liveFurn.catalogId) && !visiting && activeSim) {
+          if (STUDY_FURN_IDS.includes(liveFurn.catalogId) && !visiting && activeSim && (!liveItem.isComputer || canCode(activeSim))) {
             const activeSt = getSimAgeGroup(activeSim);
             if (activeSt === 'child' || activeSt === 'teen') {
               const sc = ensureSchoolProgress(activeSim);
@@ -5975,6 +6015,7 @@ export default function App() {
                       label: `${p.icon} ${p.label}`,
                       hint: isCur ? `${sc.projectProgress}%` : '+50%',
                       tone: 'skill' as PieTone,
+                      locked: canLearn(activeSim, p.skill) ? undefined : 'Старша школа',
                       onSelect: () => handleWorkSchoolProject(activeSim.id, p.id, fid),
                     };
                   }),
@@ -6065,7 +6106,7 @@ export default function App() {
                 : 'Малюк потребує турботи дорослих';
             infoColor = '#f9a8d4';
           } else if (selfStage === 'toddler') {
-            info = 'Розвиток малюка';
+            info = `${LEVEL_NOW.walking[getToddlerSkillLevel(activeSim, 'walking') - 1]} · ${LEVEL_NOW.talking[getToddlerSkillLevel(activeSim, 'talking') - 1]}`;
             infoColor = '#34d399';
             nodes.push(
               {
@@ -6074,11 +6115,12 @@ export default function App() {
                 hint: `р.${getToddlerSkillLevel(activeSim, 'walking')}/5`,
                 icon: '👣',
                 tone: 'skill',
+                locked: getToddlerSkillLevel(activeSim, 'walking') < 2 ? 'Спершу з дорослим' : undefined,
                 onSelect: () => handleToddlerPractice(activeSim.id, 'walking'),
               },
               {
                 id: 'self_toddler_talk',
-                label: 'Вчити слова',
+                label: getToddlerSkillLevel(activeSim, 'talking') < 2 ? 'Лепетати' : 'Повторювати слова',
                 hint: `р.${getToddlerSkillLevel(activeSim, 'talking')}/5`,
                 icon: '🗣️',
                 tone: 'skill',
@@ -6134,6 +6176,7 @@ export default function App() {
                     label: `${p.icon} ${p.label}`,
                     hint: sc.projectKind === p.id ? `${sc.projectProgress}%` : '+50%',
                     tone: 'skill' as PieTone,
+                    locked: canLearn(activeSim, p.skill) ? undefined : 'Старша школа',
                     onSelect: () => handleWorkSchoolProject(activeSim.id, p.id),
                   })),
                 }
@@ -6274,7 +6317,9 @@ export default function App() {
             const talkLvl = getToddlerSkillLevel(liveTargetSim, 'talking');
             const pottyLvl = getToddlerSkillLevel(liveTargetSim, 'potty');
             const imagLvl = getToddlerSkillLevel(liveTargetSim, 'imagination');
+            info = `${LEVEL_NOW.walking[walkLvl - 1]} · ${LEVEL_NOW.talking[talkLvl - 1]}`;
             nodes.push(
+              toddlerTalkNode(activeSim, liveTargetSim, activeSim),
               {
                 id: 'teach_walk',
                 label: 'Вчити ходити',
@@ -6371,37 +6416,37 @@ export default function App() {
               info = 'Малюк ще замалий для самостійного спілкування';
             }
           } else if (activeStage === 'toddler') {
-            nodes.push(
-              {
-                id: 'toddler_ask_talk',
-                label: 'Попросити навчити говорити',
-                hint: `р.${getToddlerSkillLevel(activeSim, 'talking')}/5`,
-                icon: '🗣️',
-                tone: 'skill',
-                onSelect: () => handleTeachToddler(activeSim.id, 'talking'),
-              },
-              {
-                id: 'toddler_ask_walk',
-                label: 'Попросити навчити ходити',
-                hint: `р.${getToddlerSkillLevel(activeSim, 'walking')}/5`,
-                icon: '👣',
-                tone: 'skill',
-                onSelect: () => handleTeachToddler(activeSim.id, 'walking'),
-              },
-              {
-                id: 'toddler_ask_potty',
-                label: 'Попросити на горщик',
-                hint: `р.${getToddlerSkillLevel(activeSim, 'potty')}/5`,
-                icon: '🚽',
-                onSelect: () => handleTeachToddler(activeSim.id, 'potty'),
-              },
-              {
-                id: 'toddler_ask_feed',
-                label: 'Попросити поїсти',
-                icon: '🥣',
-                onSelect: () => handleBabyCare(activeSim.id, 'feed'),
-              }
-            );
+            const talk = getToddlerSkillLevel(activeSim, 'talking');
+            const grown = canPickUpBaby(liveTargetSim);
+            info = `${LEVEL_NOW.walking[getToddlerSkillLevel(activeSim, 'walking') - 1]} · ${LEVEL_NOW.talking[talk - 1]}`;
+            if (grown)
+              nodes.push(
+                toddlerTalkNode(liveTargetSim, activeSim, activeSim),
+                { id: 'toddler_ask_feed', label: askFood(activeSim), icon: '🥣', onSelect: () => handleBabyCare(activeSim.id, 'feed', liveTargetSim.id) },
+                { id: 'toddler_ask_hug', label: talk >= 2 ? '«На ручки!»' : 'Тягнути рученята', icon: '🤗', onSelect: () => handleBabyCare(activeSim.id, 'coo', liveTargetSim.id) },
+                {
+                  id: 'toddler_ask_walk',
+                  label: 'Вчитися ходити разом',
+                  hint: `р.${getToddlerSkillLevel(activeSim, 'walking')}/5`,
+                  icon: '👣',
+                  tone: 'skill',
+                  onSelect: () => handleTeachToddler(activeSim.id, 'walking', undefined, liveTargetSim.id),
+                },
+                {
+                  id: 'toddler_ask_talk',
+                  label: 'Вчитися говорити разом',
+                  hint: `р.${talk}/5`,
+                  icon: '🗣️',
+                  tone: 'skill',
+                  onSelect: () => handleTeachToddler(activeSim.id, 'talking', undefined, liveTargetSim.id),
+                },
+                {
+                  id: 'toddler_ask_potty',
+                  label: talk >= 2 ? 'Попросити на горщик' : 'Показати на горщик',
+                  icon: '🚽',
+                  onSelect: () => handleTeachToddler(activeSim.id, 'potty', undefined, liveTargetSim.id),
+                }
+              );
           } else {
             const householdCount = state.sims.filter((s) => !s.isVisitor).length;
             if (!visiting && !liveTargetSim.isVisitor && !activeSim.isVisitor) {

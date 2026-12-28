@@ -7,6 +7,7 @@ import { computeRoomIds } from '../engine/rooms';
 import { isRoofRectSupported, ROOF_POST_RE, roofCoversRoom } from '../engine/roofSupport';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { awayPlace } from '../engine/gameTime';
+import { crawlsNow, gaitOf } from '../engine/toddler';
 import { FRONT_WALK_Z, Passer, StreetLife } from '../three/streetLife';
 import { GateVehicles } from '../three/gateVehicles';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -4493,6 +4494,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const isInfant = simAge === 'infant';
         const isBabyStage = isNewborn || isInfant;
         const canInfantCrawl = isInfant && (sim.infantMilestones ?? []).includes('crawl');
+        // Not steady on the feet yet: crawls, and sits on the floor instead of standing about
+        const little = simAge === 'toddler';
+        const crawling = little && isMoving && crawlsNow(sim, elapsed + simIdx * 3);
+        const gait = little ? gaitOf(sim.currentAction) : null;
+        if (little && !isMoving && !activeFurn) {
+          const steady = sim.toddlerSkills?.walking?.level ?? 1;
+          if (gait ? !gait.dir && !gait.far && steady <= 2 : steady === 1 && /^(idle|listen|walk)$/.test(kind)) kind = 'floor';
+          else if (gait) kind = gait.far ? 'jump' : 'idle';
+        }
         const activeBabyCare = isBabyStage ? activeBabyCareByBabyId.get(sim.id) : undefined;
         let isHeldInArms = false;
         let isLyingInCrib = false;
@@ -4558,6 +4568,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           isSleepingOnPillow = true;
         };
 
+        if (crawling) {
+          // The body lies ahead of the feet: keep its middle where the Sim is
+          posX -= Math.sin(rotY) * 0.4;
+          posZ -= Math.cos(rotY) * 0.4;
+          posY += 0.155;
+          liePitch = Math.PI / 2 - 0.05;
+        }
         if (isBabyStage) {
           const preferredCribId = isNewborn ? 'baby_bassinet' : 'baby_crib';
           const fallbackCribId = isNewborn ? 'baby_crib' : 'baby_bassinet';
@@ -5059,6 +5076,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               ? 'baby_asleep'
               : 'baby_awake'
             : 'baby_crawl';
+        } else if (crawling) {
+          kind = 'baby_crawl';
+        } else if (careKind && p.sims.find((o) => o.id === sim.currentAction?.targetSimId)?.appearance.ageGroup === 'toddler') {
+          kind = 'helplittle';
         } else if (careKind) {
           kind =
             careKind === 'feed' || careKind === 'first_food'
@@ -5100,7 +5121,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             wet: Boolean(entry.wet), furnitureId: activeFurn?.instanceId, catalogId: activeFurn?.catalogId,
             partner: speaksTo?.targetSimId, tone: speaksTo?.tone, skill: sim.skills.music?.level ?? 1,
             asleep: isSimSleeping, selected: sim.id === p.selectedSimId, visitor: sim.isVisitor,
-            unhappy: isBabyStage && !activeBabyCare && Math.min(sim.needs.hunger, sim.needs.hygiene, sim.needs.energy, sim.needs.social) < 35,
+            speech: little ? (sim.toddlerSkills?.talking?.level ?? 1) : undefined,
+            unhappy: (isBabyStage || little) && !activeBabyCare && sim.currentAction?.hobbyKind !== 'toddler_lesson' && Math.min(sim.needs.hunger, sim.needs.hygiene, sim.needs.energy, sim.needs.social) < 35,
           });
         }
         const pose = poseFor(kind, {
@@ -5788,8 +5810,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               aria-label={`${s.label}: рівень ${s.level + 1}`}
               aria-valuenow={Math.floor(s.pct)}
               style={{ visibility: 'hidden' }}
-              className="absolute top-0 left-0 flex items-center gap-1.5 h-6 px-2 rounded-full bg-[#101b1a]/92 border border-white/25 shadow-lg text-[12px] leading-none font-extrabold text-white tabular-nums will-change-transform"
+              className="absolute top-0 left-0 px-2.5 py-1 rounded-xl bg-[#101b1a]/92 border border-white/25 shadow-lg text-[12px] leading-none font-extrabold text-white tabular-nums will-change-transform"
             >
+              <div className="mb-1 text-center text-[11px] font-bold whitespace-nowrap">{s.label}</div>
+              <div className="flex items-center justify-center gap-1.5">
               <span>{s.level}</span>
               {/* A new key per level: the bar starts again from the left instead of running back */}
               <span key={`${s.label}${s.level}`} className="block w-16 h-2.5 rounded-full bg-white/20 overflow-hidden">
@@ -5799,6 +5823,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
                 />
               </span>
               <span className="text-white/65">{s.level + 1}</span>
+              </div>
             </div>
           ))}
         </div>

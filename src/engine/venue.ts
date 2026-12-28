@@ -5,7 +5,7 @@ import { OUTING_MAP } from '../data/outings';
 import { VENUES, venueHouse, venueKey, type VenueDef, type VenueId, type VenueJob, type VenueOrder } from '../data/venues';
 import type { FriendProfile, GameState, HouseLayout, PlacedFurniture, SimAction, SimCharacter } from '../types/game';
 import { neighbourSim, visitorIdOf } from './contacts';
-import { leavesWithin, withMood } from './dailyLife';
+import { finishedAction, leavesWithin, withMood } from './dailyLife';
 import { enqueueSimActions, getRelationship, syncFriend, welcomeGuest, type SimulationStepResult } from './gameLogic';
 import { getSimAgeGroup } from './lifecycle';
 import { LOT_GATE_CELL } from './lot';
@@ -468,6 +468,15 @@ export function inviteFromStreet(state: GameState, townieId: string): GameState 
   return { ...state, sims: [...state.sims, welcomeGuest(friend, nowOf(state) + 1.5, state.house, state.sims)] };
 }
 
+const HOMES = ['lot_river_1', 'lot_park_1', 'lot_quay_3'];
+const asFriend = (t: Townie, n: number, tagline: string): FriendProfile => ({
+  ...t,
+  tagline,
+  friendship: 0,
+  house: { ...buildReadyHome(HOMES[n % HOMES.length])!, name: `Дім: ${first(t)}` },
+  giftsSent: 0,
+});
+
 /** Whoever has become an acquaintance leaves a phone number */
 export function exchangeNumbers(state: GameState, events: SimulationStepResult['events']): GameState {
   let next = state;
@@ -479,15 +488,11 @@ export function exchangeNumbers(state: GameState, events: SimulationStepResult['
       (m) => getRelationship(next.relationships, m.id, s.id).friendship >= FRIEND_STAGE.acquaintance
     );
     if (!met) continue;
-    const homes = ['lot_river_1', 'lot_park_1', 'lot_quay_3'];
-    const house = { ...buildReadyHome(homes[next.friends.length % homes.length])!, name: `Дім: ${first(townie)}` };
-    const friend: FriendProfile = {
-      ...townie,
-      tagline: next.venue ? `Знайомство: ${OUTING_MAP[next.venue.id].name}` : 'Знайомство на вулиці',
-      friendship: 0,
-      house,
-      giftsSent: 0,
-    };
+    const friend = asFriend(
+      townie,
+      next.friends.length,
+      next.venue ? `Знайомство: ${OUTING_MAP[next.venue.id].name}` : 'Знайомство на вулиці'
+    );
     next = {
       ...next,
       friends: syncFriend([...next.friends, friend], friend.id, next.relationships),
@@ -498,6 +503,46 @@ export function exchangeNumbers(state: GameState, events: SimulationStepResult['
       subtitle: `${first(met)} має новий номер у телефоні`,
       kind: 'reward',
     });
+  }
+  return next;
+}
+
+/** New friends found and kept through the computer: pupils write to others of their own age */
+export function onlineFriends(before: GameState, state: GameState, dt: number, events: SimulationStepResult['events']): GameState {
+  let next = state;
+  for (const s of state.sims) {
+    const act = s.isVisitor ? undefined : before.sims.find((o) => o.id === s.id)?.currentAction;
+    const meets = act?.id.startsWith('meet_peer');
+    if (!meets && !act?.id.startsWith('chat_friends')) continue;
+    const age = getSimAgeGroup(s);
+    if ((age !== 'child' && age !== 'teen') || !finishedAction(before.sims.find((o) => o.id === s.id), s, dt)) continue;
+    const bond = (friendId: string, friendship: number) => {
+      const rel = { ...getRelationship(next.relationships, s.id, visitorIdOf(friendId)), friendship, updatedAt: Date.now() };
+      const relationships = [...next.relationships.filter((r) => r.pairKey !== rel.pairKey), rel];
+      next = { ...next, relationships, friends: syncFriend(next.friends, friendId, relationships) };
+    };
+    if (!meets) {
+      // The chat goes on with somebody they know, a little closer each time
+      const pals = next.friends.filter((f) => f.appearance.ageGroup === age);
+      const pal = pals[Math.floor(Math.random() * pals.length)];
+      const had = pal && getRelationship(next.relationships, s.id, visitorIdOf(pal.id)).friendship;
+      if (pal && had! >= 0 && had! < 60) bond(pal.id, Math.min(60, had! + 3));
+      continue;
+    }
+    if (next.friends.length >= MAX_FRIENDS) {
+      events.push({ title: 'Записник повний', subtitle: `${first(s)}: немає місця для нового контакту`, kind: 'warning' });
+      continue;
+    }
+    const found = next.townsfolk?.find((t) => t.appearance.ageGroup === age);
+    const base = createNewSim([], 'none');
+    const peer: Townie = found ?? { id: `town_${stamp()}_o`, name: base.name, appearance: randomLook({ ...base.appearance, ageGroup: age }) };
+    next = {
+      ...next,
+      friends: [...next.friends, asFriend(peer, next.friends.length, 'Знайомство в мережі')],
+      townsfolk: next.townsfolk?.filter((t) => t.id !== peer.id),
+    };
+    bond(peer.id, FRIEND_STAGE.acquaintance + 3);
+    events.push({ title: `Нове знайомство: ${peer.name}`, subtitle: `${first(s)} має нового друга в чаті`, kind: 'reward' });
   }
   return next;
 }

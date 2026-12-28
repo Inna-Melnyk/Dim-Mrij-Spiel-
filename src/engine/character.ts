@@ -2,6 +2,7 @@
  * What a character makes of a Sim: how they spend free time, how they feel without any reason from
  * outside, how a mood changes their pace and what they agree to do.
  */
+import { ageAllows } from './ageRules';
 import { CATALOG_MAP } from '../data/catalog';
 import { FeelingId, FEELINGS, MOOD_ACTS, MoodAct, TOPIC_HABITS, TRAIT_IDS, TRAITS } from '../data/traits';
 import {
@@ -200,6 +201,7 @@ export function pastime(
     const outside = !house.floorTiles[`${f.gridX},${f.gridZ}`];
     if (outside && (rain || night)) continue;
     for (const it of item.interactions) {
+      if (!ageAllows(s, f.catalogId, it.id, true)) continue;
       if (WET.test(it.id) && seasonOf(g.day) !== 'summer') continue;
       if (LOUD.test(it.id) && night) continue;
       if ((it.moneyDelta ?? 0) < 0 || (it.needEffects.energy ?? 0) < -s.needs.energy / 3) continue;

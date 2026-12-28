@@ -1,3 +1,4 @@
+import { canLearn } from '../engine/ageRules';
 import { CareerId, GameState, SimCharacter, SimEmotionId, SkillKey } from '../types/game';
 import { SKILL_META } from './catalog';
 import { TOWN_LOTS } from './town';
@@ -138,7 +139,7 @@ export const WISHES: WishDef[] = [
     label: (w) => `Розвинути навичку: ${w.subjectName}`,
     weight: (s) => (getSimAgeGroup(s) !== 'toddler' ? 2 : 0),
     subject: (s) => {
-      const list = (Object.keys(s.skills) as SkillKey[]).filter((k) => s.skills[k].level < 7 && k !== 'parenting');
+      const list = (Object.keys(s.skills) as SkillKey[]).filter((k) => s.skills[k].level < 7 && k !== 'parenting' && canLearn(s, k));
       const k = oneOf(list);
       return k ? { id: `${k}:${s.skills[k].level + 1}`, name: `${SKILL_META[k].label} ${s.skills[k].level + 1}` } : null;
     },

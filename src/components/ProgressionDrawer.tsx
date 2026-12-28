@@ -1,3 +1,4 @@
+import { canLearn } from '../engine/ageRules';
 import { formatDays } from '../engine/weekdays';
 import { pad2, PERF, promotionCheck } from '../engine/career';
 import React, { useEffect, useState } from 'react';
@@ -305,6 +306,7 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
                     const prog = isCur ? schoolProgress.projectProgress : 0;
                     const ready = isCur && prog >= 100;
                     const skillMeta = SKILL_META[proj.skill];
+                    const early = !canLearn(activeSim, proj.skill);
                     return (
                       <div
                         key={proj.id}
@@ -342,7 +344,7 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
                         )}
                         <button
                           type="button"
-                          disabled={ready || !onWorkSchoolProject}
+                          disabled={ready || early || !onWorkSchoolProject}
                           onClick={() => onWorkSchoolProject?.(activeSim.id, proj.id)}
                           className={`w-full min-h-[34px] rounded-lg text-xs font-semibold transition-colors ${
                             ready
@@ -352,6 +354,8 @@ export const ProgressionDrawer: React.FC<ProgressionDrawerProps> = ({
                         >
                           {ready
                             ? 'Готовий! Віднесіть на наступний урок'
+                            : early
+                            ? 'Зі старшої школи'
                             : isCur
                             ? 'Продовжити проєкт (+50%)'
                             : 'Почати проєкт (+50%)'}

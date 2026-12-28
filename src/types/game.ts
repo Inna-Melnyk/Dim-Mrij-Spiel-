@@ -534,6 +534,7 @@ export interface SimAction {
     | 'baby_care'
     | 'teach_toddler'
     | 'toddler_practice'
+    | 'toddler_lesson'
     | 'school_day'
     | 'daycare'
     | 'escort'
@@ -563,6 +564,10 @@ export interface SimAction {
   babyCareKind?: BabyCareKind;
   toddlerSkill?: ToddlerSkillKey;
   toddlerSkillXp?: number;
+  /** What a chat with a toddler is about (engine/toddler.ts) */
+  toddlerTopic?: string;
+  /** The toddler has been called for it already */
+  called?: boolean;
   schoolProjectKind?: SchoolProjectKind;
   chainId?: string;
   carryProp?: 'ingredients' | 'plate';
