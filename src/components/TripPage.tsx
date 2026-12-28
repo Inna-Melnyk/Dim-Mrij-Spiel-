@@ -11,7 +11,8 @@ import { SimPortrait } from '../ui/hud/SimPortrait';
 
 const isOpen = (o: OutingDef, h: number) => h >= o.open && h + o.minutes / 60 <= o.close + 0.01;
 
-const lasts = (min: number) => [Math.floor(min / 60) ? `${Math.floor(min / 60)} год` : '', min % 60 ? `${min % 60} хв` : ''].join(' ').trim();
+const lasts = (min: number) =>
+  [Math.floor(min / 60) ? `${Math.floor(min / 60)} год` : '', min % 60 ? `${min % 60} хв` : ''].join(' ').trim();
 
 interface Props {
   state: GameState;
@@ -46,10 +47,18 @@ export const TripPage: React.FC<Props> = ({ state, activeSim, onGo }) => {
               <span className="text-[13px] font-bold leading-tight">{o.name}</span>
               <span className="text-[11px] text-slate-300">
                 {open ? (
-                  <>
-                    {o.price ? <b className="text-amber-300 font-mono-num">§{o.price}</b> : <b className="text-emerald-300">Безкоштовно</b>} ·{' '}
-                    {lasts(o.minutes)}
-                  </>
+                  o.live ? (
+                    <b className="text-sky-300">Йдете разом</b>
+                  ) : (
+                    <>
+                      {o.price ? (
+                        <b className="text-amber-300 font-mono-num">§{o.price}</b>
+                      ) : (
+                        <b className="text-emerald-300">Безкоштовно</b>
+                      )}{' '}
+                      · {lasts(o.minutes)}
+                    </>
+                  )
                 ) : (
                   `Відчинено ${hour(o.open)}–${hour(o.close)}`
                 )}
@@ -85,7 +94,9 @@ export const TripPage: React.FC<Props> = ({ state, activeSim, onGo }) => {
         </span>
         <span>
           <span className="block text-[14px] font-extrabold">{place.name}</span>
-          <span className="block text-[12px] text-slate-300">{place.about}</span>
+          <span className="block text-[12px] text-slate-300">
+            {place.live ? `${place.about} · до ${hour(place.close)}` : place.about}
+          </span>
         </span>
       </button>
       {holidayOn(state.day)?.id === 'lake' && (place.id === 'park' || place.id === 'lake') && (

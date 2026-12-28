@@ -124,7 +124,7 @@ export const LiveHud: React.FC<Props> = ({
             portraitScale={prefs.portraitScale}
             compact
             onSelectSim={onSelectSim}
-            onAddMember={() => onOpenDrawer('cas')}
+            onAddMember={state.visitingFriendId ? undefined : () => onOpenDrawer('cas')}
           />
         </div>
 
@@ -244,7 +244,7 @@ export const LiveHud: React.FC<Props> = ({
           portraitScale={prefs.portraitScale}
           compact={isShortLandscape}
           onSelectSim={onSelectSim}
-          onAddMember={() => onOpenDrawer('cas')}
+          onAddMember={state.visitingFriendId ? undefined : () => onOpenDrawer('cas')}
         />
       </div>
 

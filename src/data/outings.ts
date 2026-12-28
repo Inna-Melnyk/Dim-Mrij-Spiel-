@@ -7,6 +7,8 @@ export interface OutingDef {
   name: string;
   about: string;
   icon: string;
+  /** The player is there too (data/venues.ts); the others are only told about */
+  live?: boolean;
   /** Per person */
   price: number;
   minutes: number;
@@ -22,7 +24,7 @@ export interface OutingDef {
 
 export const OUTINGS: OutingDef[] = [
   {
-    id: 'cafe', name: 'Кав’ярня «Ранок»', about: 'Поїсти й поговорити', icon: '☕', price: 25, minutes: 90, open: 8, close: 22,
+    id: 'cafe', name: 'Кав’ярня «Ранок»', about: 'Кава, тістечка й нові знайомі', icon: '☕', price: 0, live: true, minutes: 90, open: 8, close: 22,
     needs: { hunger: 65, fun: 25, social: 35, comfort: 25, bladder: 40 }, bond: 7,
     events: [
       { text: 'Бариста намалював серце на каві', mood: 'happy' },
@@ -42,7 +44,7 @@ export const OUTINGS: OutingDef[] = [
     ],
   },
   {
-    id: 'park', name: 'Міський парк', about: 'Прогулянка біля фонтана', icon: '🌳', price: 0, minutes: 75, open: 6, close: 22,
+    id: 'park', name: 'Міський парк', about: 'Качки, гойдалки й морозиво', icon: '🌳', price: 0, live: true, minutes: 75, open: 6, close: 22,
     needs: { fun: 38, social: 22, comfort: 8 }, skill: 'fitness', bond: 5,
     events: [
       { text: 'Вуличний музикант зіграв улюблену мелодію', mood: 'excited' },

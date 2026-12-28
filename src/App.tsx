@@ -87,6 +87,8 @@ import {
   setAutopay,
   usableHouse,
 } from './engine/homeCare';
+import { VENUES } from './data/venues';
+import { buskerAction, enterVenue, jobTitle, leaveVenue, orderActions, TREAT_PRICE, treatAction } from './engine/venue';
 import { OUTING_MAP, OutingId } from './data/outings';
 import { outingAction, outingProblem, snowmanSpot, tripProblem } from './engine/outings';
 import { seasonOf } from './engine/seasons';
@@ -2992,7 +2994,7 @@ export default function App() {
     setContextMenu({
       kind: 'sim',
       title: target.name,
-      subtitle: target.isNanny ? 'Доглядає малюків' : target.isDaycareTeacher ? 'Прийшла за малюком' : target.isVisitor ? 'Гість у вашому домі' : target.careerTitle,
+      subtitle: target.isNanny ? 'Доглядає малюків' : target.isDaycareTeacher ? 'Прийшла за малюком' : target.venueJob ? jobTitle(target.venueJob) : target.venueRole ? 'Проводить тут час' : target.isVisitor ? 'Гість у вашому домі' : target.careerTitle,
       screenX,
       screenY,
       targetSimId: simId,
@@ -4466,7 +4468,9 @@ export default function App() {
   };
 
   const backFromVisit = (prev: GameState): GameState =>
-    prev.visitingFriendId
+    prev.venue
+      ? leaveVenue(prev)
+      : prev.visitingFriendId
       ? {
           ...prev,
           visitingFriendId: null,
@@ -4581,6 +4585,21 @@ export default function App() {
     const going = cur.sims.filter((s) => simIds.includes(s.id) && !outingProblem(cur, s, place)).map((s) => s.id);
     if (cur.visitingFriendId || tripProblem(cur, place, going)) return;
     soundEngine.playTap();
+    if (placeId === 'cafe' || placeId === 'park') {
+      // The player comes along: the scene changes to the place itself
+      setEntering(place.name);
+      window.setTimeout(() => {
+        const next = enterVenue(stateRef.current, placeId, going, friendId);
+        stateRef.current = next;
+        setState(next);
+        resetHomeUi();
+        setMode('live');
+        window.setTimeout(() => setEntering(null), 500);
+        const alone = next.venue?.home.filter((s) => !s.isVisitor).length;
+        pushToast(`${place.icon} ${place.name}`, alone ? 'Решта родини вдома живе своїм життям' : `Відчинено до ${pad2(place.close)}`, 'info');
+      }, 60);
+      return;
+    }
     const stamp = Date.now();
     setState((prev) => ({
       ...prev,
@@ -4969,7 +4988,7 @@ export default function App() {
         <div className="fixed top-16 right-3 z-20 flex flex-col items-end gap-2 max-w-[300px]">
           {state.visitingFriendId && (
             <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#101a19]/95 border border-emerald-400/40 text-xs text-white shadow-xl">
-              <span className="truncate">У гостях: {activeHouse.name}</span>
+              <span className="truncate">{state.venue ? `${activeHouse.name} · до ${pad2(OUTING_MAP[state.venue.id].close)}` : `У гостях: ${activeHouse.name}`}</span>
               <button
                 type="button"
                 onClick={handleReturnHome}
@@ -5181,6 +5200,29 @@ export default function App() {
           } else {
             info = 'Немає світла: рахунок не сплачено';
             nodes.push(payNode);
+          }
+        } else if (state.venue && activeSim && ((liveFurn && liveFurn.catalogId === VENUES[state.venue.id].counter) || liveTargetSim?.venueRole === 'staff')) {
+          const venueId = state.venue.id;
+          const order = (actions: SimAction[]) => {
+            enqueueForSim(activeSim.id, actions);
+            setContextMenu(null);
+          };
+          if (liveTargetSim?.venueJob === 'busker') {
+            nodes.push(
+              { id: 'busker_listen', label: 'Послухати', hint: '20 хв', icon: '🎶', onSelect: () => order([buskerAction('listen', liveTargetSim)]) },
+              { id: 'busker_tip', label: 'Кинути монету', hint: '−§5', icon: '🪙', locked: state.money < 5 ? 'Бракує грошей' : undefined, onSelect: () => order([buskerAction('tip', liveTargetSim)]) }
+            );
+          } else {
+            for (const o of VENUES[venueId].orders)
+              nodes.push({
+                id: `order_${o.id}`,
+                label: o.label,
+                hint: `−§${o.price}`,
+                title: describeEffects(o.needs, undefined, undefined),
+                icon: o.icon,
+                locked: state.money < o.price ? 'Бракує грошей' : undefined,
+                onSelect: () => order(orderActions(venueId, o, activeSim, activeHouse, state.sims)),
+              });
           }
         } else if (contextMenu.kind === 'furniture' && liveFurn && liveItem && activeSim) {
           if (liveItem.isMailbox && due) nodes.push(payNode);
@@ -5778,6 +5820,19 @@ export default function App() {
         }
 
         if (contextMenu.kind === 'self' && activeSim) {
+          if (state.venue) {
+            nodes.push({
+              id: 'self_home',
+              label: 'Піти додому',
+              title: 'Додому повертається лише цей персонаж; усі разом — кнопка «Додому» вгорі',
+              icon: '🏠',
+              onSelect: () => {
+                soundEngine.playTap();
+                setContextMenu(null);
+                setState((prev) => leaveVenue(prev, [activeSim.id]));
+              },
+            });
+          }
           if (!visiting && !['newborn', 'infant', 'toddler'].includes(getSimAgeGroup(activeSim))) {
             nodes.push({
               id: 'self_trip', label: 'Вийти в місто', icon: '🗺️',
@@ -5961,7 +6016,7 @@ export default function App() {
           }
         }
 
-        if (contextMenu.kind === 'sim' && liveTargetSim && liveRel && liveRelStatus && activeSim) {
+        if (contextMenu.kind === 'sim' && liveTargetSim && liveTargetSim.venueRole !== 'staff' && liveRel && liveRelStatus && activeSim) {
           const activeStage = getSimAgeGroup(activeSim);
           const targetStage = getSimAgeGroup(liveTargetSim);
           const isTargetNewborn = targetStage === 'newborn';
@@ -6238,7 +6293,22 @@ export default function App() {
             }
           }
 
-          if (isGuest(liveTargetSim)) {
+          if (state.venue && !['newborn', 'infant', 'toddler'].includes(getSimAgeGroup(activeSim))) {
+            const venueId = state.venue.id;
+            nodes.push({
+              id: 'treat',
+              label: venueId === 'cafe' ? 'Пригостити кавою' : 'Пригостити морозивом',
+              hint: `−§${TREAT_PRICE[venueId]}`,
+              icon: venueId === 'cafe' ? '☕' : '🍦',
+              locked: state.money < TREAT_PRICE[venueId] ? 'Бракує грошей' : undefined,
+              onSelect: () => {
+                enqueueForSim(activeSim.id, [treatAction(liveTargetSim, venueId)]);
+                setContextMenu(null);
+              },
+            });
+          }
+
+          if (isGuest(liveTargetSim) && !liveTargetSim.venueRole) {
             nodes.push({
               id: 'ask_leave',
               label: 'Попросити піти додому',

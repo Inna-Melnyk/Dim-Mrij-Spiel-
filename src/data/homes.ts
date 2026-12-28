@@ -9,7 +9,7 @@ interface RoomPlan {
   rects: Rect[];
 }
 
-interface HomePlan {
+export interface HomePlan {
   name: string;
   wall: string;
   wallStyleId: string;
@@ -143,7 +143,7 @@ const PLANS: Record<string, HomePlan> = {
   },
 };
 
-function buildHome(plan: HomePlan): HouseLayout {
+export function buildHome(plan: HomePlan, yard = true): HouseLayout {
   const floorTiles: Record<string, string> = {};
   const roomAt = new Map<string, number>();
   const cells = (rects: Rect[]) =>
@@ -186,7 +186,7 @@ function buildHome(plan: HomePlan): HouseLayout {
     roofStyle: plan.roofStyle,
     roofColor: plan.roof,
     walls: [...walls.values()],
-    furniture: [...things, ...buildLotYard('lot')],
+    furniture: yard ? [...things, ...buildLotYard('lot')] : things,
     lotVersion: LOT_LAYOUT_VERSION,
   };
 }
