@@ -1020,6 +1020,8 @@ export interface RoofSection {
   shape?: Exclude<RoofShapeId, 'none'>;
   orientation?: 'x' | 'z';
   color?: string;
+  /** Wooden boards of this colour under the ends of a gable */
+  gable?: string;
 }
 
 export interface HungPicture {
@@ -1058,6 +1060,8 @@ export interface HouseLayout {
   pictures?: HungPicture[];
   /** Has, or once had, the second floor it was sold with (engine/villa.ts) */
   raised?: boolean;
+  /** 2 = the waterfront villa already looks as on the map (engine/villa.ts) */
+  villa?: number;
   /** Version of the yard layout (fence, mailbox, bin) seeded into this lot. */
   lotVersion?: number;
 }
