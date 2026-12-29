@@ -4,7 +4,7 @@ import { filter, hash, SR } from './dsp';
 import { mixer, Player } from './mixer';
 import { sampleOf, TAKES } from './samples';
 import { soundEngine } from './soundEngine';
-import { animal, babble, babyCry, laugh, Mood, say, sigh, sing, Voice, voiceOf } from './voice';
+import { animal, babble, babyCry, cough, laugh, Mood, say, sigh, sing, Voice, voiceOf } from './voice';
 
 /** What the scene tells about a Sim every frame */
 export interface HeardSim {
@@ -36,6 +36,8 @@ export interface HeardSim {
   speech?: number;
   /** A little one who needs something */
   unhappy?: boolean;
+  /** Not well just now */
+  ail?: 'cough' | 'sneeze' | 'belly';
 }
 
 interface View {
@@ -73,6 +75,7 @@ interface Mind {
   next: number;
   n: number;
   speech?: Speech;
+  ail?: boolean;
   /** How well a toddler talks */
   words?: number;
 }
@@ -346,6 +349,8 @@ class SceneSound {
     m.half = half;
     if (v.paused) return;
 
+    if (s.ail && !m.ail) this.speak(m, s.ail === 'belly' ? sigh(m.voice, 'effort', ++m.n) : cough(m.voice, s.ail === 'sneeze', ++m.n), s, 0.7);
+    m.ail = Boolean(s.ail);
     if (began && was === 'toilet') this.shot('flush', s.x, s.z, 0.7);
     if (began && s.kind === 'kiss') this.shot('kiss', s.x, s.z, 0.8);
     if (began && (s.kind === 'hug' || s.kind === 'relaxing') && s.age !== 'newborn')

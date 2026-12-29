@@ -17,6 +17,8 @@ export type ToddlerSkillKey = 'walking' | 'talking' | 'potty' | 'thinking' | 'im
 
 export type InfantMilestoneId = 'hold_head' | 'roll_over' | 'crawl' | 'first_puree';
 
+export type IllnessId = 'cold' | 'flu' | 'tummy';
+
 export type SimEmotionId =
   | 'happy'
   | 'excited'
@@ -118,7 +120,7 @@ export type OutfitStyleId =
 export type HatId = 'none' | 'hat' | 'cap' | 'beanie' | 'veil';
 export type GlassesId = 'none' | 'glasses' | 'round' | 'sun';
 export type PatternId = 'none' | 'stripes' | 'dots' | 'check' | 'flowers';
-export type DetailId = 'earrings' | 'necklace' | 'flower' | 'freckles' | 'blush' | 'mole';
+export type DetailId = 'earrings' | 'necklace' | 'flower' | 'freckles' | 'blush' | 'mole' | 'sick';
 
 /** What a person puts on for an occasion; the everyday clothes lie in the appearance itself */
 export type OutfitSlot = 'sleep' | 'sport' | 'party' | 'wedding' | 'winter';
@@ -611,6 +613,8 @@ export interface PregnancyState {
   durationDays: number;
   trimesterNotified: 1 | 2 | 3;
   readyForBirth?: boolean;
+  /** Two when twins are on the way */
+  babies?: number;
 }
 
 /** A teenager's own affairs */
@@ -720,6 +724,8 @@ export interface SimCharacter {
   nannySince?: number;
   /** A daycare teacher who has come to fetch a toddler (a visitor as well). */
   isDaycareTeacher?: boolean;
+  /** Called for somebody who is ill (a visitor as well) */
+  isDoctor?: boolean;
   /** Uninvited visitor at night */
   isBurglar?: boolean;
   /** Toddler goes to daycare on weekdays; last day they left for it. */
@@ -742,6 +748,13 @@ export interface SimCharacter {
   bornOnDay?: number;
   /** Parent Sim IDs for family tree lineage. */
   parentIds?: string[];
+  /** Not well: until when (it gets shorter with care), and the last tea and medicine */
+  ill?: { id: IllnessId; since: number; until: number; teaAt?: number; medicineAt?: number };
+  /** Day-time until which nothing new is caught */
+  healthyUntil?: number;
+  /** Kept at home from school on this day */
+  sickDay?: number;
+  adopted?: boolean;
   /** Active pregnancy state until birth of a newborn. */
   pregnancy?: PregnancyState;
   /** Toddler development skills (1..5): walking, talking, potty, thinking, imagination. */
@@ -1260,6 +1273,10 @@ export interface GameState {
   phone?: PhoneState;
   plannedEvent?: PlannedEvent | null;
   party?: LiveParty;
+  /** The doctor is on the way or here, for whom */
+  doctor?: { simId: string; at: number };
+  /** A child who moves in on this day-time */
+  adoption?: { child: SimCharacter; parentId: string; at: number };
   bills?: { due?: { amount: number; sinceDay: number }; powerOff?: boolean; autopay?: boolean };
   /** Something is burning */
   fire?: { furnitureId: string; x: number; z: number; power: number; since: number; firemenAt?: number; spread?: boolean };

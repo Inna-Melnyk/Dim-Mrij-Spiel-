@@ -50,6 +50,7 @@ export const HouseholdBar: React.FC<Props> = ({
             name={active.name}
             size={big}
             away={awayPlace(active)}
+            ill={Boolean(active.ill)}
             emotionId={activeEmo.id}
             emotionColor={activeEmo.color}
             active
@@ -88,6 +89,7 @@ export const HouseholdBar: React.FC<Props> = ({
                     name={sim.name}
                     size={small}
                     away={awayPlace(sim)}
+                    ill={Boolean(sim.ill)}
                     emotionId={emo.id}
                     emotionColor={emo.color}
                     dimmed
@@ -123,6 +125,7 @@ export const HouseholdBar: React.FC<Props> = ({
           name={active.name}
           size={big}
           away={awayPlace(active)}
+          ill={Boolean(active.ill)}
             emotionId={activeEmo.id}
           emotionColor={activeEmo.color}
           active
@@ -162,6 +165,7 @@ export const HouseholdBar: React.FC<Props> = ({
                   name={sim.name}
                   size={small}
                   away={awayPlace(sim)}
+                  ill={Boolean(sim.ill)}
                     emotionId={emo.id}
                   emotionColor={emo.color}
                   dimmed

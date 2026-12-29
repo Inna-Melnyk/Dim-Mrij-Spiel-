@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AwayPlace } from '../../engine/gameTime';
-import { Angry, Frown, Heart, LucideIcon, Meh, Smile, Sparkles, Star, UserX, Zap, Briefcase, GraduationCap, MapPin, Baby } from 'lucide-react';
+import { Angry, Frown, Heart, LucideIcon, Meh, Smile, Sparkles, Star, UserX, Zap, Briefcase, GraduationCap, MapPin, Baby, Thermometer } from 'lucide-react';
 import { SimAppearance, SimEmotionId } from '../../types/game';
 import { getCachedPortrait, PortraitView, requestPortrait } from '../../three/portraits';
 
@@ -52,11 +52,13 @@ interface Props {
   dimmed?: boolean;
   /** Off the lot: grey portrait with a briefcase or school badge instead of the mood */
   away?: AwayPlace | null;
+  /** A thermometer instead of the mood */
+  ill?: boolean;
 }
 
-export const SimPortrait: React.FC<Props> = ({ appearance, name, size, emotionId, emotionColor, active, dimmed, away }) => {
+export const SimPortrait: React.FC<Props> = ({ appearance, name, size, emotionId, emotionColor, active, dimmed, away, ill }) => {
   const url = usePortrait(appearance);
-  const EmoIcon = away ? (away === 'school' ? GraduationCap : away === 'daycare' ? Baby : away === 'town' ? MapPin : Briefcase) : emotionId ? EMOTION_ICON[emotionId] : null;
+  const EmoIcon = away ? (away === 'school' ? GraduationCap : away === 'daycare' ? Baby : away === 'town' ? MapPin : Briefcase) : ill ? Thermometer : emotionId ? EMOTION_ICON[emotionId] : null;
   const ring = away ? '#64748b' : emotionColor;
   const badge = Math.max(18, Math.round(size * 0.34));
   return (
@@ -88,7 +90,7 @@ export const SimPortrait: React.FC<Props> = ({ appearance, name, size, emotionId
       {EmoIcon && (
         <span
           className="absolute -right-0.5 -bottom-0.5 rounded-full flex items-center justify-center border-2 border-[#0f1b1a]"
-          style={{ width: badge, height: badge, backgroundColor: away ? '#f59e0b' : emotionColor ?? '#10b981' }}
+          style={{ width: badge, height: badge, backgroundColor: away ? '#f59e0b' : ill ? '#e11d48' : emotionColor ?? '#10b981' }}
           aria-hidden="true"
         >
           <EmoIcon className={away ? 'text-slate-950' : 'text-white'} style={{ width: badge * 0.6, height: badge * 0.6 }} strokeWidth={2.4} />

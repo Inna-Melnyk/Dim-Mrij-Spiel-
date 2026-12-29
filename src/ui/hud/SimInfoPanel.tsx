@@ -1,3 +1,4 @@
+import { ILLNESSES, illTimeLeft } from '../../engine/health';
 import { clockText, clubOf, homeBy, isGrounded, trustIn } from '../../engine/teen';
 import React, { useRef, useState } from 'react';
 import { TRAITS } from '../../data/traits';
@@ -1031,6 +1032,19 @@ export const SimInfoPanel: React.FC<Props> = ({
           )}
         </div>
 
+        {sim.ill && (
+          <div className="col-span-2 flex items-center gap-2.5 pb-1.5 border-b border-white/8">
+            <div className="flex-1 min-w-0 space-y-1">
+              <div className="flex items-center justify-between gap-2 text-[11px] leading-none">
+                <span className="font-bold text-rose-300 truncate">
+                  {ILLNESSES[sim.ill.id].icon} {ILLNESSES[sim.ill.id].label}
+                </span>
+                <span className="text-[10px] text-slate-300 font-mono-num shrink-0">{illTimeLeft(sim, dayTime)}</span>
+              </div>
+              <Bar value={Math.max(3, Math.min(100, ((dayTime - sim.ill.since) / Math.max(1, sim.ill.until - sim.ill.since)) * 100))} color="#fb7185" thin />
+            </div>
+          </div>
+        )}
         {/* Active Pregnancy tracker */}
         {(() => {
           const preg = getPregnancyProgress(sim, dayTime);
@@ -1040,7 +1054,7 @@ export const SimInfoPanel: React.FC<Props> = ({
               <div className="flex-1 min-w-0 space-y-1">
                 <div className="flex items-center justify-between gap-2 text-[11px] leading-none">
                   <span className="font-bold text-pink-300 truncate">
-                    {t('pregnancy')} · {tr.lang === 'en' ? `${t('trimester')} ${preg.trimester}` : `${preg.trimester}-й ${t('trimester')}`}
+                    {sim.pregnancy?.babies === 2 && preg.trimester >= 2 ? L('Двійня', 'Twins') : t('pregnancy')} · {tr.lang === 'en' ? `${t('trimester')} ${preg.trimester}` : `${preg.trimester}-й ${t('trimester')}`}
                   </span>
                   <span className="text-[10px] text-slate-300 font-mono-num shrink-0">
                     {preg.isReadyForBirth ? t('birthNow') : formatDaysLeft(preg.remainingDays, tr.lang)}

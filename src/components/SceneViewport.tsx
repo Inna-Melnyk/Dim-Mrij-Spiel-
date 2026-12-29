@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { cotOf } from '../engine/babies';
 import { followSeason, setSeason, Snowfall, underRoof } from '../three/season';
 import { PetActors } from '../three/pets';
 import { HomeEffects } from '../three/homeEffects';
@@ -4388,7 +4389,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           outdoors: Boolean(so.indoor) && !so.indoor!.has(`${Math.floor(sim.x)},${Math.floor(sim.z)}`),
         });
         const clothes = entry ? changeClothes(entry.clothes, wants, dt) : { on: wants, next: wants, wait: 0 };
-        const worn = dressed(sim.appearance, clothes.on);
+        const dress = dressed(sim.appearance, clothes.on);
+        const worn = sim.ill ? { ...dress, details: [...(dress.details ?? []), 'sick' as const] } : dress;
         const sig = `${appearanceSig(worn)}|preg:${pregTrimester}`;
         if (!entry || entry.sig !== sig) {
           const prevEntry = entry;
@@ -4601,11 +4603,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           liePitch = Math.PI / 2 - 0.05;
         }
         if (isBabyStage) {
-          const preferredCribId = isNewborn ? 'baby_bassinet' : 'baby_crib';
-          const fallbackCribId = isNewborn ? 'baby_crib' : 'baby_bassinet';
-          const homeCrib =
-            furnLookup(p.house.furniture).byCatalog.get(preferredCribId) ??
-            furnLookup(p.house.furniture).byCatalog.get(fallbackCribId);
+          const homeCrib = cotOf(p.house.furniture, p.sims, sim);
 
           if (
             activeBabyCare &&
@@ -4873,6 +4871,20 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
         }
 
+        // Whoever looks after somebody ill faces them, and the patient the doctor
+        const nurse = !isMoving && /^(ill_give_|ill_exam|doctor_exam)/.test(sim.currentAction?.id ?? '') ? p.sims.find((o) => o.id === sim.currentAction!.targetSimId) : undefined;
+        if (nurse && !seat) {
+          const dx = nurse.x - sim.x;
+          const dz = nurse.z - sim.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 0.05) rotY = Math.atan2(dx, dz);
+          // Within reach, but not on top of each other
+          if (d > 0.05 && d < 2 && !/^ill_exam/.test(sim.currentAction!.id)) {
+            posX += (dx / d) * (d - 0.72);
+            posZ += (dz / d) * (d - 0.72);
+          }
+        }
+
         // Friends come close for a hug or a kiss
         const partner = !isMoving && /^(hug|kiss|backrub|slowdance|vows)$/.test(kind) ? p.sims.find((o) => o.id === partnerId) : undefined;
         if (partner) {
@@ -5130,16 +5142,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               rockingCribIds.add(activeFurn.instanceId);
             } else {
               const targetBabyObj = p.sims.find((o) => o.id === sim.currentAction?.targetSimId);
-              const isTargetNb = targetBabyObj?.appearance.ageGroup === 'newborn';
-              const cribs = furnLookup(p.house.furniture).byCatalog;
-              const fallbackCrib =
-                cribs.get(isTargetNb ? 'baby_bassinet' : 'baby_crib') ?? cribs.get('baby_bassinet') ?? cribs.get('baby_crib');
+              const fallbackCrib = targetBabyObj && cotOf(p.house.furniture, p.sims, targetBabyObj);
               if (fallbackCrib) rockingCribIds.add(fallbackCrib.instanceId);
             }
           }
         } else if (!water && entry.walkBlend > 0.12 && !seat && Math.abs(liePitch) < 0.5) {
           kind = cidOnBelt ? kind : 'walk';
         }
+        // Somebody who is ill coughs, sneezes or holds their belly now and then
+        const ailing = sim.ill && !isSimSleeping ? ((elapsed + simIdx * 3.7) % 10) / 1.5 : 2;
+        const ail = ailing < 1 ? { kind: sim.ill!.id === 'tummy' ? ('belly' as const) : ('cough' as const), u: Math.sin(ailing * Math.PI) } : undefined;
         if (rig.root.visible && !awayOffLot) {
           const cell = `${Math.floor(entry.vx)},${Math.floor(entry.vz)}`;
           const style = p.house.floorTiles[cell];
@@ -5151,6 +5163,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             walk: entry.walkPhase, walking: entry.walkBlend > 0.3,
             floor: style ? floorSound(style) : weather === 'snow' ? 'snow' : 'grass',
             wet: Boolean(entry.wet), furnitureId: activeFurn?.instanceId, catalogId: activeFurn?.catalogId,
+            ail: ail && (ail.kind === 'belly' ? 'belly' : sim.ill!.id === 'cold' ? 'sneeze' : 'cough'),
             partner: speaksTo?.targetSimId, tone: speaksTo?.tone, skill: sim.skills.music?.level ?? 1,
             asleep: isSimSleeping, selected: sim.id === p.selectedSimId, visitor: sim.isVisitor,
             speech: little ? (sim.toddlerSkills?.talking?.level ?? 1) : undefined,
@@ -5158,6 +5171,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           });
         }
         const pose = poseFor(kind, {
+          ail,
           t: water && poolT ? poolT : elapsed,
           phase: water?.phase,
           seed: simIdx * 1.37,

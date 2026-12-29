@@ -299,6 +299,16 @@ export function sigh(v: Voice, kind: 'yawn' | 'effort' | 'mmm' | 'ooh' | 'sob', 
   return level(utter(sets[kind], v, kind === 'effort' ? 0.7 : 0.35, 0.06, r), kind === 'mmm' ? 0.5 : 0.65);
 }
 
+/** Two or three short coughs, or a breath in and a sneeze */
+export function cough(v: Voice, sneeze: boolean, seed: number): Float32Array {
+  const r = rng(seed);
+  const P = (vowel: string, voiced: number, secs: number, tone: number, air: number): Part => ({ ...ph(VOWEL[vowel], voiced, secs, { air }), tone });
+  const parts: Part[] = sneeze
+    ? [P('a', 0.15, 0.3, 1.1, 0.25), P('a', 0, 0.08, 1.2, 0), P('i', 0.5, 0.07, 1.6, 0.6), P('u', 0.15, 0.24, 1, 0.9)]
+    : Array.from({ length: 2 + Math.floor(r() * 2) }, () => [P('e', 0.35, 0.06, 0.95, 0.8), P('a', 0.12, 0.12, 0.8, 0.5), P('a', 0, 0.1, 0.8, 0)]).flat();
+  return level(utter(parts, v, 0.75, 0.1, r), 0.55);
+}
+
 export function babyCry(v: Voice, seed: number): Float32Array {
   const r = rng(seed);
   const parts: Part[] = [];

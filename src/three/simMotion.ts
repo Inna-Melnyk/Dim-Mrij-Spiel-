@@ -223,6 +223,9 @@ const BY_ID: Array<[RegExp, Kind]> = [
   [/^party_cut/, 'cutcake'],
   [/^party_blow/, 'candles'],
   [/^wave_/, 'wave'],
+  [/^ill_(tea|medicine)/, 'drink'],
+  [/^ill_give_/, 'handover'],
+  [/^doctor_exam/, 'examine'],
   [/^teach_walking/, 'cheeron'],
   [/^(teach_talking|soc_tod)/, 'teachtalk'],
   [/^(teach_imagination)/, 'storytime'],
@@ -382,7 +385,7 @@ export const sitsDown = (kind: Kind, cid: string): boolean => {
 };
 /** These do not come closer to the furniture than where they stand */
 export const keepsPlace = (kind: Kind) =>
-  /^(stumble|spy|vent|cry|jump|giggle|strut|dream|fidget|idle|floor|talk|speech|mourn|sing|dance|stargaze|listen|teach|toss|breathe|puzzled|exercise|weights|clap|cutcake|cheers|toast|punch|eat|drink|read|phone|snack|cone|candles|extinguish|warmhands)$/.test(
+  /^(stumble|spy|vent|cry|jump|giggle|strut|dream|fidget|idle|floor|talk|speech|mourn|sing|dance|stargaze|listen|teach|toss|breathe|puzzled|exercise|weights|clap|cutcake|cheers|toast|punch|eat|drink|read|phone|snack|cone|candles|extinguish|warmhands|handover|examine)$/.test(
     kind
   );
 export const onFloor = (kind: Kind) => /^(teachtalk|storytime|prattle)$/.test(kind) || kind === 'floor' || kind === 'blocks' || kind === 'meditate';
@@ -519,6 +522,8 @@ export interface Moment {
   toddlerWalk: number;
   /** What the body shows of the mood and the character */
   mood?: Bearing;
+  /** Not well: a cough into the elbow or a hand on the belly, 0..1 */
+  ail?: { kind: 'cough' | 'belly'; u: number };
   /** 0..1: how far a movement with an end has got */
   phase?: number;
 }
@@ -1860,6 +1865,23 @@ const MOVES: Record<Kind, Move> = {
     p.headRoll = 0.05 * sin(m.t * 2 + m.seed);
     p.rate = 18;
   },
+  /** A cup or a spoon for somebody who is ill */
+  handover(p, m) {
+    stand(p, m, true);
+    p.prop = 'mug';
+    const u = smooth(0.2, 1.2, m.since);
+    hand(p, 1, 0.08, 1.05 + 0.08 * u, 0.24 + 0.2 * u, true);
+    p.headPitch = 0.1;
+  },
+  /** Feels the forehead, then listens to the chest */
+  examine(p, m) {
+    stand(p, m, true);
+    const listen = smooth(3, 3.8, m.since % 8) * (1 - smooth(7.2, 8, m.since % 8));
+    hand(p, 1, 0.06, mix(1.42, 1.12, listen), 0.44, true);
+    hand(p, 0, -0.18, 1.0, 0.24, true);
+    p.headPitch = 0.06 + 0.1 * listen;
+    p.headRoll = 0.12 * listen;
+  },
   /** One hand on the knife, the other steadies the plate */
   cutcake(p, m) {
     stand(p, m, true);
@@ -2173,6 +2195,13 @@ export function poseFor(kind: Kind, m: Moment): Pose {
   const p = newPose();
   (MOVES[kind] ?? MOVES.idle)(p, m);
   if (m.mood && (kind === 'walk' || kind === 'idle' || kind === 'talk' || kind === 'listen')) bearing(p, m, m.mood, kind === 'walk');
+  if (m.ail && m.ail.u > 0 && !p.prop && !p.item && kind !== 'sleep') {
+    const { u } = m.ail;
+    if (m.ail.kind === 'cough') hand(p, 1, 0.02, 1.36, 0.2, true);
+    else sides.forEach((s, i) => hand(p, i as 0 | 1, s * 0.05, 0.9, 0.17, true));
+    p.lean += (m.ail.kind === 'cough' ? 0.2 + 0.06 * sin(m.t * 22) : 0.22) * u;
+    p.headPitch += 0.22 * u;
+  }
   if (m.carry !== 'none' && !p.prop && !p.item && /^(idle|sit|reach)$/.test(kind)) carrying(p);
   // The bottle belongs to the other hand of the model
   return kind.startsWith('care_') || kind.startsWith('baby_') ? p : mirrored(p);

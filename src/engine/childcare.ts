@@ -38,7 +38,7 @@ export function carerAtHome(sims: SimCharacter[]): SimCharacter | undefined {
 function plannedAway(sim: SimCharacter, day: number, hour: number): boolean {
   if (getSimAgeGroup(sim) === 'teen') {
     const sched = schoolSchedule(sim);
-    return isSchoolDay(day) && hour >= sched.startHour - 0.25 && hour < sched.endHour;
+    return isSchoolDay(day) && sim.sickDay !== day && hour >= sched.startHour - 0.25 && hour < sched.endHour;
   }
   if (!hasActiveJob(sim, AGE_STAGE_META[getSimAgeGroup(sim)].canWorkFullTime) || sim.careerOnLeave) return false;
   const lvl = careerLevelDef(sim);
@@ -49,6 +49,7 @@ function plannedAway(sim: SimCharacter, day: number, hour: number): boolean {
 /** From the morning on: daycare keeps a toddler until somebody is home */
 const inDaycareAt = (sim: SimCharacter, day: number, hour: number) =>
   Boolean(sim.daycare) &&
+  !sim.ill &&
   getSimAgeGroup(sim) === 'toddler' &&
   isSchoolDay(day) &&
   hour >= DAYCARE.start - DAYCARE.departBefore;
