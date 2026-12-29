@@ -117,6 +117,8 @@ const BEATS: Record<string, [name: string, every: number, vary: number, gain: nu
   serve: ['clink', 0.8, 0.5, 0.6],
   dishes: ['clink', 1.2, 1, 0.5],
   swim: ['stroke', 1.25, 0.15, 0.7],
+  skate: ['brush', 1.0, 0.1, 0.7],
+  fishing: ['stroke', 11, 5, 0.25],
   tread: ['stroke', 1.9, 0.9, 0.4],
   bath: ['stroke', 3.2, 2.4, 0.3],
   blocks: ['pop', 2.2, 1.6, 0.5],

@@ -14,7 +14,7 @@ interface Point {
   z: number;
   sharp: boolean;
 }
-type Loop = Point[];
+export type Loop = Point[];
 
 /** A corner where the round edge leaves the grid: `cell` is water that stays dry there, or dry land that loses a corner */
 export interface PoolCorner {
@@ -148,7 +148,7 @@ export function outlineOf(shape: PoolShape): PoolOutline {
 type Quad = [number, number, number][];
 
 /** Collects triangles that look upwards or inwards */
-class Mesher {
+export class Mesher {
   pos: number[] = [];
   uv: number[] = [];
   col: number[] = [];
@@ -201,7 +201,7 @@ export function flatGeometry(
 }
 
 /** Directions along the line that point away from the water, long enough to keep the rim equally wide around corners */
-function outward(loop: Loop): Array<[number, number]> {
+export function outward(loop: Loop): Array<[number, number]> {
   return loop.map((p, i) => {
     const a = loop[(i + loop.length - 1) % loop.length];
     const b = loop[(i + 1) % loop.length];
@@ -215,7 +215,7 @@ function outward(loop: Loop): Array<[number, number]> {
 }
 
 /** Runs along the line and calls back for every straight piece */
-function along(loop: Loop, each: (p: Point, q: Point, i: number, j: number, u0: number, u1: number) => void) {
+export function along(loop: Loop, each: (p: Point, q: Point, i: number, j: number, u0: number, u1: number) => void) {
   let u = 0;
   loop.forEach((p, i) => {
     const j = (i + 1) % loop.length;
@@ -227,7 +227,7 @@ function along(loop: Loop, each: (p: Point, q: Point, i: number, j: number, u0: 
 
 // ---- Pictures -----------------------------------------------------------------------------------
 
-function canvas(size: number, draw: (c: CanvasRenderingContext2D, size: number) => void, colour = true) {
+export function canvas(size: number, draw: (c: CanvasRenderingContext2D, size: number) => void, colour = true) {
   const el = document.createElement('canvas');
   el.width = el.height = size;
   draw(el.getContext('2d')!, size);
@@ -239,7 +239,7 @@ function canvas(size: number, draw: (c: CanvasRenderingContext2D, size: number) 
 }
 const kept: Record<string, THREE.CanvasTexture> = {};
 const once = (name: string, make: () => THREE.CanvasTexture) => (kept[name] ??= make());
-const noise = (i: number) => {
+export const noise = (i: number) => {
   const v = Math.sin(i * 127.1 + 311.7) * 43758.5453;
   return v - Math.floor(v);
 };
@@ -311,7 +311,7 @@ const caustics = () =>
     });
   });
 
-const ripples = () =>
+export const ripples = () =>
   once('ripples', () => {
     const waves = [
       [1, 2, 0.5],

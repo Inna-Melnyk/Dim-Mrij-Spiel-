@@ -25,6 +25,7 @@ import { addMess } from './homeCare';
 import { areBloodRelatives, canSimsRomance, getSimAgeGroup } from './lifecycle';
 import { petAction } from './pets';
 import { computeRoomIds, roomIdAt } from './rooms';
+import { offeredNow } from './lake';
 import { seasonOf } from './seasons';
 import { getPersonality, isCouple } from './social';
 
@@ -202,6 +203,7 @@ export function pastime(
     if (outside && (rain || night)) continue;
     for (const it of item.interactions) {
       if (!ageAllows(s, f.catalogId, it.id, true)) continue;
+      if (!offeredNow(f.catalogId, it.id, g.day)) continue;
       if (WET.test(it.id) && seasonOf(g.day) !== 'summer') continue;
       if (LOUD.test(it.id) && night) continue;
       if ((it.moneyDelta ?? 0) < 0 || (it.needEffects.energy ?? 0) < -s.needs.energy / 3) continue;

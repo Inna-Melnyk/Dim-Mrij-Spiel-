@@ -2,7 +2,7 @@ import { CATALOG_MAP } from '../data/catalog';
 import { HouseLayout, PlacedFurniture } from '../types/game';
 import { flat, hasUpper, isUp, lotAt, onStairs, stairsOf, UP_DX, upperFloor, type Stairs } from './levels';
 import { LOT, LOT_GATE_CELL } from './lot';
-import { cellsOf, poolOf, POOL_FLOAT_IDS, POOL_ID, shapeOf, shapeSize } from './pool';
+import { cellsOf, isWater, poolOf, POOL_FLOAT_IDS, shapeOf, shapeSize } from './pool';
 
 export interface GridPoint {
   x: number;
@@ -26,7 +26,7 @@ export interface NavGrid {
 }
 
 function getFootprint(placed: PlacedFurniture): { w: number; d: number } {
-  if (placed.catalogId === POOL_ID) return shapeSize(shapeOf(placed));
+  if (isWater(placed.catalogId)) return shapeSize(shapeOf(placed));
   const item = CATALOG_MAP[placed.catalogId];
   const baseW = item ? item.width : 1;
   const baseD = item ? item.depth : 1;
@@ -500,7 +500,7 @@ export function findWalkableInteractionSpot(
     const pool = poolOf(house, placed);
     if (pool) return findWalkableInteractionSpot(house, pool, fromX, fromZ, within);
   }
-  const isPool = placed.catalogId === POOL_ID;
+  const isPool = isWater(placed.catalogId);
   const item = CATALOG_MAP[placed.catalogId];
   const { w, d } = getFootprint(placed);
 

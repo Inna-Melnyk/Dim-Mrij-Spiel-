@@ -62,9 +62,10 @@ import { applyFace, bearingOf, FaceState } from '../three/simFace';
 import { sceneSound } from '../audio/sceneSound';
 import { soundEngine } from '../audio/soundEngine';
 import { seasonOf } from '../engine/seasons';
-import { cellsOf, isPoolThing, POOL_CELL_PRICE, POOL_ID, poolOf, shapeOf, snapToPool, strokeCells, waterCells, type PoolStroke } from '../engine/pool';
+import { cellsOf, isPoolThing, isWater, LAKE_ID, POOL_CELL_PRICE, POOL_ID, poolOf, shapeOf, snapToPool, strokeCells, waterCells, type PoolStroke } from '../engine/pool';
 import { buildMattress, flatGeometry, outlineOf, Splashes, tickPool, WATER_Y, type PoolCorner } from '../three/poolModel';
 import { kidSlidePlace } from '../three/venueModels';
+import { tickLake } from '../three/lakeModel';
 import { climbOut, POOL_KINDS, poolPlace, startTrip, type PoolPlace, type Trip } from '../three/poolMotion';
 import { getUiPrefs } from '../ui/uiPrefs';
 import { createRoomLightMask } from '../three/roomLightMask';
@@ -897,7 +898,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     };
     let poolSig = '';
     /** Corners of round pools, where a floor tile is cut or a piece of floor remains */
-    let poolCorners: { fills: PoolCorner[]; cuts: PoolCorner[]; wet: Set<string> } = { fills: [], cuts: [], wet: new Set() };
+    let poolCorners: { fills: PoolCorner[]; cuts: PoolCorner[]; wet: Set<string>; beach?: boolean } = { fills: [], cuts: [], wet: new Set() };
     const slabs: THREE.Mesh[] = [];
     const splashes = new Splashes();
     scene.add(splashes.group);
@@ -3009,13 +3010,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       // Stringify the floor only when the tiles object changed (state updates are immutable)
       // 3a. Pools: holes in the lawn and in the floors
       const liftedPool = p.mode === 'build' && p.buildTool.kind === 'move' ? p.buildTool.movingInstanceId : undefined;
-      const pools = p.house.furniture.filter((f) => f.catalogId === POOL_ID && f.instanceId !== liftedPool);
+      const pools = p.house.furniture.filter((f) => isWater(f.catalogId) && f.instanceId !== liftedPool);
       const nextPoolSig = pools.map((f) => `${f.gridX},${f.gridZ},${f.rotation}:${f.pool ? Object.entries(f.pool).join(';') : ''}`).join('|');
       const poolsChanged = nextPoolSig !== poolSig;
       if (poolsChanged) {
         poolSig = nextPoolSig;
         digGround(pools);
-        poolCorners = { fills: [], cuts: [], wet: new Set() };
+        poolCorners = { fills: [], cuts: [], wet: new Set(), beach: pools.some((f) => f.catalogId === LAKE_ID) };
         for (const pf of pools) {
           for (const c of cellsOf(pf)) poolCorners.wet.add(`${c.x},${c.z}`);
           const o = outlineOf(shapeOf(pf));
@@ -3200,7 +3201,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         // Hide static entrance flowers automatically wherever rooms or floor tiles are built
         for (const ft of so.flowerTuftItems) {
           const k = `${ft.cx},${ft.cz}`;
-          ft.group.visible = !p.house.floorTiles[k] && !indoorCells.has(k) && !poolCorners.wet.has(k);
+          ft.group.visible = !poolCorners.beach && !p.house.floorTiles[k] && !indoorCells.has(k) && !poolCorners.wet.has(k);
         }
 
         const wallMatCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -4102,7 +4103,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           : 'none';
         const hasMail =
           pf.catalogId === 'mailbox' && hasMailWaiting(pf.lastMailDay, p.day ?? 1, p.timeOfDay);
-        const sig = `${pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}${pf.catalogId === 'find_case' ? p.treasures?.join() : ''}${pf.pool ? `|${Object.entries(pf.pool).join(';')}` : ''}`;
+        const frozen = pf.catalogId === LAKE_ID && seasonOf(p.day ?? 1) === 'winter';
+        const sig = `${frozen ? 'ice|' : ''}${pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}${pf.catalogId === 'find_case' ? p.treasures?.join() : ''}${pf.pool ? `|${Object.entries(pf.pool).join(';')}` : ''}`;
         let existing = so.furnitureMap.get(pf.instanceId);
         if (!existing || existing.sig !== sig) {
           if (existing) {
@@ -4114,7 +4116,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             pf.color,
             so.maxAniso,
             {
-              pool: pf.catalogId === POOL_ID ? shapeOf(pf) : undefined,
+              pool: isWater(pf.catalogId) ? shapeOf(pf) : undefined,
+              frozen,
               easelState: pf.easelState,
               gardenState: pf.gardenState,
               computerState: pf.computerState,
@@ -4128,7 +4131,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           );
           const fp = getFurnitureFootprint(pf.catalogId, pf.gridX, pf.gridZ, pf.rotation, pf.pool);
           model.position.set(pf.gridX + fp.w / 2, 0.032, pf.gridZ + fp.d / 2);
-          model.rotation.y = pf.catalogId === POOL_ID ? 0 : (pf.rotation * Math.PI) / 2;
+          model.rotation.y = isWater(pf.catalogId) ? 0 : (pf.rotation * Math.PI) / 2;
           model.userData.furnitureId = pf.instanceId;
           (isUp(pf.gridX) ? furnitureUp : furnitureGroup).add(model);
           existing = { sig, group: model };
@@ -4770,6 +4773,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             sleepHeadLiftZ = cribHeadLift;
             isSleepingOnPillow = true;
             curlLegsInCrib = true;
+          } else if (anim === 'sleep' && cid === 'beach_towel') {
+            mountLocal(0, 0.115 * simHeightScale, -0.7 + headLocalY * simHeightScale, 0);
+            liePitch = -Math.PI / 2 + 0.03;
           } else if (anim === 'sleep' && cid === 'sun_lounger') {
             const louAlpha = 0.24;
             const sinA = Math.sin(louAlpha);
@@ -4796,7 +4802,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             mountLocal(tub.x, 0, 0, tub.rot);
           } else if (kind === 'shower' && cid === 'shower_cabin') {
             mountLocal(0, 0.1, -0.02, 0);
-          } else if (cid === POOL_ID || isPoolThing(cid)) {
+          } else if (isWater(cid) || isPoolThing(cid)) {
             // See below: the way into the water
           } else if (cid === 'treadmill_pro') {
             mountLocal(0, 0.135, 0.02, Math.PI);
@@ -4971,7 +4977,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             rotY = water.rot;
             liePitch = water.pitch;
             kind = water.pose;
-            entry.wet = !/^(poolready|poolsit|climbstep|walk|idle)$/.test(kind) && !(kind === 'climbout' && water.phase > 0.8);
+            entry.wet = !/^(poolready|poolsit|climbstep|walk|idle|skate)$/.test(kind) && !(kind === 'climbout' && water.phase > 0.8);
             const s = water.splash;
             if (s && s.no !== entry.trip?.splashed && entry.trip) {
               entry.trip.splashed = s.no;
@@ -5209,11 +5215,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         rig.footwear(
           activeFurn && sleepingBedIds.has(activeFurn.instanceId) && kind === 'sleep'
             ? 'hidden'
-            : /^(bath|shower)$/.test(kind) || Boolean(water && !onSlide) || (kind === 'sleep' && isSleepingOnPillow)
+            : /^(bath|shower)$/.test(kind) || Boolean(water && !onSlide && kind !== 'skate') || (kind === 'sleep' && isSleepingOnPillow)
             ? 'bare'
             : 'shoes'
         );
-        rig.swimwear(/^(bath|shower)$/.test(kind) || (Boolean(water) && !onSlide));
+        rig.swimwear(/^(bath|shower)$/.test(kind) || (Boolean(water) && !onSlide && kind !== 'skate'));
         layItem(rig, pose.item, pose.itemAt, carryColor);
         rig.held?.parts[0].getObjectByName('stream')?.scale.setScalar(pose.stream ? 0.9 + 0.1 * Math.sin(elapsed * 21) : 0.001);
         // What was carried here is put to use now
@@ -5390,13 +5396,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const { x, z } = fEntry.group.position;
           const c = furnObj.catalogId;
           if (c === 'garden_fountain') sceneSound.loop(`thing ${fid}`, 'fountain', 0.6, { x, z });
-          else if (c === 'fireplace_hygge' || c === 'living_fireplace') sceneSound.loop(`thing ${fid}`, 'fire', 0.7, { x, z });
+          else if (c === 'fireplace_hygge' || c === 'living_fireplace' || c === 'camp_fire') sceneSound.loop(`thing ${fid}`, 'fire', 0.7, { x, z });
           else if (c === 'bbq_grill' && busy) sceneSound.loop(`thing ${fid}`, 'fire', 0.5, { x, z });
           else if (activeTvIds.has(fid)) sceneSound.tv(fid, { x, z });
           if (p.fire?.furnitureId === fid) sceneSound.fire({ x, z }, p.house.furniture.some((f) => f.catalogId === 'smoke_detector'));
         }
         if (ud.foam) (ud.foam as THREE.Group).visible = busy === 'bath';
         if (ud.guitar) (ud.guitar as THREE.Group).visible = busy !== 'guitar';
+        if (ud.rod) (ud.rod as THREE.Group).visible = busy !== 'fishing';
+        if (ud.lake) tickLake(ud.lake, elapsed, 1 - Math.min(1, lampPower));
         if (ud.spray) {
           const spray = ud.spray as THREE.Group;
           spray.visible = busy === 'shower';
@@ -5523,6 +5531,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               6
             );
           }
+        } else if (cid === 'camp_fire') {
+          pushFixtureLight(fx, 0.7, fz, 0xff9a3d, (0.5 + lampPower * 3.4) * (1 + 0.12 * Math.sin(elapsed * 11) + 0.08 * Math.sin(elapsed * 23)), 6, 1.6, 9);
         } else if (cid === 'festive_tree') {
           pushFixtureLight(fx, 1.15, fz, 0xfde68a, 1.9 * lampPower, 4.2, 1.85, 7);
         } else if (cid === 'ceiling_pendant') {

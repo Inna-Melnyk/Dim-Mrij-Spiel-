@@ -135,6 +135,8 @@ export const SEATS: Record<string, Seat[]> = {
   kids_play_table: pair(0.22, { z: 0.45, top: 0.323, rot: Math.PI, table: 0.54 }),
   kitchen_island: pair(0.45, { z: 0.56, top: 0.65, rot: Math.PI, table: 0.93 }),
   drum_kit: [{ x: -0.05, z: 0.43, top: 0.49, rot: Math.PI, wide: true }],
+  fishing_spot: [{ x: 0, z: -0.1, top: 0.425, rot: 0 }],
+  camp_log: pair(0.42, { z: 0, top: 0.41, rot: 0 }),
   rocking_horse: [{ x: -0.02, z: 0, top: 0.56, rot: HALF, wide: true }],
 };
 
@@ -196,6 +198,7 @@ const WORK: Record<string, [number, number, number?]> = {
   globe_stand: [0.85, 0.42, 0.08],
   fireplace_hygge: [0.45, 0.12, 0.34],
   living_fireplace: [0.45, 0.12, 0.34],
+  camp_fire: [0.4, 0.4, 0.34],
   guitar_stand: [0.7, 0.3, 0.3],
 };
 export const workSpot = (cid: string) => {
@@ -245,6 +248,9 @@ const BY_ID: Array<[RegExp, Kind]> = [
   [/^dive_board/, 'dive'],
   [/^ride_slide/, 'poolslide'],
   [/^ride_ring/, 'ringfloat'],
+  [/^skate_lake/, 'skate'],
+  [/^fish_rod/, 'fishing'],
+  [/^fry_/, 'marshmallow'],
   [/^walk_treadmill/, 'belt_walk'],
   [/^run_workout/, 'belt_run'],
   [/^(pushups)/, 'pushups'],
@@ -356,6 +362,7 @@ export function kindOf(
 
 /** Done while sitting on the seat of the furniture itself */
 const SEATED = new Set([
+  'fishing',
   'sit',
   'type',
   'write',
@@ -1623,6 +1630,33 @@ const MOVES: Record<Kind, Move> = {
     p.headPitch = -0.12;
     p.headRoll = 0.08 * sin(m.t * 0.6 + m.seed);
     p.rate = 6;
+  },
+  fishing(p, m) {
+    // The rod out over the water; now and then something tugs at it and it goes up with a jerk
+    if (m.seat) sitting(p, m);
+    else stand(p, m);
+    p.prop = 'rod';
+    const tug = pulse(m.t, 13, 2.6, m.seed * 4);
+    const pull = tug * (0.5 + 0.5 * sin(m.t * 15));
+    const idle = 0.012 * sin(m.t * 0.9 + m.seed);
+    hand(p, 1, 0.1, 0.99 + idle + 0.12 * tug + 0.03 * pull, 0.32 - 0.07 * tug, true);
+    hand(p, 0, -0.02, 0.96 + idle + 0.1 * tug, 0.2 - 0.03 * tug + 0.02 * sin(m.t * 9) * tug, true);
+    p.lean -= 0.12 * tug;
+    p.headPitch = 0.1 - 0.05 * tug;
+    p.headYaw = (1 - tug) * 0.22 * sin(m.t * 0.23 + m.seed * 3);
+  },
+  skate(p, m) {
+    // Long strokes to the side, first one leg and then the other, the arms swing against them
+    const w = m.t * 3.1 + m.seed * 2;
+    const push = [max(0, sin(w)) ** 1.2, max(0, -sin(w)) ** 1.2];
+    footing(p, m.scale, 0.09, push.map((u) => ({ x: HIP_X + 0.3 * u, z: 0.1 - 0.34 * u, y: 0.07 * u * u, pitch: 0.35 * u })));
+    p.sway = 0.07 * sin(w);
+    p.side = -0.05 * sin(w);
+    p.lean = 0.26;
+    p.headPitch = -0.16;
+    p.twist = 0.18 * sin(w);
+    sides.forEach((_, i) => setArm(p, i as 0 | 1, 0.12 + (i ? 1 : -1) * 0.55 * sin(w), 0.3, 0.45));
+    p.rate = 12;
   },
   poolready(p, m) {
     // On the edge: swings the arms back and bends the knees

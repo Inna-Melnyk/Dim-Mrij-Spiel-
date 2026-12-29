@@ -31,7 +31,8 @@ export type HandProp =
   | 'extinguisher'
   | 'marshmallow'
   | 'cone'
-  | 'fruit';
+  | 'fruit'
+  | 'rod';
 
 /** Things that lie on the table (or the floor) in front of the Sim */
 export type TableItem = 'plate' | 'board' | 'bowl' | 'paper';
@@ -174,6 +175,23 @@ function buildHandProp(name: HandProp): THREE.Group {
       along(0.005, 0.005, 0.42, wood(), -0.04);
       addPart(g, cyl(0.022, 0.022, 0.035), mat('#fff7ed'), 0, HAND_Y - 0.37, 0);
       break;
+    case 'rod': {
+      // Rod, reel, and a line that hangs straight down to the float
+      const TILT = 0.5;
+      const rod = new THREE.Group();
+      rod.position.set(0, HAND_Y, 0);
+      rod.rotation.x = -TILT;
+      addPart(rod, cyl(0.017, 0.017, 0.34), dark(), 0, 0.02, 0);
+      addPart(rod, cyl(0.013, 0.003, 1.9), mat('#7a4a2a', 0.5), 0, -1.08, 0);
+      addPart(rod, cyl(0.034, 0.034, 0.035, 14), steel(), 0, -0.12, -0.04).rotation.z = Math.PI / 2;
+      g.add(rod);
+      const tip = { y: HAND_Y - 2.03 * Math.cos(TILT), z: 2.03 * Math.sin(TILT) };
+      const line = addPart(g, cyl(0.0022, 0.0022, 1.72, 4), mat('#e8eef2', 0.4), 0, tip.y, tip.z - 0.86);
+      line.rotation.x = Math.PI / 2;
+      addPart(g, new THREE.SphereGeometry(0.03, 12, 10), mat('#e2553d', 0.4), 0, tip.y, tip.z - 1.72);
+      addPart(g, new THREE.SphereGeometry(0.0305, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), mat('#ffffff', 0.4), 0, tip.y, tip.z - 1.72).rotation.x = Math.PI / 2;
+      break;
+    }
     case 'fruit':
       addPart(g, new THREE.SphereGeometry(0.036, 12, 10), mat('#dc2626', 0.35), 0, HAND_Y - 0.03, 0.02);
       break;

@@ -1,11 +1,11 @@
 import type { SeasonId } from '../engine/seasons';
 import type { TopicId } from '../types/game';
 
-export type CollectionId = 'stones' | 'butterflies' | 'forest' | 'relics' | 'lake';
+export type CollectionId = 'stones' | 'butterflies' | 'forest' | 'relics' | 'lake' | 'fish';
 /** How the model is built (three/finds.ts) */
 export type FindShape =
   | 'stone' | 'geode' | 'amber' | 'butterfly' | 'mushroom' | 'cone' | 'acorn' | 'leaf' | 'flower' | 'berries'
-  | 'coin' | 'key' | 'button' | 'horseshoe' | 'watch' | 'jug' | 'shell' | 'snail' | 'feather' | 'pearl' | 'bottle' | 'driftwood';
+  | 'coin' | 'key' | 'button' | 'horseshoe' | 'watch' | 'jug' | 'shell' | 'snail' | 'feather' | 'pearl' | 'bottle' | 'driftwood' | 'fish';
 
 export interface FindDef {
   id: string;
@@ -35,7 +35,8 @@ export const COLLECTIONS: CollectionDef[] = [
   { id: 'butterflies', name: 'Метелики', icon: '🦋', where: 'Літають удень у теплу пору без дощу', reward: 300, topic: 'nature' },
   { id: 'forest', name: 'Лісові дари', icon: '🍄', where: 'Лежать на траві, кожної пори року інші', reward: 250, topic: 'nature' },
   { id: 'relics', name: 'Старожитності', icon: '🗝️', where: 'Заховані в горбочках землі', reward: 500, topic: 'art' },
-  { id: 'lake', name: 'Скарби озера', icon: '🐚', where: 'Привозьте з риболовлі на озері', reward: 300, topic: 'nature' },
+  { id: 'lake', name: 'Скарби озера', icon: '🐚', where: 'Лежать на піску біля озера', reward: 300, topic: 'nature' },
+  { id: 'fish', name: 'Риби озера', icon: '🐟', where: 'Ловіть вудкою з причалу; найкраще клює зранку, ввечері та в дощ', reward: 600, topic: 'food' },
 ];
 
 const f = (id: string, name: string, set: CollectionId, rarity: 1 | 2 | 3, value: number, shape: FindShape, color: string, color2: string, seasons?: SeasonId[]): FindDef => ({
@@ -77,6 +78,13 @@ export const FINDS: FindDef[] = [
   f('driftwood', 'Корінь із озера', 'lake', 2, 38, 'driftwood', '#b09a80', '#8a745c'),
   f('bottle_letter', 'Пляшка з листом', 'lake', 3, 95, 'bottle', '#7fb9a4', '#f3e3bd'),
   f('pearl', 'Перлина', 'lake', 3, 160, 'pearl', '#f7f1ea', '#d9c3a3'),
+
+  f('crucian', 'Карась', 'fish', 1, 14, 'fish', '#d1a24a', '#8d6a2c'),
+  f('perch', 'Окунь', 'fish', 1, 18, 'fish', '#8a9a4b', '#d8452e'),
+  f('bream', 'Лящ', 'fish', 2, 28, 'fish', '#b9b7a6', '#6f6c60'),
+  f('carp', 'Короп', 'fish', 2, 38, 'fish', '#a8792f', '#6b4a1e'),
+  f('pike', 'Щука', 'fish', 3, 70, 'fish', '#5f7f45', '#d9dc9c'),
+  f('catfish', 'Сом', 'fish', 3, 115, 'fish', '#4a5058', '#a9a69a'),
 ];
 
 export const FIND_MAP: Record<string, FindDef> = Object.fromEntries(FINDS.map((d) => [d.id, d]));
