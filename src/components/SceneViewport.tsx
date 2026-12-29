@@ -4,6 +4,8 @@ import { cotOf } from '../engine/babies';
 import { followSeason, setSeason, Snowfall, underRoof } from '../three/season';
 import { PetActors } from '../three/pets';
 import { HomeEffects } from '../three/homeEffects';
+import { WeatherFx, type WeatherFrame } from '../three/weatherFx';
+import { hasUmbrella, isFrosty, isHot, puddlesLeft, puddleSpots } from '../engine/weather';
 import { FindsLayer } from '../three/finds';
 import { Confetti } from '../three/partyModels';
 import { musicAt } from '../engine/party';
@@ -11,7 +13,7 @@ import { isRoofRectSupported, ROOF_POST_RE } from '../engine/roofSupport';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { awayPlace } from '../engine/gameTime';
 import { crawlsNow, gaitOf } from '../engine/toddler';
-import { FRONT_WALK_Z, Passer, StreetLife } from '../three/streetLife';
+import { FRONT_WALK_Z, Passer, StreetLife, UMBRELLAS } from '../three/streetLife';
 import { GateVehicles } from '../three/gateVehicles';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -85,6 +87,7 @@ import {
   SEATS,
   sitsDown,
   strideOf,
+  THROW,
   workSpot,
   type Kind,
   type Seat,
@@ -177,6 +180,7 @@ interface SceneViewportProps {
   speed: number;
   timeOfDay: number;
   weather?: WeatherType;
+  puddlesUntil?: number;
   mode: GameMode;
   wallMode: WallDisplayMode;
   /** The floor the player looks at and builds on */
@@ -1127,6 +1131,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     scene.add(walkRipple);
     const homeEffects = new HomeEffects();
     scene.add(homeEffects.group);
+    const weatherFx = new WeatherFx();
+    scene.add(weatherFx.group);
+    const fxFrame: WeatherFrame = { rain: false, puddles: 0, spots: [], throws: [], splashes: [], breaths: [], elapsed: 0 };
     const findsLayer = new FindsLayer();
     scene.add(findsLayer.group);
     const confetti = new Confetti();
@@ -2834,7 +2841,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const nightFactor = 1 - dayFactor;
       gateVehicles.update(p.sims, p.speed, nightFactor);
       const weather = p.weather ?? 'sunny';
-      street.update(p.mode === 'live' ? dt : 0, elapsed, { people: p.passers ?? NOBODY, night: nightFactor, hour: h, weather, speed: p.speed });
+      const sky = { day: p.day ?? 1, timeOfDay: p.timeOfDay, weather, puddlesUntil: p.puddlesUntil };
+      street.update(p.mode === 'live' ? dt : 0, elapsed, { people: p.passers ?? NOBODY, night: nightFactor, hour: h, weather, frost: isFrosty(sky), speed: p.speed });
       petActors.upstairs = upper.visible;
       petActors.climb = (x, z) => climbedTo(p.house, x, z);
       petActors.update(p.pets, p.speed === 0 ? 0 : dt, elapsed);
@@ -2858,6 +2866,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       homeEffects.setSnowman(p.house.snowman);
       findsLayer.update(p.finds ?? NO_FINDS, elapsed, camera);
       homeEffects.update(p.house.mess, p.fire, elapsed, upper.visible);
+      // What the people did in the frame before
+      weatherFx.update({ ...fxFrame, rain: weather === 'rain', puddles: puddlesLeft(sky), spots: puddleSpots(p.house), elapsed });
+      fxFrame.throws = [];
+      fxFrame.splashes = [];
+      fxFrame.breaths = [];
       const lampPower = p.powerOff ? 0 : Math.max(
         0,
         // Grey weather only brings lamps on a bit earlier at dusk; in daylight they are off
@@ -4737,6 +4750,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
 
         // Friends come close for a hug or a kiss
+        if (!isMoving && (kind === 'snowball' || kind === 'waterball')) {
+          const mate = p.sims.find((o) => o.id === sim.currentAction?.targetSimId);
+          if (mate) rotY = Math.atan2(mate.x - sim.x, mate.z - sim.z);
+        }
         const partner = !isMoving && /^(hug|kiss|backrub|slowdance|vows)$/.test(kind) ? p.sims.find((o) => o.id === partnerId) : undefined;
         if (partner) {
           const dx = partner.x - sim.x;
@@ -5002,7 +5019,30 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
         // Somebody who is ill coughs, sneezes or holds their belly now and then
         const ailing = sim.ill && !isSimSleeping ? ((elapsed + simIdx * 3.7) % 10) / 1.5 : 2;
-        const ail = ailing < 1 ? { kind: sim.ill!.id === 'tummy' ? ('belly' as const) : ('cough' as const), u: Math.sin(ailing * Math.PI) } : undefined;
+        const outside = Boolean(so.indoor) && !so.indoor!.has(`${Math.floor(entry.vx)},${Math.floor(entry.vz)}`) && !awayOffLot;
+        const umbrella = outside && weather === 'rain' && !little && !isBabyStage && !crawling && /^(walk|idle|talk|listen)$/.test(kind) && hasUmbrella(sim);
+        const chilly = !isBabyStage && /^(walk|idle)$/.test(kind) && !sim.ill && !umbrella ? (sim.warm ?? 0) : 0;
+        const suffers = (elapsed + simIdx * 2.9) % 7 < 2.2 ? Math.sin((((elapsed + simIdx * 2.9) % 7) / 2.2) * Math.PI) : 0;
+        const throwPhase = kind === 'snowball' || kind === 'waterball' ? (elapsed / THROW.every + (sim.id < (sim.currentAction?.targetSimId ?? '') ? 0 : 0.5)) % 1 : undefined;
+        if (outside && rig.root.visible) {
+          const head = 1.5 * simHeightScale;
+          const look = [Math.sin(entry.vRotY), Math.cos(entry.vRotY)];
+          if (isFrosty(sky) && /^(walk|idle|talk|listen)$/.test(kind)) {
+            const breath = ((elapsed + simIdx * 1.3) % 3.4) / 1.5;
+            if (breath < 1) fxFrame.breaths.push({ x: entry.vx + look[0] * (0.16 + 0.22 * breath), y: head, z: entry.vz + look[1] * (0.16 + 0.22 * breath), u: breath });
+          }
+          const mate = throwPhase !== undefined ? p.sims.find((o) => o.id === sim.currentAction?.targetSimId) : undefined;
+          // Nobody throws at an empty place
+          if (mate && /^(snow|water)ball_/.test(mate.currentAction?.id ?? '') && !mate.path?.length)
+            fxFrame.throws.push({
+              from: { x: entry.vx + look[0] * 0.3, y: 1.35 * simHeightScale, z: entry.vz + look[1] * 0.3 },
+              to: { x: mate.x, y: 1.0 * (AGE_SCALE[mate.appearance.ageGroup ?? ''] ?? 1), z: mate.z },
+              u: (throwPhase! - THROW.leaves) / THROW.flies,
+              water: kind === 'waterball',
+            });
+          if (kind === 'jump' && sim.currentAction?.id.startsWith('puddle_')) fxFrame.splashes.push({ x: entry.vx, z: entry.vz, since: (((elapsed * 1.35 + 0.16) % 1) / 1.35) });
+        }
+        const ail = Math.abs(chilly) >= 50 && suffers > 0 ? { kind: chilly < 0 ? ('shiver' as const) : ('hot' as const), u: suffers } : ailing < 1 ? { kind: sim.ill!.id === 'tummy' ? ('belly' as const) : ('cough' as const), u: Math.sin(ailing * Math.PI) } : undefined;
         if (rig.root.visible && !awayOffLot) {
           const cell = `${Math.floor(entry.vx)},${Math.floor(entry.vz)}`;
           const style = p.house.floorTiles[cell];
@@ -5014,7 +5054,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             walk: entry.walkPhase, walking: entry.walkBlend > 0.3,
             floor: style ? floorSound(style) : weather === 'snow' ? 'snow' : 'grass',
             wet: Boolean(entry.wet), furnitureId: activeFurn?.instanceId, catalogId: activeFurn?.catalogId,
-            ail: ail && (ail.kind === 'belly' ? 'belly' : sim.ill!.id === 'cold' ? 'sneeze' : 'cough'),
+            ail: !ail || ail.kind === 'shiver' || ail.kind === 'hot' ? undefined : (ail.kind === 'belly' ? 'belly' : sim.ill!.id === 'cold' ? 'sneeze' : 'cough'),
             partner: speaksTo?.targetSimId, tone: speaksTo?.tone, skill: sim.skills.music?.level ?? 1,
             asleep: isSimSleeping, selected: sim.id === p.selectedSimId, visitor: sim.isVisitor,
             speech: little ? (sim.toddlerSkills?.talking?.level ?? 1) : undefined,
@@ -5024,7 +5064,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const pose = poseFor(kind, {
           ail,
           t: water && poolT ? poolT : elapsed,
-          phase: water?.phase,
+          phase: throwPhase ?? water?.phase,
+          umbrella,
           seed: simIdx * 1.37,
           scale: simHeightScale,
           since,
@@ -5043,7 +5084,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           mood: isBabyStage || sim.appearance.ageGroup === 'toddler' ? undefined : bearingOf(getSimEmotion(sim, simHoursNow).id, sim.traits, sim.needs.energy),
         });
         applyPose(rig, pose, safeDt, { scale: simHeightScale, slowTurn: isSimSleeping });
-        holdProp(rig, pose.prop);
+        holdProp(rig, pose.prop, UMBRELLAS[simIdx % UMBRELLAS.length]);
         // Nobody goes to bed or into the bath with shoes on
         rig.footwear(
           activeFurn && sleepingBedIds.has(activeFurn.instanceId) && kind === 'sleep'

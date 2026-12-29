@@ -19,6 +19,7 @@ interface Props {
   speed: number;
   money: number;
   weather: WeatherType;
+  weatherNext?: WeatherType;
   variant?: 'default' | 'compact' | 'mobile';
   onTogglePause: () => void;
   onSetSpeed: (speed: 1 | 2 | 3) => void;
@@ -32,13 +33,14 @@ export const BottomClock: React.FC<Props> = ({
   speed,
   money,
   weather,
+  weatherNext,
   variant = 'default',
   onTogglePause,
   onSetSpeed,
 }) => {
   const { t, lang } = useT();
   const [calendar, setCalendar] = useState(false);
-  const card = calendar && <CalendarCard day={day} weather={weather} lang={lang} onClose={() => setCalendar(false)} />;
+  const card = calendar && <CalendarCard day={day} weather={weather} next={weatherNext} lang={lang} onClose={() => setCalendar(false)} />;
   const isNight = timeOfDay >= 20 || timeOfDay < 5.5;
   const isTwilight = (timeOfDay >= 18 && timeOfDay < 20) || (timeOfDay >= 5.5 && timeOfDay < 7);
   const WeatherIcon =

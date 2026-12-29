@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Cloud, CloudRain, Snowflake, Sun, X } from 'lucide-react';
 import { nextHoliday, SEASON_DAYS, SEASON_META, seasonOf } from '../../engine/seasons';
 import { getWeekday, isWeekendIndex, weekdayShortByIndex } from '../../engine/weekdays';
+import { weatherAdvice } from '../../engine/weather';
 import { WeatherType } from '../../types/game';
 
 const SKY: Record<WeatherType, { icon: typeof Sun; uk: string; en: string; color: string }> = {
@@ -13,15 +14,17 @@ const SKY: Record<WeatherType, { icon: typeof Sun; uk: string; en: string; color
 };
 
 /** This week at a glance: the season, today's sky and the next holiday */
-export const CalendarCard: React.FC<{ day: number; weather: WeatherType; lang: 'uk' | 'en'; onClose: () => void }> = ({
+export const CalendarCard: React.FC<{ day: number; weather: WeatherType; next?: WeatherType; lang: 'uk' | 'en'; onClose: () => void }> = ({
   day,
   weather,
+  next,
   lang,
   onClose,
 }) => {
   const uk = lang === 'uk';
   const season = SEASON_META[seasonOf(day)];
   const sky = SKY[weather];
+  const later = next && SKY[next];
   const { holiday, day: at } = nextHoliday(day);
   const left = at - day;
   const today = getWeekday(day);
@@ -54,6 +57,14 @@ export const CalendarCard: React.FC<{ day: number; weather: WeatherType; lang: '
             <div className="flex items-center gap-1 text-[12px] text-slate-300">
               <sky.icon className="w-3.5 h-3.5" style={{ color: sky.color }} />
               {uk ? sky.uk : sky.en}
+              {later && (
+                <>
+                  <span className="mx-0.5 text-slate-500">·</span>
+                  {uk ? 'завтра' : 'tomorrow'}
+                  <later.icon className="w-3.5 h-3.5" style={{ color: later.color }} />
+                  {(uk ? later.uk : later.en).toLowerCase()}
+                </>
+              )}
             </div>
           </div>
           <button
@@ -65,6 +76,7 @@ export const CalendarCard: React.FC<{ day: number; weather: WeatherType; lang: '
             <X className="w-4 h-4" />
           </button>
         </div>
+        {uk && <p className="mt-2 text-[12px] leading-snug text-slate-300">{weatherAdvice(day, weather)}</p>}
         <div className="mt-3 grid grid-cols-7 gap-1 text-center">
           {week.map((d, i) => (
             <div

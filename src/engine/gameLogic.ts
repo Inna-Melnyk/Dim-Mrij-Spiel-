@@ -7,6 +7,7 @@ import { BASKET, PRODUCE_MAP } from '../data/produce';
 import { dishCost, ownFor } from './pantry';
 import { eatServedAction, foodStep, freePlates, leftoverActions, oldestLeftover, pickDish, storeMeal } from './food';
 import { findsStep } from './finds';
+import { weatherStep } from './weather';
 import { lakeStep, offeredNow } from './lake';
 import { meetsWall, mendHouse } from './placement';
 import { renewVilla } from './villa';
@@ -1940,7 +1941,7 @@ function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   const res = toddlersSpeak(prev, stepWorld(prev, realDtSec));
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  const out = bedStep(prev, lakeStep(prev, findsStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt), dt), dt));
+  const out = bedStep(prev, weatherStep(prev, lakeStep(prev, findsStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt), dt), dt), dt),);
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   return { ...out, state: { ...out.state, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }
@@ -1967,8 +1968,9 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
   const minutesTicked = clock.minutesTicked;
   let weather: WeatherType = prev.weather ?? 'sunny';
   if (clock.newDay) {
-    weather = rollWeather(day);
+    weather = prev.weatherNext ?? rollWeather(day);
   }
+  const weatherNext = clock.newDay ? rollWeather(day + 1) : prev.weatherNext;
   const currentDayTime = day * 24 + timeOfDay;
 
   let money = prev.money;
@@ -4776,6 +4778,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
     day,
     timeOfDay,
     weather,
+    weatherNext,
     selectedSimId,
     sims: finalSims,
     relationships,

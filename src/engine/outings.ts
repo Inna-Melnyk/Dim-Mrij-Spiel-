@@ -65,7 +65,7 @@ export function outingAction(place: OutingDef, day: number, withIds: string[], f
   };
 }
 
-function befriend(rels: SimRelationship[], a: string, b: string, gain: number, at: number): SimRelationship[] {
+export function befriend(rels: SimRelationship[], a: string, b: string, gain: number, at: number): SimRelationship[] {
   const rel = getRelationship(rels, a, b);
   const next = { ...rel, friendship: Math.min(100, rel.friendship + gain), trust: Math.min(100, (rel.trust ?? 50) + gain * 0.5), updatedAt: at };
   return [...rels.filter((r) => r.pairKey !== rel.pairKey), next];

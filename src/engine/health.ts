@@ -10,6 +10,7 @@ import { AGE_STAGE_META, getSimAgeGroup } from './lifecycle';
 import { clampLotX, clampLotZ, LOT_GATE_CELL } from './lot';
 import { openSpot } from './toddler';
 import { isPupil, isSchoolDay, SCHOOL_MISSED_AFTER_H, schoolSchedule } from './school';
+import { EXTREME, SOAKED } from './weather';
 import { seasonOf } from './seasons';
 
 interface IllnessDef {
@@ -370,8 +371,8 @@ export function healthStep(prev: GameState, res: SimulationStepResult, dt: numbe
       }
       // One at a time from outside is enough
       if (sims.some((o) => !o.isVisitor && o.ill)) continue;
-      const caughtCold = wet && outdoors(state.house, s) && Math.random() < 0.02 * w;
-      if (caughtCold || Math.random() < (ILLNESSES.cold.daily / 24) * w * (cool ? 1.7 : 1)) start(s, 'cold', caughtCold ? (state.weather === 'snow' ? 'Мороз надворі' : 'Промокнути під дощем легко') : 'Ходить містом');
+      const caughtCold = ((s.wet ?? 0) >= SOAKED || (s.warm ?? 0) <= -EXTREME) ? Math.random() < 0.07 * w : wet && outdoors(state.house, s) && Math.random() < 0.01 * w;
+      if (caughtCold || Math.random() < (ILLNESSES.cold.daily / 24) * w * (cool ? 1.7 : 1)) start(s, 'cold', caughtCold ? ((s.warm ?? 0) <= -EXTREME || state.weather === 'snow' ? 'Мороз надворі' : 'Промокнути під дощем легко') : 'Ходить містом');
       else if (Math.random() < (ILLNESSES.flu.daily / 24) * w * (winter ? 2.5 : 1)) start(s, 'flu', 'Ходить містом');
     }
   }

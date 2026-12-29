@@ -752,6 +752,7 @@ export function venueStep(prev: GameState, dt: number, step: (s: GameState) => S
       day: prev.day,
       timeOfDay: prev.timeOfDay,
       weather: prev.weather,
+      weatherNext: prev.weatherNext,
       sims: prev.sims,
       selectedSimId: prev.selectedSimId,
       visitingFriendId: prev.visitingFriendId,
