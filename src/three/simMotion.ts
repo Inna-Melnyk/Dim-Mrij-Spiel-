@@ -188,7 +188,7 @@ const WORK: Record<string, [number, number, number?]> = {
   bed_double: [0.6, 0.3, 0.12],
   bed_queen: [0.6, 0.3, 0.12],
   bed_single: [0.55, 0.3, 0.12],
-  bed_kids: [0.5, 0.3, 0.12],
+  bed_child: [0.5, 0.3, 0.12],
   baby_crib: [0.62, 0.36, 0.12],
   baby_bassinet: [0.66, 0.4, 0.08],
   toilet_classic: [0.5, 0.35, 0.14],

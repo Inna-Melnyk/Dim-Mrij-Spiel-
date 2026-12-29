@@ -318,7 +318,7 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['rug_woven', 'art_stand', 'vase_flowers', 'plant_monstera'] },
   ],
   kids: [
-    { id: 'baby', label: 'Для малюків', icon: Baby, items: ['baby_bassinet', 'baby_crib', 'bed_kids', 'toddler_potty', 'toddler_blocks'] },
+    { id: 'baby', label: 'Для малюків', icon: Baby, items: ['baby_bassinet', 'baby_crib', 'bed_child', 'toddler_potty', 'toddler_blocks'] },
     { id: 'beds', label: 'Ліжка', icon: BedSingle, items: ['bed_single'] },
     { id: 'play', label: 'Ігри й творчість', icon: Puzzle, items: ['toy_box', 'rocking_horse', 'kids_play_table', 'easel_art', 'chess_table'] },
     { id: 'study', label: 'Навчання', icon: BookOpen, items: ['school_desk', 'desk_simple'] },

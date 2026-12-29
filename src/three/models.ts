@@ -1581,7 +1581,7 @@ export function buildFurnitureModel(
       break;
     }
 
-    case 'bed_kids': {
+    case 'bed_child': {
       hitW = 0.96;
       hitH = 1.68;
       hitD = 1.9;

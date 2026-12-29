@@ -98,6 +98,7 @@ import {
   usableHouse,
 } from './engine/homeCare';
 import { VENUES, type VenueId } from './data/venues';
+import { edgesTaken } from './engine/placement';
 import { bites, fishToFry, fryAction, offeredNow } from './engine/lake';
 import { teenFamilyNodes, teenNodes, type TeenMenuActions } from './ui/teenMenu';
 import { decideAsk, pendingAsk, startTrip, unground } from './engine/teen';
@@ -225,6 +226,7 @@ import {
   cancelSimCurrentAction,
   cancelSimQueuedAction,
   canPlaceDoorOnWall,
+  isStarterWindow,
   canDig,
   canPlaceFurniture,
   cutsOffDoor,
@@ -2374,15 +2376,10 @@ export default function App() {
     (wallId: string) => {
       if (mode !== 'build' || stateRef.current.visitingFriendId) return;
       const seg = stateRef.current.house.walls.find((w) => w.id === wallId);
-      const isDefaultStarterWin =
-        seg &&
-        seg.opening === undefined &&
-        ((seg.orientation === 'h' && seg.z === 1 && (seg.x === 3 || seg.x === 7)) ||
-          (seg.orientation === 'v' && seg.x === 1 && (seg.z === 5 || seg.z === 6)));
       const openingType: 'door' | 'window' | null =
         seg?.opening === 'door'
           ? 'door'
-          : seg?.opening === 'window' || isDefaultStarterWin
+          : seg?.opening === 'window' || (seg && isStarterWindow(seg))
           ? 'window'
           : null;
 
@@ -2471,11 +2468,17 @@ export default function App() {
         return;
       }
       const floorUp = upperFloor(cur.house);
-      const fresh = edges.filter(
+      let fresh = edges.filter(
         (e) =>
           !byId.has(`${e.orientation}_${e.x}_${e.z}`) &&
           (!isUp(e.x) || floorUp.has(`${e.x},${e.z}`) || floorUp.has(e.orientation === 'h' ? `${e.x},${e.z - 1}` : `${e.x - 1},${e.z}`))
       );
+      const taken = edgesTaken(cur.house);
+      const inWay = fresh.map((e) => taken.get(`${e.orientation}_${e.x}_${e.z}`)).find(Boolean);
+      if (inWay) {
+        fresh = fresh.filter((e) => !taken.has(`${e.orientation}_${e.x}_${e.z}`));
+        pushToast('Стіна не пройде крізь меблі', `Спершу пересуньте: ${CATALOG_MAP[inWay.catalogId]?.name ?? 'меблі'}`, 'warning');
+      }
       if (fresh.length === 0) return;
       const affordable = Math.min(fresh.length, Math.floor(cur.money / 30));
       if (affordable === 0) {
@@ -2740,6 +2743,12 @@ export default function App() {
             },
           };
         });
+        return;
+      }
+
+      const inWay = existing ? undefined : edgesTaken(stateRef.current.house).get(id);
+      if (inWay) {
+        pushToast('Стіна не пройде крізь меблі', `Спершу пересуньте: ${CATALOG_MAP[inWay.catalogId]?.name ?? 'меблі'}`, 'warning');
         return;
       }
 

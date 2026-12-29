@@ -2,16 +2,6 @@ import type { TownDecor, TownDecorKind } from '../types/game';
 
 export type TownLotKind = 'neighbour' | 'house' | 'empty';
 
-/** What a home looks like from the map: colours and size, not a copy of its rooms */
-export interface TownHouseLook {
-  size: 's' | 'm' | 'l';
-  shape: 'gable' | 'cross' | 'hip' | 'flat';
-  wall: string;
-  roof: string;
-  accent?: string;
-  solar?: boolean;
-}
-
 export interface TownLotDef {
   id: string;
   name: string;
@@ -26,8 +16,6 @@ export interface TownLotDef {
   land?: number;
   about?: string;
   friendId?: string;
-  /** Homes that stand here before anyone moves in */
-  look?: TownHouseLook;
 }
 
 export const TOWN_NAME = 'Мрієво';
@@ -49,13 +37,12 @@ export const TOWN_LOTS: TownLotDef[] = [
     id: 'lot_quay_3',
     name: 'Вілла на набережній',
     kind: 'house',
-    price: 31500,
+    price: 35500,
     land: 22000,
-    about: 'Простора вілла з басейном',
+    about: 'Двоповерхова вілла з басейном',
     x: 19.4,
     z: 24.2,
     turn: 0,
-    look: { size: 'l', shape: 'flat', wall: '#f4f1ea', roof: '#3d434c' },
   },
   {
     id: 'lot_park_1',
@@ -67,7 +54,6 @@ export const TOWN_LOTS: TownLotDef[] = [
     x: 24.2,
     z: 6.4,
     turn: 1,
-    look: { size: 'm', shape: 'cross', wall: '#f1ebdf', roof: '#454b55' },
   },
   { id: 'lot_park_2', name: 'Дім Максима', kind: 'neighbour', land: 5000, friendId: 'friend_maksym', x: 24.2, z: -6.4, turn: 1 },
   { id: 'lot_field_1', name: 'Дім Софії', kind: 'neighbour', land: 5000, friendId: 'friend_sofiia', x: 42.4, z: 6.4, turn: 1 },
@@ -83,7 +69,6 @@ export const TOWN_LOTS: TownLotDef[] = [
     x: -45,
     z: 0.4,
     turn: 1,
-    look: { size: 's', shape: 'gable', wall: '#efe3c8', roof: '#8a4a38' },
   },
   { id: 'lot_river_2', name: 'Дім Дмитра', kind: 'neighbour', land: 5000, friendId: 'friend_dmytro', x: -58, z: 8.4, turn: 1 },
 ];

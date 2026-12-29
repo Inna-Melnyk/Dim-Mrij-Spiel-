@@ -6,6 +6,7 @@ import { ageAllows } from './ageRules';
 import { eatServedAction, foodStep, freePlates, leftoverActions, oldestLeftover, pickDish, storeMeal } from './food';
 import { findsStep } from './finds';
 import { lakeStep, offeredNow } from './lake';
+import { meetsWall, mendHouse } from './placement';
 import { bedFits, bedFull, bedStep, bestBeds } from './beds';
 import { exchangeNumbers, leaveVenue, onlineFriends, venueStep } from './venue';
 import { partyStep } from './party';
@@ -712,12 +713,12 @@ export function migrateLotYard(house: HouseLayout): HouseLayout {
   return { ...house, furniture: [...house.furniture, ...additions], lotVersion: LOT_LAYOUT_VERSION };
 }
 
-/** Things that stood in front of a friend's door in older saves: id -> old cell, new cell */
-const FRIEND_MOVES: Record<string, [number, number, number, number]> = { sof_fountain: [4, 9, 4, 11], dmy_desk: [4, 4, 4, 1] };
+/** Things that stood in the way at a friend's home in older saves: id -> new cell, old cells */
+const FRIEND_MOVES: Record<string, Array<[number, number]>> = { sof_fountain: [[7, 12], [4, 9], [4, 11]], dmy_desk: [[4, 1], [4, 4]] };
 function clearFriendDoors(house: HouseLayout): HouseLayout {
   const move = (f: PlacedFurniture) => {
-    const m = FRIEND_MOVES[f.instanceId];
-    return m && f.gridX === m[0] && f.gridZ === m[1] ? { ...f, gridX: m[2], gridZ: m[3] } : f;
+    const [to, ...old] = FRIEND_MOVES[f.instanceId] ?? [];
+    return old.some(([x, z]) => f.gridX === x && f.gridZ === z) ? { ...f, gridX: to[0], gridZ: to[1] } : f;
   };
   return { ...house, furniture: house.furniture.map(move) };
 }
@@ -806,8 +807,8 @@ export function hydrateGameState(saved: GameState): GameState {
     visitingFriendId: validVisitingFriendId,
     sims: migratedSims,
     relationships: migratedRels,
-    house: openStarterCorner(migratedHouse),
-    friends: friendsList.map((f) => ({ ...f, house: clearFriendDoors(migrateLotYard(f.house)) })),
+    house: mendHouse(openStarterCorner(migratedHouse)),
+    friends: friendsList.map((f) => ({ ...f, house: mendHouse(clearFriendDoors(migrateLotYard(f.house))) })),
     stats: {
       ...fresh.stats,
       ...(parsed.stats ?? {}),
@@ -824,7 +825,8 @@ export function hydrateGameState(saved: GameState): GameState {
     const own = parkFamily(hydrateGameState(unparkFamily(hydrated, h.parked, fresh.house)));
     return { ...h, parked: h.parked.house ? own : { ...own, house: null } };
   });
-  return { ...hydrated, town: { ...town, households } };
+  const vacant = town.vacant && Object.fromEntries(Object.entries(town.vacant).map(([id, h]) => [id, mendHouse(h)]));
+  return { ...hydrated, town: { ...town, households, ...(vacant ? { vacant } : {}) } };
 }
 
 let loadedFromLocalSave = false;
@@ -998,7 +1000,7 @@ export function canPlaceFurniture(
   const moving = catalogId === POOL_ID ? house.furniture.find((f) => f.instanceId === ignoreInstanceId) : undefined;
   if (moving) return canDig(house, cellsOf({ ...moving, gridX, gridZ }), ignoreInstanceId).ok;
   if (isPoolThing(catalogId) && !poolAt(waterCells(house), catalogId, gridX, gridZ, rotation)) return false;
-  const { cells, w, d } = getFurnitureFootprint(catalogId, gridX, gridZ, rotation);
+  const { cells } = getFurnitureFootprint(catalogId, gridX, gridZ, rotation);
   for (const c of cells) {
     if (!isCellInLot(c.x, c.z)) return false;
   }
@@ -1026,20 +1028,8 @@ export function canPlaceFurniture(
     }
   }
 
-  // Prevent any furniture footprint from slicing across a wall segment!
-  if (w > 1 || d > 1) {
-    const wallIds = new Set(house.walls.map((seg) => `${seg.orientation}_${seg.x}_${seg.z}`));
-    for (let dx = 0; dx < w - 1; dx++) {
-      for (let dz = 0; dz < d; dz++) {
-        if (wallIds.has(`v_${gridX + dx + 1}_${gridZ + dz}`)) return false;
-      }
-    }
-    for (let dx = 0; dx < w; dx++) {
-      for (let dz = 0; dz < d - 1; dz++) {
-        if (wallIds.has(`h_${gridX + dx}_${gridZ + dz + 1}`)) return false;
-      }
-    }
-  }
+  // Neither across a wall, nor with a chair or a crown in it
+  if (!CATALOG_MAP[catalogId]?.isCeiling && meetsWall(house, { catalogId, gridX, gridZ, rotation })) return false;
 
   const occupied = new Set<string>();
   // Ceiling lights and floor furniture live on separate layers: they never block each other
@@ -1108,6 +1098,11 @@ export function cutsOffDoor(before: HouseLayout, after: HouseLayout): boolean {
     return sides.some(([x, z]) => isCellInLot(x, z) && reach(before, x, z) && !reach(after, x, z));
   });
 }
+
+/** The first homes have four windows that are not written down in their walls */
+export const isStarterWindow = (w: HouseLayout['walls'][number]): boolean =>
+  w.opening === undefined &&
+  (w.orientation === 'h' ? w.z === 1 && (w.x === 3 || w.x === 7) : w.x === 1 && (w.z === 5 || w.z === 6));
 
 /**
  * Checks whether a window can be placed on the given wall edge:
@@ -1883,7 +1878,7 @@ const fitsAge = (catalogId: string, stage: string): boolean =>
     ? false
     : catalogId.startsWith('baby_') || catalogId === 'potty_chair'
     ? stage === 'toddler'
-    : catalogId === 'bed_kids'
+    : catalogId === 'bed_child'
     ? stage === 'toddler'
     : catalogId.startsWith('bed_')
     ? stage !== 'toddler'

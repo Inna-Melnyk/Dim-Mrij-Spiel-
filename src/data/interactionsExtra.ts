@@ -42,7 +42,7 @@ export const MORE_INTERACTIONS: Record<string, FurnitureInteraction[]> = {
   bed_double: [makeBed],
   bed_single: [makeBed],
   bed_queen: [makeBed],
-  bed_kids: [makeBed],
+  bed_child: [makeBed],
   nightstand_lamp: [act('set_alarm', 'Завести будильник', { comfort: 4 }, 'idle')],
   dresser_vanity: [act('makeup', 'Нанести макіяж', { comfort: 8, fun: 6 }, 'talk', { skillGain: { skill: 'charisma', xp: 10 } })],
   wardrobe_oak: [act('tidy_wardrobe', 'Розібрати речі', { comfort: 10 }, 'idle')],

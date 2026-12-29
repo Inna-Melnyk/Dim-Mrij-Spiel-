@@ -1,5 +1,10 @@
 import type { HouseLayout, PlacedFurniture, WallSegment } from '../types/game';
+import { stairsOf } from '../engine/levels';
+import { UP_DX } from '../engine/lot';
 import { buildLotYard, LOT_LAYOUT_VERSION } from './content';
+
+/** A wall of the second floor, by its place on the ground plan */
+const up = (orientation: 'h' | 'v', x: number, z: number) => `${orientation}_${x + UP_DX}_${z}`;
 
 /** x, z, width, depth in cells */
 type Rect = [number, number, number, number];
@@ -20,6 +25,8 @@ export interface HomePlan {
   terrace?: RoomPlan;
   doors: string[];
   windows: string[];
+  /** Where the trees of the yard stand, if the house needs their usual places */
+  trees?: Array<[number, number]>;
   /** catalogId, x, z, rotation, colour */
   things: Array<[string, number, number, 0 | 1 | 2 | 3, string]>;
 }
@@ -107,34 +114,55 @@ const PLANS: Record<string, HomePlan> = {
       { floor: 'marble', rects: [[5, 0, 2, 4]] },
       { floor: 'carpet_sand', rects: [[7, 0, 5, 4]] },
       { floor: 'herringbone', rects: [[0, 4, 12, 5]] },
+      // Upstairs
+      { floor: 'carpet_sage', rects: [[UP_DX, 0, 5, 4]] },
+      { floor: 'marble', rects: [[UP_DX + 5, 0, 3, 4]] },
+      { floor: 'carpet_sand', rects: [[UP_DX, 4, 3, 5]] },
+      { floor: 'herringbone', rects: [[UP_DX + 3, 4, 5, 5]] },
     ],
     terrace: { floor: 'garden_deck', rects: [[6, 9, 7, 4]] },
-    doors: ['h_4_9', 'h_4_4', 'h_6_4', 'h_10_4', 'h_8_9'],
-    windows: ['h_1_0', 'h_3_0', 'h_8_0', 'h_10_0', 'v_0_2', 'v_0_5', 'v_12_1', 'v_12_6', 'h_1_9', 'h_2_9', 'h_6_9', 'h_9_9', 'h_10_9'],
+    trees: [[0, 15], [1, 13], [11, 15]],
+    doors: ['h_4_9', 'h_4_4', 'h_6_4', 'h_10_4', 'h_8_9', up('h', 3, 4), up('h', 6, 4), up('v', 3, 6)],
+    windows: [
+      ...['h_1_0', 'h_3_0', 'h_8_0', 'h_10_0', 'v_0_2', 'v_0_5', 'v_12_1', 'v_12_6', 'h_1_9', 'h_2_9', 'h_9_9', 'h_10_9'],
+      ...[up('h', 2, 0), up('h', 6, 0), up('v', 0, 2), up('v', 0, 6), up('v', 8, 2), up('v', 8, 6)],
+      ...[up('h', 1, 9), up('h', 4, 9), up('h', 6, 9)],
+    ],
     things: [
-      ['bed_queen', 1, 0, 0, '#334155'],
-      ['nightstand_lamp', 0, 0, 0, '#a67b51'],
-      ['nightstand_lamp', 3, 0, 0, '#a67b51'],
-      ['wardrobe_oak', 1, 3, 2, '#b08458'],
-      ['bathtub_spa', 5, 0, 0, '#f8fafc'],
+      ['desk_computer', 0, 0, 0, '#475569'],
+      ['bookshelf_tall', 2, 0, 0, '#7c5335'],
+      ['bookshelf_tall', 3, 0, 0, '#7c5335'],
+      ['piano_grand', 0, 3, 2, '#1f2937'],
+      ['shower_cabin', 5, 0, 0, '#dbeafe'],
       ['vanity_sink', 5, 2, 1, '#f1f5f9'],
       ['toilet_modern', 5, 3, 1, '#f8fafc'],
       ['bed_double', 7, 0, 0, '#c26d53'],
       ['nightstand_lamp', 9, 0, 0, '#a67b51'],
-      ['bed_single', 11, 0, 0, '#3b7a6c'],
-      ['desk_computer', 7, 3, 2, '#475569'],
+      ['wardrobe_oak', 7, 3, 2, '#b08458'],
       ['living_fireplace', 1, 4, 0, '#cbd5e1'],
       ['coffee_table', 1, 6, 0, '#b08458'],
       ['sofa_modern', 1, 7, 2, '#475569'],
       ['tv_console', 0, 5, 1, '#334155'],
       ['armchair_classic', 3, 6, 3, '#c26d53'],
-      ['bookshelf_tall', 5, 8, 2, '#7c5335'],
       ['plant_monstera', 0, 8, 0, '#c47b5c'],
+      ['stairs_modern', 5, 8, 1, '#6b4932'],
       ['fridge_smart', 11, 4, 3, '#cbd5e1'],
       ['kitchen_stove', 11, 5, 3, '#e2e8f0'],
       ['kitchen_counter', 11, 6, 3, '#e7e5e4'],
       ['kitchen_sink', 11, 7, 3, '#e7e5e4'],
       ['dining_table_long', 7, 6, 0, '#6b4932'],
+      ['bed_queen', UP_DX + 1, 0, 0, '#334155'],
+      ['nightstand_lamp', UP_DX, 0, 0, '#a67b51'],
+      ['nightstand_lamp', UP_DX + 3, 0, 0, '#a67b51'],
+      ['wardrobe_oak', UP_DX, 3, 2, '#b08458'],
+      ['bathtub_spa', UP_DX + 5, 0, 0, '#f8fafc'],
+      ['vanity_sink', UP_DX + 7, 1, 3, '#f1f5f9'],
+      ['toilet_modern', UP_DX + 7, 3, 3, '#f8fafc'],
+      ['bed_single', UP_DX, 4, 0, '#3b7a6c'],
+      ['toy_box', UP_DX + 1, 4, 0, '#c26d53'],
+      ['desk_computer', UP_DX, 8, 2, '#475569'],
+      ['loveseat', UP_DX + 7, 5, 3, '#475569'],
+      ['plant_monstera', UP_DX + 7, 4, 0, '#c47b5c'],
       ['outdoor_pool', 9, 10, 0, '#38bdf8'],
       ['sun_lounger', 7, 11, 0, '#f1f5f9'],
       ['garden_planter', 0, 11, 0, '#8c6239'],
@@ -142,6 +170,14 @@ const PLANS: Record<string, HomePlan> = {
     ],
   },
 };
+
+function yardOf(plan: HomePlan): PlacedFurniture[] {
+  const free = [...(plan.trees ?? [])];
+  return buildLotYard('lot').map((f) => {
+    const at = f.catalogId === 'garden_tree' ? free.shift() : undefined;
+    return at ? { ...f, gridX: at[0], gridZ: at[1] } : f;
+  });
+}
 
 export function buildHome(plan: HomePlan, yard = true): HouseLayout {
   const floorTiles: Record<string, string> = {};
@@ -177,6 +213,8 @@ export function buildHome(plan: HomePlan, yard = true): HouseLayout {
     rotation,
     color,
   }));
+  // The opening over the stairs
+  for (const s of stairsOf({ furniture: things })) for (const c of s.cells) delete floorTiles[`${c.x + UP_DX},${c.z}`];
   return {
     name: plan.name,
     gridSize: 12,
@@ -186,7 +224,7 @@ export function buildHome(plan: HomePlan, yard = true): HouseLayout {
     roofStyle: plan.roofStyle,
     roofColor: plan.roof,
     walls: [...walls.values()],
-    furniture: yard ? [...things, ...buildLotYard('lot')] : things,
+    furniture: yard ? [...things, ...yardOf(plan)] : things,
     lotVersion: LOT_LAYOUT_VERSION,
   };
 }

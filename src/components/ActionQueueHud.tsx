@@ -47,7 +47,7 @@ const BY_CATALOG: Record<string, LucideIcon> = {
   sun_lounger: Armchair,
   bed_double: Bed,
   bed_single: Bed,
-  bed_kids: Bed,
+  bed_child: Bed,
   shower_cabin: ShowerHead,
   bathtub_spa: Bath,
   vanity_sink: Droplets,
