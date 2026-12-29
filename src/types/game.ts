@@ -707,6 +707,9 @@ export interface SimCharacter {
   /** Feelings from the character that already came today */
   felt?: { day: number; ids: string[] };
   appearance: SimAppearance;
+  /** 0 dry .. 100 soaked, and -100 frozen .. 100 overheated (engine/weather.ts) */
+  wet?: number;
+  warm?: number;
   /** Clothes the player asked for, until the next night; otherwise people dress for the occasion */
   wears?: OutfitSlot | 'day';
   needs: SimNeeds;
@@ -1365,6 +1368,12 @@ export interface GameState {
   day: number;
   timeOfDay: number; // 0..24 hours
   weather?: WeatherType;
+  /** Tomorrow's sky, as the calendar foretells it */
+  weatherNext?: WeatherType;
+  /** Day-time the last puddles have dried */
+  puddlesUntil?: number;
+  /** Last day the young ones went out to play in the snow, the puddles or the heat */
+  yardPlayDay?: number;
   /** Animals of the played family */
   pets?: Pet[];
   speed: 0 | 1 | 2 | 3;

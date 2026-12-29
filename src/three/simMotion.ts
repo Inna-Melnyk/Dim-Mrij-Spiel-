@@ -213,6 +213,9 @@ export const workSpot = (cid: string) => {
 export type Kind = string;
 
 const BY_ID: Array<[RegExp, Kind]> = [
+  [/^snowball/, 'snowball'],
+  [/^waterball/, 'waterball'],
+  [/^puddle/, 'jump'],
   [/^party_dance/, 'dance'],
   [/^party_waltz/, 'slowdance'],
   [/^party_kiss/, 'kiss'],
@@ -530,7 +533,9 @@ export interface Moment {
   /** What the body shows of the mood and the character */
   mood?: Bearing;
   /** Not well: a cough into the elbow or a hand on the belly, 0..1 */
-  ail?: { kind: 'cough' | 'belly'; u: number };
+  ail?: { kind: 'cough' | 'belly' | 'shiver' | 'hot'; u: number };
+  /** Holds an umbrella while standing and walking */
+  umbrella?: boolean;
   /** 0..1: how far a movement with an end has got */
   phase?: number;
 }
@@ -1396,6 +1401,8 @@ const MOVES: Record<Kind, Move> = {
     p.side += 0.03 * sin(m.t * 0.6);
     p.closeEyes = true;
   },
+  snowball: (p, m) => throwing(p, m, 'snowball'),
+  waterball: (p, m) => throwing(p, m, 'waterball'),
   jump(p, m) {
     const u = frac(m.t * 1.35);
     const air = max(0, sin(PI * smooth(0.22, 0.86, u)));
@@ -2225,6 +2232,29 @@ function bearing(p: Pose, m: Moment, b: Bearing, walks: boolean) {
   });
 }
 
+/** Where the fist holds the umbrella (simProps.ts) */
+export const GRIP = { x: -0.19, y: 1.13, z: 0.21 };
+
+/** One round of a snowball fight: bend down for a ball, wind up, throw. The ball itself flies in weatherFx.ts */
+export const THROW = { every: 2.8, leaves: 0.56, flies: 0.2 };
+function throwing(p: Pose, m: Moment, ball: HandProp) {
+  const u = m.phase ?? frac(m.t / THROW.every);
+  const down = sin(PI * clamp(u / 0.32, 0, 1));
+  const back = smooth(0.3, 0.46, u) * (1 - smooth(0.5, 0.58, u));
+  const out = smooth(0.5, 0.58, u) * (1 - smooth(0.68, 0.9, u));
+  footing(p, m.scale, 0.01 + 0.2 * down, [
+    { x: HIP_X + 0.03, z: 0.14 },
+    { x: HIP_X + 0.03, z: -0.14, pitch: 0.4 * out },
+  ]);
+  p.lean = 0.75 * down - 0.14 * back + 0.24 * out;
+  p.twist = -0.45 * back + 0.4 * out;
+  p.headPitch = -0.15 * down;
+  hand(p, 1, 0.2 + 0.14 * back - 0.1 * out, mix(1.05, 0.42, down) + 0.5 * back + 0.32 * out, 0.24 + 0.24 * down - 0.36 * back + 0.3 * out);
+  hand(p, 0, -0.2 - 0.06 * back, mix(1.05, 0.45, down) + 0.2 * back, 0.24 + 0.22 * down + 0.16 * back);
+  if (u > 0.16 && u < THROW.leaves) p.prop = ball;
+  p.rate = 16;
+}
+
 export function poseFor(kind: Kind, m: Moment): Pose {
   const p = newPose();
   (MOVES[kind] ?? MOVES.idle)(p, m);
@@ -2232,13 +2262,24 @@ export function poseFor(kind: Kind, m: Moment): Pose {
   if (m.ail && m.ail.u > 0 && !p.prop && !p.item && kind !== 'sleep') {
     const { u } = m.ail;
     if (m.ail.kind === 'cough') hand(p, 1, 0.02, 1.36, 0.2, true);
-    else sides.forEach((s, i) => hand(p, i as 0 | 1, s * 0.05, 0.9, 0.17, true));
-    p.lean += (m.ail.kind === 'cough' ? 0.2 + 0.06 * sin(m.t * 22) : 0.22) * u;
-    p.headPitch += 0.22 * u;
+    else if (m.ail.kind === 'hot') hand(p, 1, 0.05 + 0.07 * sin(m.t * 3), 1.63, 0.15, true);
+    else if (m.ail.kind === 'shiver') {
+      // Arms round the chest, all of the body trembles
+      sides.forEach((s, i) => hand(p, i as 0 | 1, -s * 0.13, 1.2 + s * 0.03 + 0.02 * sin(m.t * 9), 0.17, true));
+      p.side += 0.012 * sin(m.t * 38);
+    } else sides.forEach((s, i) => hand(p, i as 0 | 1, s * 0.05, 0.9, 0.17, true));
+    p.lean += (m.ail.kind === 'cough' ? 0.2 + 0.06 * sin(m.t * 22) : m.ail.kind === 'hot' ? 0 : m.ail.kind === 'shiver' ? 0.1 : 0.22) * u;
+    p.headPitch += (m.ail.kind === 'hot' ? -0.05 : 0.22) * u;
   }
   if (m.carry !== 'none' && !p.prop && !p.item && /^(idle|sit|reach)$/.test(kind)) carrying(p);
   // The bottle belongs to the other hand of the model
-  return kind.startsWith('care_') || kind.startsWith('baby_') ? p : mirrored(p);
+  if (kind.startsWith('care_') || kind.startsWith('baby_')) return p;
+  mirrored(p);
+  if (m.umbrella && !p.prop && !p.item) {
+    p.prop = 'umbrella';
+    p.hands[0] = { ...GRIP, chest: true };
+  }
+  return p;
 }
 
 // ---------------------------------------------------------------------------------------------

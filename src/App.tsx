@@ -26,6 +26,7 @@ import { ownFor, sellCrop } from './engine/pantry';
 import { cookNode, leftoversNode, servedNodes } from './ui/foodMenu';
 import { clearTableActions, cookLock, eatServedAction, isEdible, leftoverActions } from './engine/food';
 import { FIND_MAP } from './data/finds';
+import { comfortAction, comfortNeed, gameLock, puddleAction, puddlesLeft, startGame, YARD_GAMES, yardGame } from './engine/weather';
 import { bagItems, findsHere, giveAction, giveLock, inBag, mayCollect, pickUpAction, sellFind, sellSpares } from './engine/finds';
 import { healthNode, type HealthMenuActions } from './ui/healthMenu';
 import { ContactCard } from './components/ContactCard';
@@ -5093,6 +5094,7 @@ export default function App() {
         speed={state.speed}
         timeOfDay={state.timeOfDay}
         weather={state.weather ?? 'sunny'}
+        puddlesUntil={state.puddlesUntil}
         mode={mode}
         wallMode={wallMode}
         level={level}
@@ -6082,6 +6084,15 @@ export default function App() {
               nodes.push({ id: 'self_snowman', label: 'Зліпити сніговика', hint: '45 хв', icon: '⛄', onSelect: handleSnowman });
           }
           const selfStage = getSimAgeGroup(activeSim);
+          if (!['newborn', 'infant', 'toddler'].includes(selfStage)) {
+            const need = comfortNeed(activeSim);
+            const relief = need && comfortAction(activeHouse, activeSim);
+            if (need && relief) nodes.unshift({ id: 'self_comfort', label: need.label, icon: need.icon, hint: '15 хв', onSelect: () => (setContextMenu(null), enqueueForSim(activeSim.id, [relief])) });
+            if (puddlesLeft(state) > 0.3 && !activeSim.ill) {
+              const jump = puddleAction(state, activeSim);
+              if (jump) nodes.push({ id: 'self_puddle', label: 'По калюжах!', icon: '💧', hint: '20 хв', onSelect: () => (setContextMenu(null), enqueueForSim(activeSim.id, [jump])) });
+            }
+          }
           if (selfStage === 'newborn' || selfStage === 'infant') {
             info =
               selfStage === 'infant'
@@ -6598,6 +6609,27 @@ export default function App() {
         if (contextMenu.kind === 'sim' && liveTargetSim && activeSim && !visiting && liveTargetSim.id !== activeSim.id) {
           const care = healthNode(state, activeSim, liveTargetSim, healthActions);
           if (care) nodes.unshift(care);
+        }
+        const yard = yardGame(state);
+        const kinder = (s: SimCharacter) => !['newborn', 'infant', 'toddler'].includes(getSimAgeGroup(s));
+        if (yard && contextMenu.kind === 'sim' && liveTargetSim && activeSim && liveTargetSim.id !== activeSim.id && kinder(activeSim) && kinder(liveTargetSim) && !liveTargetSim.venueRole) {
+          const fun = nodes.find((n) => n.id === 'tone_funny');
+          // First among the jolly things
+          (fun?.children ?? nodes).unshift({
+            id: 'yard_game',
+            label: YARD_GAMES[yard].label,
+            icon: YARD_GAMES[yard].icon,
+            hint: '30 хв',
+            locked: gameLock(activeSim, liveTargetSim) ?? undefined,
+            onSelect: () => {
+              setContextMenu(null);
+              const next = startGame(stateRef.current, yard, activeSim.id, liveTargetSim.id);
+              if (!next) return pushToast('Немає де розвернутися', 'Потрібно більше вільної трави', 'warning');
+              soundEngine.playTap();
+              sceneSound.answer(activeSim.id);
+              setState((prev) => startGame(prev, yard, activeSim.id, liveTargetSim.id) ?? prev);
+            },
+          });
         }
         if (contextMenu.kind === 'sim' && liveTargetSim && activeSim && liveTargetSim.id !== activeSim.id && mayCollect(activeSim) && mayCollect(liveTargetSim) && !liveTargetSim.venueRole) {
           const things = bagItems(state);

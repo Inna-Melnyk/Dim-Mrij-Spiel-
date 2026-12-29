@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { mixer } from '../audio/mixer';
 import { LOT } from '../engine/lot';
+import { dressed } from '../engine/wardrobe';
 import type { Pet, SimAppearance, WeatherType } from '../types/game';
 import { buildCar } from './gateVehicles';
 import { PetActors } from './pets';
 import { buildSimCharacterModel, SimRig, tallness } from './simModel';
 import { applyPose, poseFor, strideOf } from './simMotion';
+import { holdProp } from './simProps';
 
 /** Somebody of the town who may walk by */
 export interface Passer {
@@ -62,6 +64,7 @@ const COATS: Array<[string, string]> = [
   ['#3f3a36', '#d9c7ae'],
   ['#e6d2ad', '#ffffff'],
 ];
+export const UMBRELLAS = ['#c2412d', '#2f6db3', '#e0a526', '#3f8f6b', '#7a4fa3', '#2b3440'];
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
 
@@ -75,6 +78,8 @@ export class StreetLife {
   private nextWalk = 0;
   private nextCar = 4;
   private started = false;
+  private rain = false;
+  private frost = false;
   private readonly held = new Map<string, number>();
   private readonly bulb = new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffd58a', emissiveIntensity: 0 });
   private readonly pool: THREE.MeshBasicMaterial;
@@ -108,7 +113,9 @@ export class StreetLife {
     this.held.set(id, performance.now() + seconds * 1000);
   }
 
-  update(dt: number, elapsed: number, now: { people: Passer[]; night: number; hour: number; weather: WeatherType; speed: number }) {
+  update(dt: number, elapsed: number, now: { people: Passer[]; night: number; hour: number; weather: WeatherType; frost: boolean; speed: number }) {
+    this.rain = now.weather === 'rain';
+    this.frost = now.frost;
     const step = dt * (HURRY[now.speed] ?? 1);
     this.bulb.emissiveIntensity = now.night * 2.2;
     this.pool.opacity = now.night * 0.5;
@@ -184,7 +191,9 @@ export class StreetLife {
           canvas: 1.2,
           other: 1,
           toddlerWalk: 5,
+          umbrella: this.rain,
         });
+        holdProp(w.rig, pose.prop, UMBRELLAS[Math.floor(w.seed * 7) % UMBRELLAS.length]);
         applyPose(w.rig, pose, Math.min(dt, 0.05), { scale: size, slowTurn: false });
       }
       if (w.dog) {
@@ -239,11 +248,12 @@ export class StreetLife {
   }
 
   private person(p: Passer, dir: 1 | -1, x: number, z: number): Walker {
-    const key = JSON.stringify(p.appearance);
+    const appearance = this.frost ? dressed(p.appearance, 'winter') : p.appearance;
+    const key = JSON.stringify(appearance);
     let kept = this.rigs.get(p.id);
     if (kept?.key !== key) {
       if (kept) free(kept.rig.root);
-      const rig = buildSimCharacterModel(p.appearance, this.maxAniso);
+      const rig = buildSimCharacterModel(appearance, this.maxAniso);
       rig.marker.visible = false;
       const blob = new THREE.Mesh(new THREE.CircleGeometry(0.3, 20), new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.22, depthWrite: false }));
       rig.root.traverse((o) => (o.castShadow = false));

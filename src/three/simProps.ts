@@ -32,7 +32,10 @@ export type HandProp =
   | 'marshmallow'
   | 'cone'
   | 'fruit'
-  | 'rod';
+  | 'rod'
+  | 'umbrella'
+  | 'snowball'
+  | 'waterball';
 
 /** Things that lie on the table (or the floor) in front of the Sim */
 export type TableItem = 'plate' | 'board' | 'bowl' | 'paper';
@@ -44,7 +47,7 @@ const box = (w: number, h: number, d: number, r = 0.006) =>
 
 const HAND_Y = -0.24;
 
-function buildHandProp(name: HandProp): THREE.Group {
+function buildHandProp(name: HandProp, tint = '#c2412d'): THREE.Group {
   const g = new THREE.Group();
   const wood = () => mat('#a9713f', 0.6);
   const steel = () => mat('#cbd5e1', 0.25, 0.8);
@@ -195,6 +198,24 @@ function buildHandProp(name: HandProp): THREE.Group {
     case 'fruit':
       addPart(g, new THREE.SphereGeometry(0.036, 12, 10), mat('#dc2626', 0.35), 0, HAND_Y - 0.03, 0.02);
       break;
+    case 'snowball':
+    case 'waterball':
+      addPart(g, new THREE.SphereGeometry(0.055, 12, 10), name === 'snowball' ? mat('#f7fbff', 0.9) : mat('#38a3e8', 0.2), 0, HAND_Y - 0.05, 0.02);
+      break;
+    case 'umbrella': {
+      // Eight panels on a stick that leans over the head
+      const cloth = mat(tint, 0.75);
+      cloth.side = THREE.DoubleSide;
+      cloth.flatShading = true;
+      addPart(g, cyl(0.009, 0.009, 1.02, 8), steel(), 0, 0.4, 0);
+      addPart(g, new THREE.TorusGeometry(0.035, 0.011, 8, 14, Math.PI), wood(), 0.035, -0.11, 0).rotation.z = Math.PI;
+      const roof = addPart(g, new THREE.SphereGeometry(0.66, 8, 4, 0, Math.PI * 2, 0, 0.86), cloth, 0, 0.26, 0);
+      roof.scale.y = 0.98;
+      addPart(g, new THREE.ConeGeometry(0.014, 0.07, 8), steel(), 0, 0.94, 0);
+      g.position.set(-0.19, 1.13, 0.21);
+      g.rotation.set(-0.17, 0, -0.16);
+      break;
+    }
     case 'book': {
       const cover = () => mat('#9f3a38', 0.7);
       [-1, 1].forEach((s) => {
@@ -238,7 +259,7 @@ function buildHandProp(name: HandProp): THREE.Group {
   return g;
 }
 
-const CHEST = new Set<HandProp>(['book', 'guitar', 'teddy']);
+const CHEST = new Set<HandProp>(['book', 'guitar', 'teddy', 'umbrella']);
 const BOTH = new Set<HandProp>(['dumbbells', 'sticks']);
 
 function drop(o: THREE.Object3D) {
@@ -251,12 +272,12 @@ function drop(o: THREE.Object3D) {
 }
 
 /** Puts something into the hands of a Sim, or takes it away. */
-export function holdProp(rig: SimRig, name: HandProp | null): void {
+export function holdProp(rig: SimRig, name: HandProp | null, tint?: string): void {
   if ((rig.held?.name ?? null) === name) return;
   rig.held?.parts.forEach(drop);
   rig.held = null;
   if (!name) return;
-  const first = buildHandProp(name);
+  const first = buildHandProp(name, tint);
   const parts = [first];
   // -x is the right hand of somebody who looks along +z
   (CHEST.has(name) ? rig.upper : rig.leftElbow).add(first);
