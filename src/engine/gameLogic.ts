@@ -9,7 +9,7 @@ import { eatServedAction, foodStep, freePlates, leftoverActions, oldestLeftover,
 import { findsStep } from './finds';
 import { lakeStep, offeredNow } from './lake';
 import { meetsWall, mendHouse } from './placement';
-import { raiseVilla } from './villa';
+import { renewVilla } from './villa';
 import { bedFits, bedFull, bedStep, bestBeds } from './beds';
 import { exchangeNumbers, leaveVenue, onlineFriends, venueStep } from './venue';
 import { partyStep } from './party';
@@ -810,7 +810,7 @@ export function hydrateGameState(saved: GameState): GameState {
     visitingFriendId: validVisitingFriendId,
     sims: migratedSims,
     relationships: migratedRels,
-    house: raiseVilla(mendHouse(openStarterCorner(migratedHouse))),
+    house: renewVilla(mendHouse(openStarterCorner(migratedHouse)), town.households.find((h) => h.id === town.activeId)?.lotId),
     friends: friendsList.map((f) => ({ ...f, house: mendHouse(clearFriendDoors(migrateLotYard(f.house))) })),
     stats: {
       ...fresh.stats,
@@ -826,9 +826,9 @@ export function hydrateGameState(saved: GameState): GameState {
   const households = town.households.map((h) => {
     if (!h.parked) return h;
     const own = parkFamily(hydrateGameState(unparkFamily(hydrated, h.parked, fresh.house)));
-    return { ...h, parked: h.parked.house ? own : { ...own, house: null } };
+    return { ...h, parked: h.parked.house ? { ...own, house: own.house && renewVilla(own.house, h.lotId) } : { ...own, house: null } };
   });
-  const vacant = town.vacant && Object.fromEntries(Object.entries(town.vacant).map(([id, h]) => [id, raiseVilla(mendHouse(h))]));
+  const vacant = town.vacant && Object.fromEntries(Object.entries(town.vacant).map(([id, h]) => [id, renewVilla(mendHouse(h), id)]));
   return { ...hydrated, town: { ...town, households, ...(vacant ? { vacant } : {}) } };
 }
 

@@ -65,6 +65,7 @@ import { cellsOf, isPoolThing, isWater, LAKE_ID, POOL_CELL_PRICE, POOL_ID, poolO
 import { buildMattress, flatGeometry, outlineOf, Splashes, tickPool, WATER_Y, type PoolCorner } from '../three/poolModel';
 import { kidSlidePlace } from '../three/venueModels';
 import { buildRoofSection, chimneySection } from '../three/roofs';
+import { roofCoversRoom } from '../engine/roofSupport';
 import { edgesTaken } from '../engine/placement';
 import { tickLake } from '../three/lakeModel';
 import { climbOut, POOL_KINDS, poolPlace, startTrip, type PoolPlace, type Trip } from '../three/poolMotion';
@@ -3199,6 +3200,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         so.doors = [];
 
         const indoorCells = getEnclosedIndoorCells(p.house);
+        /** Opening of every wall there is */
+        const openings = new Map(p.house.walls.map((w) => [w.id, isStarterWindow(w) ? 'window' : (w.opening ?? 'none')]));
         so.indoor = indoorCells;
 
         // Hide static entrance flowers automatically wherever rooms or floor tiles are built
@@ -3513,6 +3516,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
             // TRUE HOLLOW ARCHITECTURAL WINDOW CUTOUT (4 wall pieces surrounding open glass!)
             const winBottom = 0.86;
+            // Windows side by side become one wide window, unless a wall meets them in between
+            const [joinA, joinB] = [-1, 1].map((s) => {
+              const next = openings.get(isH ? `h_${seg.x + s}_${seg.z}` : `v_${seg.x}_${seg.z + s}`);
+              const [nx, nz] = isH ? [seg.x + (s > 0 ? 1 : 0), seg.z] : [seg.x, seg.z + (s > 0 ? 1 : 0)];
+              return next === 'window' && !(isH ? [`v_${nx}_${nz}`, `v_${nx}_${nz - 1}`] : [`h_${nx}_${nz}`, `h_${nx - 1}_${nz}`]).some((id) => openings.has(id));
+            });
+            const [u0, u1] = [joinA ? -0.5 : -0.37, joinB ? 0.5 : 0.37];
+            const uMid = (u0 + u1) / 2;
+            const uLen = u1 - u0;
+            const at = (u: number, y: number) => new THREE.Vector3(isH ? wx + u : wx, y, isH ? wz : wz + u);
             const winTop = 1.94;
             const winH = winTop - winBottom; // 1.08
             const winY = (winBottom + winTop) / 2; // 1.40
@@ -3541,7 +3554,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             wallGroup.add(topWall);
 
             // 3. Left & right side wall piers flanking the open glass aperture
-            [-0.45, 0.45].forEach((offset) => {
+            [-0.45, 0.45].forEach((offset, i) => {
+              if (i ? joinB : joinA) return;
               const pier = new THREE.Mesh(
                 new THREE.BoxGeometry(isH ? 0.16 : thick, winH, isH ? thick : 0.16),
                 wallBoxMatsNoCap
@@ -3555,22 +3569,24 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
             // 4. Crisp recessed colored window frame (sill, lintel, side jambs)
             const sill = new THREE.Mesh(
-              new THREE.BoxGeometry(isH ? 0.84 : 0.24, 0.06, isH ? 0.24 : 0.84),
+              new THREE.BoxGeometry(isH ? uLen + 0.1 : 0.24, 0.06, isH ? 0.24 : uLen + 0.1),
               winFrameMat
             );
-            sill.position.set(wx, winBottom + 0.02, wz);
+            sill.position.copy(at(uMid, winBottom + 0.02));
             sill.userData.openingWallId = seg.id;
             wallGroup.add(sill);
 
             const lintel = new THREE.Mesh(
-              new THREE.BoxGeometry(isH ? 0.84 : 0.22, 0.055, isH ? 0.22 : 0.84),
+              new THREE.BoxGeometry(isH ? uLen + 0.1 : 0.22, 0.055, isH ? 0.22 : uLen + 0.1),
               winFrameMat
             );
-            lintel.position.set(wx, winTop - 0.02, wz);
+            lintel.position.copy(at(uMid, winTop - 0.02));
             lintel.userData.openingWallId = seg.id;
             wallGroup.add(lintel);
 
-            [-0.37, 0.37].forEach((offset) => {
+            // Between two halves of a wide window stands one slim post
+            [u0, u1].forEach((offset, i) => {
+              if (i === 0 && joinA) return;
               const wJamb = new THREE.Mesh(
                 new THREE.BoxGeometry(isH ? 0.05 : 0.2, winH, isH ? 0.2 : 0.05),
                 winFrameMat
@@ -3587,7 +3603,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             );
             mullionV.position.set(wx, winY, wz);
             mullionV.userData.openingWallId = seg.id;
-            wallGroup.add(mullionV);
+            if (!joinA && !joinB) wallGroup.add(mullionV);
 
             const mullionH = new THREE.Mesh(
               new THREE.BoxGeometry(isH ? 0.72 : 0.05, 0.028, isH ? 0.05 : 0.72),
@@ -3595,14 +3611,14 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             );
             mullionH.position.set(wx, winY, wz);
             mullionH.userData.openingWallId = seg.id;
-            wallGroup.add(mullionH);
+            if (!joinA && !joinB) wallGroup.add(mullionH);
 
             // 6. Crystal-clear thin glass pane (you see grass, flowers & golden trees right through!)
             const pane = new THREE.Mesh(
-              new THREE.BoxGeometry(isH ? 0.72 : 0.018, winH - 0.08, isH ? 0.018 : 0.72),
+              new THREE.BoxGeometry(isH ? uLen : 0.018, winH - 0.08, isH ? 0.018 : uLen),
               glassMat
             );
-            pane.position.set(wx, winY, wz);
+            pane.position.copy(at(uMid, winY));
             pane.renderOrder = 2;
             pane.userData.openingWallId = seg.id;
             wallGroup.add(pane);
@@ -3811,9 +3827,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             const secGroup = buildRoofSection(sec, sec.shape ?? globalRoofStyle, {
               roof: followSeason(getOpeningMat(roofHex, 1.0, 0.74), 'roof'),
               ridge: getOpeningMat(roofHex, 0.76, 0.66),
-              fascia: fasciaMat,
+              fascia: sec.color ? getOpeningMat(roofHex, 0.76, 0.66) : fasciaMat,
+              porch: !roofCoversRoom(p.house, sec),
               chimney: sec === largest ? chimneyMat : undefined,
               gable: (orient, atMin) => {
+                if (sec.gable) return { material: getWallFaceMat('wood_slats', sec.gable), faces: [] };
                 // The gable continues the outside of the wall under it: same coating, painted with it
                 const under = gableWallsUnder(sec, orient, atMin);
                 const coat = mostCommonCoat(under.segs, under.side);

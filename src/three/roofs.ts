@@ -9,6 +9,8 @@ export interface RoofMaterials {
   roof: THREE.Material;
   ridge: THREE.Material;
   fascia: THREE.Material;
+  /** A roof over open ground sits a little lower than those over rooms */
+  porch?: boolean;
   /** Given for the one section that carries the chimney */
   chimney?: THREE.Material;
   /** The wall under the end of a gable; `atMin` = the west or north end */
@@ -81,6 +83,7 @@ export function buildRoofSection(sec: RoofSection, shape: RoofShapeId, mats: Roo
     to.add(m);
     return m;
   };
+  if (mats.porch && shape === 'flat') group.position.y = -0.12;
   const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
 
   if (shape === 'flat') {
@@ -131,10 +134,10 @@ export function buildRoofSection(sec: RoofSection, shape: RoofShapeId, mats: Roo
     }
   }
 
-  if (mats.chimney && spanX >= 4 && spanZ >= 4) {
+  if (mats.chimney && shape !== 'flat' && spanX >= 4 && spanZ >= 4) {
     const x = cx + Math.min(2.4, spanX * 0.25);
     const z = cz - Math.min(1.4, spanZ * 0.18);
-    const h = shape === 'flat' ? 1.15 : 1.55;
+    const h = 1.55;
     add(group, box(0.72, h, 0.72), mats.chimney, x, EAVE_Y + h * 0.82, z);
     add(group, box(0.84, 0.1, 0.84), mats.ridge, x, EAVE_Y + h * 1.32 + 0.04, z);
   }

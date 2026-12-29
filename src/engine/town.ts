@@ -1,7 +1,7 @@
-import { ASPIRATIONS, CATALOG_MAP } from '../data/catalog';
+import { ASPIRATIONS, CATALOG_MAP, WALL_STYLES } from '../data/catalog';
 import { buildLotYard, createInitialGameState } from '../data/content';
-import { buildEmptyLot, buildReadyHome } from '../data/homes';
-import { DEFAULT_TOWN_DECOR, FIRST_LOT_ID, TOWN_DECOR_LIMIT, TOWN_LOTS, TOWN_NAME, TownLotDef, NEW_FAMILY_MONEY } from '../data/town';
+import { BOARDS, buildEmptyLot, buildReadyHome } from '../data/homes';
+import { DEFAULT_TOWN_DECOR, FIRST_LOT_ID, TOWN_DECOR_LIMIT, TOWN_LOTS, TOWN_NAME, TownHouseLook, TownLotDef, NEW_FAMILY_MONEY } from '../data/town';
 import {
   FamilyRoleId,
   FriendLink,
@@ -19,6 +19,7 @@ import { neighbourSim, visitorIdOf } from './contacts';
 import { canPlaceFurniture } from './gameLogic';
 import { awayPlace } from './gameTime';
 import { getSimAgeGroup } from './lifecycle';
+import { hasUpper, isUp } from './levels';
 import { LOT_GATE_CELL } from './lot';
 import { mendHouse } from './placement';
 
@@ -428,6 +429,42 @@ export function houseOnLot(state: GameState, lot: TownLotDef): HouseLayout {
   const owner = lotOwner(town, lot.id);
   const friend = lot.friendId ? state.friends.find((f) => f.id === lot.friendId) : undefined;
   return (owner ? householdHouse(state, owner) : (friend?.house ?? homeOffer(town, lot)?.house)) ?? (emptyLot ??= buildEmptyLot(''));
+}
+
+/** How a home the player built looks from the map: its outer wall colour, roof and size */
+export function houseLook(house: HouseLayout): TownHouseLook | null {
+  const cells = Object.keys(house.floorTiles).filter((k) => !isUp(parseInt(k, 10)) && !/deck|stone|path/.test(house.floorTiles[k])).length;
+  if (house.walls.length < 4) return null;
+  const has = (x: number, z: number) => `${x},${z}` in house.floorTiles;
+  // Below and upstairs
+  const votes = [new Map<string, number>(), new Map<string, number>()];
+  const plain = house.wallColor ?? WALL_STYLES.find((w) => w.id === house.wallStyleId)?.color ?? '#e9e2d3';
+  for (const w of house.walls) {
+    // coatA faces the cell before the wall, coatB the cell behind it
+    const before = w.orientation === 'h' ? has(w.x, w.z - 1) : has(w.x - 1, w.z);
+    const behind = has(w.x, w.z);
+    if (before === behind) continue;
+    const coat = before ? w.coatB : w.coatA;
+    const color = coat ? (coat.color ?? WALL_STYLES.find((s) => s.id === coat.styleId)?.color ?? plain) : plain;
+    const of = votes[isUp(w.x) ? 1 : 0];
+    of.set(color, (of.get(color) ?? 0) + 1);
+  }
+  const most = (v: Map<string, number>) => [...v].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const wall = most(votes[0]) ?? plain;
+  const accent = most(votes[1]);
+  const pool = house.furniture.find((f) => /pool/.test(f.catalogId));
+  const style = house.roofStyle ?? 'gable';
+  return {
+    size: cells < 45 ? 's' : cells < 95 ? 'm' : 'l',
+    // A wing with a roof of its own
+    shape: style === 'none' ? 'flat' : style === 'gable' && house.roofSections?.some((r) => r.shape === 'gable' && r.gable && r.orientation === 'z') ? 'cross' : style,
+    wall,
+    roof: house.roofColor ?? '#475569',
+    // The usual boards have their colour on the map already
+    ...(accent && accent !== wall && accent !== BOARDS.color ? { accent } : {}),
+    ...(hasUpper(house) ? { upper: true } : {}),
+    ...(pool ? { pool: pool.gridX > 5 ? ('right' as const) : ('left' as const) } : {}),
+  };
 }
 
 // --- Living together and moving apart

@@ -2,6 +2,19 @@ import type { TownDecor, TownDecorKind } from '../types/game';
 
 export type TownLotKind = 'neighbour' | 'house' | 'empty';
 
+/** What a home looks like from the map: colours, floors and size, not a copy of its rooms */
+export interface TownHouseLook {
+  size: 's' | 'm' | 'l';
+  shape: 'gable' | 'cross' | 'hip' | 'flat';
+  wall: string;
+  roof: string;
+  accent?: string;
+  /** Has a second floor */
+  upper?: boolean;
+  /** The side of the garden with the pool */
+  pool?: 'left' | 'right';
+}
+
 export interface TownLotDef {
   id: string;
   name: string;

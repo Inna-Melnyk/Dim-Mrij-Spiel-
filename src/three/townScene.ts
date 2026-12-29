@@ -2,9 +2,8 @@ import * as THREE from 'three';
 import { followSeason } from './season';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { riverX, TOWN_ROAD_WIDTH, TOWN_STREETS, TownLotDef } from '../data/town';
-import type { HouseLayout, TownDecor } from '../types/game';
-import { addTownHome } from './townHome';
+import { riverX, TOWN_ROAD_WIDTH, TOWN_STREETS, TownHouseLook, TownLotDef } from '../data/town';
+import type { TownDecor } from '../types/game';
 
 /** A small repeatable random generator: the town looks the same every time it is built */
 const rnd = (s: number) => {
@@ -170,8 +169,8 @@ function createKit() {
 
 export interface TownLotView {
   lot: TownLotDef;
-  /** The home as it stands there now; without walls it is bare ground */
-  house: HouseLayout;
+  /** null = nothing is built here */
+  look: TownHouseLook | null;
 }
 
 /** Ground, water, streets, the park, shops, fields and hills: everything the player can't change */
@@ -721,7 +720,8 @@ export function buildTownBase(): THREE.Group {
 
 /** Every lot with the home that stands on it */
 export function buildTownLots(views: TownLotView[]): THREE.Group {
-  const { root, mat, add, box, cyl, tree, bush, flower, finish } = createKit();
+  const { root, mat, add, box, tree, bush, flower, finish } = createKit();
+  // --- Houses
   const outlineFree = new THREE.MeshBasicMaterial({ color: '#8ff5ee', transparent: true, opacity: 0.95 }),
     outlineTaken = new THREE.MeshBasicMaterial({ color: '#7fe6e2', transparent: true, opacity: 0.7 });
   const lotOutline = (g: THREE.Object3D, m: THREE.Material) => {
@@ -730,15 +730,150 @@ export function buildTownLots(views: TownLotView[]): THREE.Group {
       add(g, new THREE.BoxGeometry(0.26, 0.12, 11.7), m, s * 5.8, 0.2, 0, false);
     }
   };
-  for (const { lot, house } of views) {
+  for (const [index, { lot, look: l }] of views.entries()) {
+    const seed = index * 3 + 2;
     const g = new THREE.Group();
     g.position.set(lot.x, 0, lot.z);
     g.rotation.y = (lot.turn * Math.PI) / 2;
     root.add(g);
-    const built = house.walls.length > 0;
-    add(g, new RoundedBoxGeometry(11.6, 0.16, 11.6, 2, 0.05), mat(built ? '#9ac45b' : '#a3cc5e', 0.95), 0, 0.08, 0, false);
-    lotOutline(g, built ? outlineTaken : outlineFree);
-    addTownHome({ mat, box, cyl, tree, bush, flower }, g, house);
+    const r = rnd(seed);
+    const put = (lx: number, lz: number) => {
+      const v = new THREE.Vector3(lx, 0, lz).applyAxisAngle(new THREE.Vector3(0, 1, 0), g.rotation.y);
+      return [v.x + lot.x, v.z + lot.z] as const;
+    };
+    add(g, new RoundedBoxGeometry(11.6, 0.16, 11.6, 2, 0.05), mat(!l ? '#a3cc5e' : '#9ac45b', 0.95), 0, 0.08, 0, false);
+    lotOutline(g, l ? outlineTaken : outlineFree);
+    if (!l) {
+      for (let i = 0; i < 6; i++) {
+        const [x, z] = put(-4.5 + r() * 9, -4.5 + r() * 9);
+        bush(x, z, 0.16 + r() * 0.12, '#7fb244');
+      }
+      continue;
+    }
+    const [w, d] = l.size === 'l' ? [7.6, 5.4] : l.size === 's' ? [5, 4.2] : [6.3, 4.8],
+      flat = l.shape === 'flat',
+      h = l.upper && !flat ? 4.9 : 2.5,
+      hz = -1.2,
+      wall = l.wall,
+      wood = l.accent ?? '#a5713f',
+      roof = l.roof,
+      trim = '#2f3640';
+    box(g, w + 0.25, 0.28, d + 0.25, '#a8a39a', 0, 0.25, hz);
+    box(g, w, h, d, wall, 0, h / 2 + 0.3, hz);
+    const y = h + 0.3,
+      front = hz + d / 2,
+      glass = mat('#7fb0c8', 0.25);
+    const gable = (p: THREE.Object3D, gw: number, gd: number, rise: number, x: number, z: number, ang: number) => {
+      const q = new THREE.Group();
+      q.position.set(x, y, z);
+      q.rotation.y = ang;
+      p.add(q);
+      const half = gd / 2 + 0.5,
+        len = Math.hypot(half, rise),
+        a = Math.atan2(rise, half);
+      for (const s of [-1, 1]) {
+        const m = box(q, gw + 0.9, 0.17, len, roof, 0, rise / 2, (s * half) / 2);
+        m.rotation.x = s * a;
+        for (let i = 0; i < Math.floor(gw / 0.8); i++) {
+          const rib = box(q, 0.05, 0.22, len, trim, -gw / 2 + 0.4 + i * 0.8, rise / 2, (s * half) / 2, false);
+          rib.rotation.x = s * a;
+        }
+      }
+      const tri = new THREE.Shape([
+        new THREE.Vector2(-gd / 2, 0),
+        new THREE.Vector2(gd / 2, 0),
+        new THREE.Vector2(0, (rise * gd) / 2 / half),
+      ]);
+      const m = add(q, new THREE.ExtrudeGeometry(tri, { depth: gw - 0.02, bevelEnabled: false }), mat(wood), -gw / 2 + 0.01, -0.02, 0);
+      m.rotation.y = Math.PI / 2;
+      return q;
+    };
+    const window_ = (p: THREE.Object3D, x: number, yy: number, z: number, ww: number, hh: number, side = false) => {
+      box(p, side ? 0.12 : ww + 0.18, hh + 0.18, side ? ww + 0.18 : 0.12, trim, x, yy, z);
+      add(p, new THREE.BoxGeometry(side ? 0.17 : ww, hh, side ? ww : 0.17), glass, x, yy, z);
+    };
+    if (flat) {
+      box(g, w + 0.5, 0.3, d + 0.5, l.upper ? '#e9e5dc' : roof, 0, y + 0.1, hz);
+    }
+    if (flat && l.upper) {
+      const uw = w * 0.58,
+        ux = -w * 0.18;
+      box(g, uw, 2, d * 0.8, wood, ux, y + 1.2, hz - 0.2);
+      box(g, uw + 0.4, 0.24, d * 0.8 + 0.4, trim, ux, y + 2.3, hz - 0.2);
+      window_(g, ux, y + 1.25, hz - 0.2 + d * 0.4, uw * 0.62, 1.2);
+      window_(g, ux + uw / 2, y + 1.25, hz - 0.2, 1.7, 1.1, true);
+      box(g, w * 0.4, 0.06, 0.06, trim, w * 0.29, y + 0.75, front + 0.05);
+    } else if (flat) {
+      // Only the low roof
+    } else if (l.shape === 'hip') {
+      const p = new THREE.Group();
+      p.position.set(0, y + 0.9, hz);
+      p.scale.set((w / 2 + 0.5) * Math.SQRT2, 1, (d / 2 + 0.5) * Math.SQRT2);
+      g.add(p);
+      add(p, new THREE.CylinderGeometry(0.28, 1, 1.8, 4, 1).rotateY(Math.PI / 4), mat(roof));
+      box(g, 0.75, 1.5, 0.75, '#8b5a45', w * 0.28, y + 1.5, hz - 0.7);
+    } else {
+      gable(g, w, d, 2.3, 0, hz, 0);
+      if (l.shape === 'cross') {
+        const c = new THREE.Group();
+        g.add(c);
+        box(c, 2.9, h, 1.7, wood, -w * 0.2, h / 2 + 0.3, front + 0.7);
+        const q = gable(c, 3.6, 2.9, 1.9, -w * 0.2, front - 0.2, Math.PI / 2);
+        q.position.z = front - 0.25;
+      }
+      box(g, 0.75, 1.7, 0.75, '#8b5a45', w * 0.28, y + 1.8, hz - 0.9);
+    }
+    const fx = l.shape === 'cross' ? -w * 0.2 : 0,
+      fz = l.shape === 'cross' ? front + 1.55 : front;
+    window_(g, w * 0.3, 1.55, front, l.size === 's' ? 1.1 : 1.5, 1.4);
+    if (l.shape === 'cross') window_(g, fx, 1.75, fz, 1.5, 1.7);
+    else window_(g, -w * 0.31, 1.55, front, 1.3, 1.4);
+    for (const s of [-1, 1]) {
+      window_(g, (s * w) / 2, 1.6, hz - d * 0.22, 1.2, 1.2, true);
+      window_(g, (s * w) / 2, 1.6, hz + d * 0.22, 1.2, 1.2, true);
+    }
+    if (h > 4)
+      for (const s of [-0.3, 0, 0.3]) window_(g, s * w, 4, front, 1.2, 1.2);
+    const dx = l.shape === 'cross' ? w * 0.06 : 0.35;
+    box(g, 1, 1.85, 0.14, '#6b4327', dx, 1.2, front + 0.05);
+    // Terrace, path, garden. The porch keeps clear of the pool
+    const px0 = l.pool === 'right' ? -w * 0.12 : w * 0.16;
+    box(g, w * 0.62, 0.22, 2.2, '#b58352', px0, 0.26, front + 1.1);
+    for (const px of [px0 - w * 0.29, px0 + w * 0.29]) box(g, 0.13, 2.1, 0.13, '#7c5434', px, 1.35, front + 2.05);
+    box(g, w * 0.66, 0.13, 2.4, roof, px0, 2.45, front + 1.15);
+    box(g, 1.1, 0.05, 5.8 - front - 2.2, '#d9d1c0', 0.35, 0.18, front + 2.2 + (5.8 - front - 2.2) / 2, false);
+    if (index % 3 === 0)
+      for (let i = 0; i < 3; i++) {
+        box(g, 1.1, 0.2, 2.2, '#7a5136', -4.4 + i * 0.02, 0.24, -3.4 + i * 2.6);
+        for (let k = 0; k < 5; k++) {
+          const [x, z] = put(-4.4 + ((k % 2) - 0.5) * 0.5, -4.2 + i * 2.6 + k * 0.4);
+          bush(x, z, 0.17, k % 2 ? '#5c9c3a' : '#d9632f');
+        }
+      }
+    for (const [bx, bz] of [
+      [-w / 2 + 0.2, front + 0.5],
+      [-w / 2 + 1, front + 0.55],
+      [4.7, 4.6],
+      [-4.8, 4.7],
+      [4.8, -4.7],
+      [w / 2 + 0.7, hz],
+    ]) {
+      const [x, z] = put(bx, bz);
+      bush(x, z, 0.36 + r() * 0.16, r() < 0.5 ? '#5c9c3a' : '#6aa843');
+    }
+    for (let i = 0; i < 16; i++) {
+      const [x, z] = put((r() < 0.5 ? -1 : 1) * (1.6 + r() * 3.6), 3.9 + r() * 1.5);
+      flower(x, z, 0.11 + r() * 0.05, ['#f472b6', '#fbbf24', '#f87171', '#c4b5fd', '#ffffff'][Math.floor(r() * 5)]);
+    }
+    {
+      const [x, z] = put(-4.3, -4.4);
+      tree(x, z, 0.62 + r() * 0.15, r() < 0.2);
+    }
+    if (l.pool) {
+      const sx = l.pool === 'right' ? 3.9 : -3.5;
+      box(g, 3, 0.1, 2, '#e9e4da', sx, 0.2, 3, false);
+      add(g, new THREE.BoxGeometry(2.6, 0.12, 1.6), mat('#46b3d2', 0.2), sx, 0.22, 3, false);
+    }
   }
 
   return finish();
