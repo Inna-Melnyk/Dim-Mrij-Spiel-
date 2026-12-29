@@ -21,6 +21,8 @@ import { CasDrawer } from './components/CasDrawer';
 import { BabyBirthModal } from './components/BabyBirthModal';
 import { applyForAdoption, bearChildren, cancelAdoption, cotOf, type NewBaby } from './engine/babies';
 import { callDoctor, type Remedy, remedyAction } from './engine/health';
+import { cookNode, leftoversNode, servedNodes } from './ui/foodMenu';
+import { clearTableActions, cookLock, eatServedAction, isEdible, leftoverActions } from './engine/food';
 import { healthNode, type HealthMenuActions } from './ui/healthMenu';
 import { ContactCard } from './components/ContactCard';
 import { PhoneDrawer, PhonePage } from './components/PhoneDrawer';
@@ -275,6 +277,7 @@ import {
   LifespanMode,
   MaterialFinishId,
   MealRecipeId,
+  ServedMealState,
   NotificationToast,
   PaintingStyleId,
   PartTimeJobId,
@@ -1584,8 +1587,9 @@ export default function App() {
     const sim = activeSim;
     if (!sim) return;
     const recipe = MEAL_RECIPES.find((r) => r.id === recipeId) ?? MEAL_RECIPES[0];
-    if (sim.skills.cooking.level < recipe.minSkill) {
-      pushToast('Потрібен вищий рівень', `Розвиньте Кулінарію до рівня ${recipe.minSkill}`, 'warning');
+    const lock = cookLock(sim, recipe);
+    if (lock) {
+      pushToast('Поки що ні', lock, 'warning');
       return;
     }
     const actions = buildCookAndEatActions(usableHouse(state, activeHouse), recipe, options);
@@ -1649,35 +1653,26 @@ export default function App() {
 
   const handleEatServedMeal = (furnitureId: string) => {
     const furn = activeHouse.furniture.find((f) => f.instanceId === furnitureId);
-    const sim = activeSim;
-    if (!furn?.servedMeal || furn.servedMeal.servingsLeft <= 0 || !sim) return;
-    const recipe = MEAL_RECIPES.find((r) => r.id === furn.servedMeal!.recipeId) ?? MEAL_RECIPES[0];
-    const spot = getInteractionSpot(furn, activeHouse, sim.x, sim.z);
+    if (!isEdible(furn?.servedMeal) || !activeSim) return;
     soundEngine.playTap();
-    const label = furn.servedMeal.isBirthdayCake
-      ? 'З’їсти шматочок торта'
-      : `Поїсти: ${furn.servedMeal.dishName}`;
-    enqueueForSim(
-      sim.id,
-      [
-        {
-          id: `eat_served_${Date.now()}`,
-          label,
-          furnitureId,
-          targetX: spot.x,
-          targetZ: spot.z,
-          durationSec: 5.5,
-          elapsedSec: 0,
-          needEffects: { hunger: recipe.hungerRestore, comfort: 14, fun: recipe.isBirthdayCake ? 18 : 10 },
-          animation: 'eat',
-          hobbyKind: 'eat_meal',
-          recipeId: recipe.id,
-          carryProp: 'plate',
-          carryColor: furn.servedMeal.color,
-        },
-      ],
-      label
-    );
+    enqueueForSim(activeSim.id, [eatServedAction(activeHouse, furn!, activeSim)]);
+    setContextMenu(null);
+  };
+
+  const handleCallToTable = (furnitureId: string, who: SimCharacter[]) => {
+    const furn = activeHouse.furniture.find((f) => f.instanceId === furnitureId);
+    if (!isEdible(furn?.servedMeal)) return;
+    soundEngine.playTap();
+    who.forEach((s) => enqueueForSim(s.id, [eatServedAction(activeHouse, furn!, s)]));
+    pushToast('До столу!', who.map((s) => s.name.split(' ')[0]).join(', '), 'info');
+    setContextMenu(null);
+  };
+
+  const handleEatLeftover = (fridgeId: string, meal: ServedMealState) => {
+    const fridge = activeHouse.furniture.find((f) => f.instanceId === fridgeId);
+    if (!fridge || !activeSim) return;
+    soundEngine.playTap();
+    enqueueForSim(activeSim.id, leftoverActions(activeHouse, fridge, meal, activeSim));
     setContextMenu(null);
   };
 
@@ -1696,17 +1691,10 @@ export default function App() {
   };
 
   const handleClearServedMeal = (furnitureId: string) => {
+    const furn = activeHouse.furniture.find((f) => f.instanceId === furnitureId);
+    if (!furn?.servedMeal || !activeSim) return;
     soundEngine.playTap();
-    setState((prev) => ({
-      ...prev,
-      house: {
-        ...prev.house,
-        furniture: prev.house.furniture.map((f) =>
-          f.instanceId === furnitureId ? { ...f, servedMeal: undefined } : f
-        ),
-      },
-    }));
-    pushToast('Посуд прибрано', 'Стіл знову чистий', 'info');
+    enqueueForSim(activeSim.id, clearTableActions(activeHouse, furn, activeSim));
     setContextMenu(null);
   };
 
@@ -5474,31 +5462,19 @@ export default function App() {
                   onSelect: () => handleRelightCandlesOnTable(fid),
                 });
               }
-              nodes.push({
-                id: 'eat_served',
-                label: 'Шматочок торта',
-                hint: `${liveFurn.servedMeal.servingsLeft} порц.`,
-                icon: '🍰',
-                title: `Якість: ${getMealQualityLabel(liveFurn.servedMeal.quality)}`,
-                onSelect: () => handleEatServedMeal(fid),
-              });
-              nodes.push({
-                id: 'clear_served',
-                label: 'Прибрати торт',
-                tone: 'danger',
-                onSelect: () => handleClearServedMeal(fid),
-              });
-            } else {
-              nodes.push({
-                id: 'eat_served',
-                label: `Поїсти: ${liveFurn.servedMeal.dishName}`,
-                hint: `${liveFurn.servedMeal.servingsLeft} порц.`,
-                icon: '🍽️',
-                title: `Якість: ${getMealQualityLabel(liveFurn.servedMeal.quality)}`,
-                onSelect: () => handleEatServedMeal(fid),
-              });
-              nodes.push({ id: 'clear_served', label: 'Прибрати посуд', tone: 'danger', onSelect: () => handleClearServedMeal(fid) });
+            } else if (liveFurn.servedMeal.spoiled) {
+              info = `Зіпсувалося: ${liveFurn.servedMeal.dishName}`;
+              infoColor = '#a3b18a';
             }
+            const small = getSimAgeGroup(activeSim) === 'toddler';
+            if (!liveFurn.servedMeal.candlesLit || !liveFurn.servedMeal.isBirthdayCake)
+              nodes.push(
+                ...servedNodes(state, liveFurn, {
+                  eat: () => handleEatServedMeal(fid),
+                  call: (who) => handleCallToTable(fid, who),
+                  clear: () => handleClearServedMeal(fid),
+                }).filter((n) => !small || n.id === 'eat_served')
+              );
           }
 
           if (liveItem.isEasel) {
@@ -5632,25 +5608,16 @@ export default function App() {
               });
             } else {
               info = `Кулінарія р.${skills.cooking.level}`;
-              nodes.push({
-                id: 'cook',
-                label: 'Приготувати…',
-                icon: '🍳',
-                children: MEAL_RECIPES.map((rec) => ({
-                  id: rec.id,
-                  label: rec.isBirthdayCake ? '🎂 Святковий торт' : rec.label,
-                  hint: rec.isBirthdayCake ? `§${rec.cost}` : `${MEAL_TOTAL_MINUTES} хв`,
-                  title: rec.isBirthdayCake
-                    ? `Спекти в духовці й поставити на стіл · Задути свічки на день народження (${rec.servings} порц.)`
-                    : `Голод +${rec.hungerRestore} · ${rec.servings} порц.`,
-                  locked: skills.cooking.level < rec.minSkill ? `Кулінарія ${rec.minSkill}` : undefined,
-                  onSelect: () =>
-                    handleCookAndEatRecipe(rec.id, {
-                      preferredFridgeId: liveItem.isFridge ? fid : undefined,
-                      preferredStoveId: liveItem.isStove ? fid : undefined,
-                    }),
-                })),
-              });
+              const rest = !visiting && liveItem.isFridge ? leftoversNode(state, liveFurn, (m) => handleEatLeftover(fid, m)) : null;
+              if (rest) nodes.push(rest);
+              nodes.push(
+                cookNode(state, activeSim, (rec) =>
+                  handleCookAndEatRecipe(rec.id, {
+                    preferredFridgeId: liveItem.isFridge ? fid : undefined,
+                    preferredStoveId: liveItem.isStove ? fid : undefined,
+                  })
+                )
+              );
               if (liveItem.isFridge) nodes.push(...sortedInteractions(liveItem.interactions).map((ia) => furnNode(fid, ia)));
             }
           } else if (liveFurn.catalogId === 'toddler_potty') {

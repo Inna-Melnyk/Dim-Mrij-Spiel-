@@ -387,6 +387,24 @@ export type MealRecipeId =
   | 'borscht'
   | 'grilled_salmon'
   | 'berry_cake'
+  | 'sandwiches'
+  | 'chicken_soup'
+  | 'mushroom_soup'
+  | 'oatmeal'
+  | 'syrnyky'
+  | 'pancakes'
+  | 'shakshuka'
+  | 'deruny'
+  | 'varenyky'
+  | 'holubtsi'
+  | 'pizza'
+  | 'pilaf'
+  | 'lasagna'
+  | 'chicken_kyiv'
+  | 'beef_steak'
+  | 'cookies'
+  | 'apple_pie'
+  | 'honey_cake'
   | 'birthday_cake';
 
 export interface ServedMealState {
@@ -398,6 +416,9 @@ export interface ServedMealState {
   hungerRestore: number;
   isBirthdayCake?: boolean;
   candlesLit?: boolean;
+  /** Hours since the start of the game */
+  cookedAt?: number;
+  spoiled?: boolean;
 }
 
 export type SocialTone = 'friendly' | 'funny' | 'romantic' | 'conflict';
@@ -565,6 +586,8 @@ export interface SimAction {
   cropType?: CropTypeId;
   projectType?: ProgrammingProjectTypeId;
   recipeId?: MealRecipeId;
+  /** The portion comes from the fridge */
+  leftover?: ServedMealState;
   babyCareKind?: BabyCareKind;
   toddlerSkill?: ToddlerSkillKey;
   toddlerSkillXp?: number;
@@ -755,6 +778,10 @@ export interface SimCharacter {
   /** Kept at home from school on this day */
   sickDay?: number;
   adopted?: boolean;
+  /** The dish eaten last, and how often in a row */
+  lastMeal?: { id: MealRecipeId; times: number };
+  /** Their favourite dish has been found out */
+  knowsDish?: boolean;
   /** Active pregnancy state until birth of a newborn. */
   pregnancy?: PregnancyState;
   /** Toddler development skills (1..5): walking, talking, potty, thinking, imagination. */
@@ -888,6 +915,8 @@ export interface PlacedFurniture {
   gardenState?: GardenPlantState;
   computerState?: ComputerProjectState;
   servedMeal?: ServedMealState;
+  /** Fridge: dishes put away */
+  leftovers?: ServedMealState[];
   isOpen?: boolean;
   activeCookingColor?: string;
   /** Mailbox: last in-game day the mail was collected. */
