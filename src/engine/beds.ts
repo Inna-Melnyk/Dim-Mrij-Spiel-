@@ -5,7 +5,7 @@ import { cotOf } from './babies';
 import { cancelSimCurrentAction, canPlaceFurniture, findPathOrStay, getEnclosedIndoorCells, getFurnitureFootprint, type SimulationStepResult } from './gameLogic';
 import { isUp, UP_DX } from './levels';
 import { getSimAgeGroup } from './lifecycle';
-import { LOT_GATE_CELL } from './lot';
+import { LOT, LOT_GATE_CELL } from './lot';
 import { reachableFrom, reachesFurniture } from './pathfinding';
 import { cellsOf } from './pool';
 
@@ -49,11 +49,19 @@ export function freePlaceFor(house: HouseLayout, catalogId: string, near: { x: n
   const spots: Array<{ x: number; z: number; rotation: 0 | 1; d: number }> = [];
   // On the same floor
   const x0 = isUp(near.x) ? UP_DX : 0;
-  for (let x = x0; x < x0 + house.gridSize; x++)
-    for (let z = 0; z < house.gridSize; z++)
+  const [minX, maxX, minZ, maxZ] = indoors ? [x0, x0 + house.gridSize, 0, house.gridSize] : [LOT.minX + 1, LOT.maxX - 1, LOT.minZ + 1, LOT.maxZ - 1];
+  // Outside, things go onto the grass, and a tree not right in front of the windows
+  const tree = catalogId === 'garden_tree';
+  const awkward = (x: number, z: number) => {
+    if (indoors) return 0;
+    const close = tree && [-2, -1, 0, 1, 2].some((dx) => [-2, -1, 0, 1, 2].some((dz) => inside.has(`${x + dx},${z + dz}`)));
+    return (house.floorTiles[`${x},${z}`] ? 20 : 0) + (close ? 20 : 0);
+  };
+  for (let x = minX; x < maxX; x++)
+    for (let z = minZ; z < maxZ; z++)
       for (const rotation of [0, 1] as const)
         if (canPlaceFurniture(house, catalogId, x, z, rotation) && getFurnitureFootprint(catalogId, x, z, rotation).cells.every((c) => inside.has(`${c.x},${c.z}`) === indoors))
-          spots.push({ x, z, rotation, d: Math.hypot(x - near.x, z - near.z) });
+          spots.push({ x, z, rotation, d: Math.hypot(x - near.x, z - near.z) + awkward(x, z) });
   spots.sort((a, b) => a.d - b.d);
   for (const s of spots) {
     const thing: PlacedFurniture = { instanceId: 'try', catalogId, gridX: s.x, gridZ: s.z, rotation: s.rotation, color: '#fff' };

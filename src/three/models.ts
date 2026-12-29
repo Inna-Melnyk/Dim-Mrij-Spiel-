@@ -286,6 +286,9 @@ function addGardenPlants(
     tomatoes: '#dc2626',
     lavender: '#a855f7',
     golden_roses: '#fbbf24',
+    potatoes: '#c79a5e',
+    beets: '#8e1f4f',
+    cabbage: '#a9cf7a',
   };
   const bloomColor = cropColorMap[gardenState.crop];
   const bloomMat =
@@ -337,6 +340,29 @@ function addGardenPlants(
         addPart(g, new THREE.DodecahedronGeometry(0.085, 1), bloomMat, px, baseY + 0.44, pz + 0.04);
         addPart(g, new THREE.DodecahedronGeometry(0.068, 1), bloomMat, px - 0.09, baseY + 0.36, pz - 0.04);
         addPart(g, new THREE.DodecahedronGeometry(0.068, 1), bloomMat, px + 0.09, baseY + 0.35, pz + 0.05);
+      } else if (gardenState.crop === 'cabbage') {
+        addPart(g, new THREE.SphereGeometry(0.13, 16, 12), bloomMat, px, baseY + 0.14, pz);
+        for (let i = 0; i < 6; i++) {
+          const t = (i / 6) * Math.PI * 2;
+          const leaf = addPart(g, new THREE.SphereGeometry(0.12, 12, 8), i % 2 ? leafLight : sproutMat, px + Math.cos(t) * 0.12, baseY + 0.1, pz + Math.sin(t) * 0.12);
+          leaf.scale.set(0.3, 1, 1);
+          leaf.rotation.y = -t;
+          leaf.rotateZ(-0.6);
+        }
+      } else if (gardenState.crop === 'potatoes' || gardenState.crop === 'beets') {
+        // The best part looks out of the soil
+        const beet = gardenState.crop === 'beets';
+        for (let i = 0; i < 5; i++) {
+          const t = (i / 5) * Math.PI * 2 + idx;
+          const leaf = addPart(g, new THREE.SphereGeometry(0.07, 10, 8), i % 2 ? leafLight : leafDark, px + Math.cos(t) * 0.08, baseY + (beet ? 0.27 : 0.2), pz + Math.sin(t) * 0.08);
+          leaf.scale.set(beet ? 0.45 : 1.1, beet ? 1.9 : 1.1, beet ? 0.8 : 1.1);
+          leaf.rotation.y = -t;
+          leaf.rotateZ(beet ? -0.35 : 0);
+        }
+        if (beet) addPart(g, new THREE.SphereGeometry(0.095, 14, 10), bloomMat, px, baseY + 0.07, pz);
+        else
+          for (const [dx, dz] of [[-0.13, 0.1], [0.12, 0.12], [0.02, 0.16]])
+            addPart(g, new THREE.SphereGeometry(0.05, 10, 8), bloomMat, px + dx, baseY + 0.045, pz + dz).scale.set(1.3, 0.9, 1);
       } else {
         // Strawberries & Tomatoes
         addPart(g, new THREE.DodecahedronGeometry(0.18, 1), leafDark, px, baseY + 0.22, pz);

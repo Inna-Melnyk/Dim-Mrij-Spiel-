@@ -621,6 +621,14 @@ export const GARDEN_CROPS: GardenCropDef[] = [
     accentColor: '#ef4444',
   },
   {
+    id: 'potatoes',
+    label: 'Молода картопля',
+    plantLabel: 'Посадити картоплю',
+    baseValue: 90,
+    minSkill: 1,
+    accentColor: '#c79a5e',
+  },
+  {
     id: 'sunflowers',
     label: 'Соняшники',
     plantLabel: 'Посадити соняшники',
@@ -635,6 +643,22 @@ export const GARDEN_CROPS: GardenCropDef[] = [
     baseValue: 130,
     minSkill: 2,
     accentColor: '#dc2626',
+  },
+  {
+    id: 'beets',
+    label: 'Солодкий буряк',
+    plantLabel: 'Посадити буряк',
+    baseValue: 125,
+    minSkill: 2,
+    accentColor: '#8e1f4f',
+  },
+  {
+    id: 'cabbage',
+    label: 'Хрустка капуста',
+    plantLabel: 'Посадити капусту',
+    baseValue: 140,
+    minSkill: 3,
+    accentColor: '#a9cf7a',
   },
   {
     id: 'lavender',

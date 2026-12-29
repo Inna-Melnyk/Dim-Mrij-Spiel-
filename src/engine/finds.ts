@@ -127,7 +127,7 @@ export function sellFind(g: GameState, item: string): GameState {
 export function sellSpares(g: GameState): GameState {
   const sum = sparesWorth(g);
   if (!sum) return g;
-  return { ...g, bag: Object.fromEntries(bagItems(g).map((d) => [d.id, 1])), money: g.money + sum, stats: { ...g.stats, moneyEarned: g.stats.moneyEarned + sum } };
+  return { ...g, bag: { ...g.bag, ...Object.fromEntries(bagItems(g).map((d) => [d.id, 1])) }, money: g.money + sum, stats: { ...g.stats, moneyEarned: g.stats.moneyEarned + sum } };
 }
 
 /** Puts a find into the bag and into the album; a full collection is rewarded once */

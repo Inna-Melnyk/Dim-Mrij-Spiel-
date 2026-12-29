@@ -352,7 +352,7 @@ export interface EaselPaintingState {
   seed: number;
 }
 
-export type CropTypeId = 'strawberries' | 'sunflowers' | 'tomatoes' | 'lavender' | 'golden_roses';
+export type CropTypeId = 'strawberries' | 'sunflowers' | 'tomatoes' | 'lavender' | 'golden_roses' | 'potatoes' | 'beets' | 'cabbage';
 
 export interface GardenPlantState {
   crop: CropTypeId;
@@ -406,6 +406,8 @@ export type MealRecipeId =
   | 'cookies'
   | 'apple_pie'
   | 'honey_cake'
+  | 'fish_soup'
+  | 'fried_fish'
   | 'birthday_cake';
 
 export interface ServedMealState {
@@ -420,6 +422,8 @@ export interface ServedMealState {
   /** Hours since the start of the game */
   cookedAt?: number;
   spoiled?: boolean;
+  /** From one's own garden or the lake */
+  own?: string[];
 }
 
 export type SocialTone = 'friendly' | 'funny' | 'romantic' | 'conflict';
@@ -599,6 +603,10 @@ export interface SimAction {
   paintingTechnique?: PaintingTechniqueId;
   paintingSize?: PaintingSizeId;
   cropType?: CropTypeId;
+  /** The harvest goes into the bag and is not sold */
+  keepCrop?: boolean;
+  /** Things from the bag that go into the dish */
+  own?: string[];
   projectType?: ProgrammingProjectTypeId;
   recipeId?: MealRecipeId;
   /** The portion comes from the fridge */
@@ -1048,6 +1056,8 @@ export interface HouseLayout {
   furniture: PlacedFurniture[];
   /** The family's own paintings, on the walls and in the storeroom */
   pictures?: HungPicture[];
+  /** Has, or once had, the second floor it was sold with (engine/villa.ts) */
+  raised?: boolean;
   /** Version of the yard layout (fence, mailbox, bin) seeded into this lot. */
   lotVersion?: number;
 }

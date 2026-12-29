@@ -1,14 +1,16 @@
 import * as THREE from 'three';
-import { FIND_MAP } from '../data/finds';
+import { FIND_MAP, type FindShape } from '../data/finds';
+import { PRODUCE_MAP } from '../data/produce';
 import { isBuried } from '../engine/finds';
-import type { Find } from '../types/game';
+import type { CropTypeId, Find } from '../types/game';
 
 const mat = (color: string, roughness = 0.6, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
 
 /** A find standing on y = 0, about 0.2 high and wide */
 export function buildFind(item: string): THREE.Group {
   const g = new THREE.Group();
-  const d = FIND_MAP[item];
+  const crop = PRODUCE_MAP[item];
+  const d: { color: string; color2: string; shape: FindShape | CropTypeId } | undefined = FIND_MAP[item] ?? (crop && { ...crop, shape: crop.id });
   if (!d) return g;
   const a = mat(d.color);
   const b = mat(d.color2);
@@ -24,6 +26,51 @@ export function buildFind(item: string): THREE.Group {
     return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false }).translate(0, 0, -depth / 2);
   };
   switch (d.shape) {
+    case 'strawberries':
+    case 'tomatoes': {
+      const berry = d.shape === 'strawberries';
+      for (const [x, z, y] of [[-0.06, 0.03, 0.05], [0.06, 0.02, 0.05], [0, -0.05, 0.055], [0, 0.01, 0.125]]) {
+        put(new THREE.SphereGeometry(0.055, 16, 12), a, x, y, z).scale.set(berry ? 0.85 : 1.08, berry ? 1.1 : 0.9, berry ? 0.85 : 1.08);
+        for (let i = 0; i < 5; i++) {
+          const t = (i / 5) * Math.PI * 2;
+          const leaf = put(new THREE.SphereGeometry(0.018, 6, 4), b, x + Math.cos(t) * 0.02, y + 0.052, z + Math.sin(t) * 0.02);
+          leaf.scale.set(1.3, 0.3, 0.6);
+          leaf.rotation.y = -t;
+        }
+      }
+      break;
+    }
+    case 'potatoes': {
+      for (const [x, z, y, s, t] of [[-0.07, 0.03, 0.045, 1, 0.4], [0.06, 0.05, 0.045, 0.9, 1.7], [0.02, -0.05, 0.05, 1.05, 2.6], [0, 0.02, 0.115, 0.85, 0.9]]) {
+        const one = put(new THREE.SphereGeometry(0.058 * s, 14, 10), s > 0.95 ? a : b, x, y, z);
+        one.scale.set(1.35, 0.85, 1);
+        one.rotation.y = t;
+      }
+      break;
+    }
+    case 'beets': {
+      for (const [x, z] of [[-0.065, 0], [0.065, 0.02]]) {
+        put(new THREE.SphereGeometry(0.065, 16, 12), a, x, 0.075, z).scale.y = 0.95;
+        put(new THREE.ConeGeometry(0.014, 0.05, 8), a, x, 0.01, z).rotation.x = Math.PI;
+        for (let i = 0; i < 4; i++) {
+          const leaf = put(new THREE.SphereGeometry(0.03, 8, 6), b, x + (i - 1.5) * 0.026, 0.185, z + (i % 2 ? 0.012 : -0.012));
+          leaf.scale.set(0.7, 1.7, 0.3);
+          leaf.rotation.z = (1.5 - i) * 0.3;
+        }
+      }
+      break;
+    }
+    case 'cabbage': {
+      put(new THREE.SphereGeometry(0.095, 18, 14), a, 0, 0.1, 0);
+      for (let i = 0; i < 6; i++) {
+        const t = (i / 6) * Math.PI * 2;
+        const leaf = put(new THREE.SphereGeometry(0.075, 12, 8), b, Math.cos(t) * 0.075, 0.075, Math.sin(t) * 0.075);
+        leaf.scale.set(0.35, 1, 0.95);
+        leaf.rotation.set(0, -t, 0);
+        leaf.rotateZ(-0.35);
+      }
+      break;
+    }
     case 'stone': {
       a.flatShading = true;
       put(new THREE.DodecahedronGeometry(0.1, 0), a, 0, 0.065, 0).scale.set(1.15, 0.72, 0.9);

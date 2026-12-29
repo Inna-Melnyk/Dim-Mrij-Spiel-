@@ -21,6 +21,8 @@ import { CasDrawer } from './components/CasDrawer';
 import { BabyBirthModal } from './components/BabyBirthModal';
 import { applyForAdoption, bearChildren, cancelAdoption, cotOf, type NewBaby } from './engine/babies';
 import { callDoctor, type Remedy, remedyAction } from './engine/health';
+import { BASKET, PRODUCE_MAP } from './data/produce';
+import { ownFor, sellCrop } from './engine/pantry';
 import { cookNode, leftoversNode, servedNodes } from './ui/foodMenu';
 import { clearTableActions, cookLock, eatServedAction, isEdible, leftoverActions } from './engine/food';
 import { FIND_MAP } from './data/finds';
@@ -1597,7 +1599,7 @@ export default function App() {
       pushToast('Поки що ні', lock, 'warning');
       return;
     }
-    const actions = buildCookAndEatActions(usableHouse(state, activeHouse), recipe, options);
+    const actions = buildCookAndEatActions(usableHouse(state, activeHouse), recipe, { ...options, own: ownFor(recipe, state.bag) });
     if (actions.length === 0) {
       pushToast('Потрібні кухонні меблі', 'Додайте холодильник або плиту в режимі будівництва', 'warning');
       return;
@@ -1765,13 +1767,13 @@ export default function App() {
     setContextMenu(null);
   };
 
-  const handleHarvestGarden = (furnitureId: string) => {
+  const handleHarvestGarden = (furnitureId: string, keepCrop = false) => {
     const furn = activeHouse.furniture.find((f) => f.instanceId === furnitureId);
     const sim = activeSim;
     if (!furn || !sim) return;
     const spot = getInteractionSpot(furn, activeHouse, sim.x, sim.z);
     soundEngine.playTap();
-    const label = 'Зібрати та продати врожай';
+    const label = keepCrop ? 'Зібрати врожай для кухні' : 'Зібрати та продати врожай';
     enqueueForSim(
       sim.id,
       [
@@ -1786,6 +1788,7 @@ export default function App() {
           needEffects: { fun: 26, energy: -3 },
           animation: 'garden',
           hobbyKind: 'harvest_garden',
+          keepCrop,
         },
       ],
       label
@@ -5603,7 +5606,10 @@ export default function App() {
             } else {
               info = `Дозріло: ${gs.cropName} · ${getCropQualityLabel(gs.quality)}`;
               infoColor = '#bef264';
-              if (!visiting) nodes.push({ id: 'harvest', label: 'Зібрати', hint: `+§${gs.value}`, icon: '🧺', tone: 'money', onSelect: () => handleHarvestGarden(fid) });
+              const food = PRODUCE_MAP[gs.crop];
+              if (!visiting && food)
+                nodes.push({ id: 'harvest_keep', label: 'Для кухні', hint: `+${BASKET} ${food.icon}`, icon: '🧺', tone: 'skill', title: 'У сумку: страви з власних овочів дешевші й смачніші', onSelect: () => handleHarvestGarden(fid, true) });
+              if (!visiting) nodes.push({ id: 'harvest', label: 'Зібрати й продати', hint: `+§${gs.value}`, icon: '💰', tone: 'money', onSelect: () => handleHarvestGarden(fid) });
             }
           } else if (liveItem.isComputer && !canCode(activeSim)) {
             info = 'Чат, ігри та знайомства. Код — зі старшої школи';
@@ -6846,6 +6852,10 @@ export default function App() {
           onSellFind={(item) => {
             soundEngine.playSell();
             setState((prev) => sellFind(prev, item));
+          }}
+          onSellCrop={(crop) => {
+            soundEngine.playSell();
+            setState((prev) => sellCrop(prev, crop));
           }}
           onSellSpares={() => {
             soundEngine.playSell();
