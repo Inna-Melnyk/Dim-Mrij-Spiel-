@@ -66,6 +66,7 @@ interface Props {
   onResize: (h: number) => void;
   onOpenSkillsDrawer: () => void;
   onOpenPhone: () => void;
+  onOpenBag: () => void;
   onOpenContact: (id: string) => void;
   onOpenFamilyTree?: () => void;
   onGoToWork: (simId: string) => void;
@@ -132,6 +133,7 @@ export const SimInfoPanel: React.FC<Props> = ({
   onResize,
   onOpenSkillsDrawer,
   onOpenPhone,
+  onOpenBag,
   onOpenContact,
   onOpenFamilyTree,
   onGoToWork,
@@ -1144,6 +1146,7 @@ export const SimInfoPanel: React.FC<Props> = ({
   if (section === 'wishes') body = <WishesPanel sim={sim} state={state} onDropWish={onDropWish} onBuyReward={onBuyReward} />;
 
   if (section === 'inventory') {
+    action = { label: L('Сумка й колекції', 'Bag and collections'), run: onOpenBag };
     const rewards = state.unlockedRewardItemIds.map((id) => CATALOG_MAP[id]).filter(Boolean);
     const s = state.stats;
     const made: Array<[string, number]> = [

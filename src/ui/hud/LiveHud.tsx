@@ -146,6 +146,7 @@ export const LiveHud: React.FC<Props> = ({
               onResize={(h) => setUiPrefs({ panelHeight: h })}
               onOpenSkillsDrawer={() => onOpenDrawer(section === 'skills' ? 'skills' : 'career')}
               onOpenPhone={() => onOpenDrawer('phone')}
+              onOpenBag={() => onOpenDrawer('bag')}
               onOpenContact={onOpenContact}
               onOpenFamilyTree={() => onOpenDrawer('family')}
               onGoToWork={onGoToWork}
@@ -271,6 +272,7 @@ export const LiveHud: React.FC<Props> = ({
             onResize={(h) => setUiPrefs({ panelHeight: h })}
             onOpenSkillsDrawer={() => onOpenDrawer(section === 'skills' ? 'skills' : 'career')}
             onOpenPhone={() => onOpenDrawer('phone')}
+              onOpenBag={() => onOpenDrawer('bag')}
               onOpenContact={onOpenContact}
             onOpenFamilyTree={() => onOpenDrawer('family')}
             onGoToWork={onGoToWork}

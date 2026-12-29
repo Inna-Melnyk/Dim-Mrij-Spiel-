@@ -171,6 +171,7 @@ export type ActiveDrawer =
   | 'career'
   | 'family'
   | 'phone'
+  | 'bag'
   | 'scenarios'
   | 'settings';
 
@@ -493,7 +494,21 @@ export interface FloatingFeedback {
   createdAt: number;
 }
 
+/** Something lying on the lawn, waiting to be picked up */
+export interface Find {
+  id: string;
+  /** data/finds.ts */
+  item: string;
+  at: 'home' | 'park';
+  x: number;
+  z: number;
+  /** Hours since the start of the game */
+  until: number;
+}
+
 export interface SimAction {
+  /** Picked up (with id) or given away (engine/finds.ts) */
+  find?: { id?: string; item: string };
   /** The dirt this action cleans up */
   messId?: string;
   /** Chosen by the Sim for fun: a wish of the player comes first */
@@ -1311,6 +1326,14 @@ export interface GameState {
   /** Things nobody can get to, as last told */
   barredNote?: string;
   bills?: { due?: { amount: number; sinceDay: number }; powerOff?: boolean; autopay?: boolean };
+  finds?: Find[];
+  /** When finds were last laid out, by place */
+  findSlot?: Partial<Record<Find['at'], number>>;
+  /** What the family has found and still owns */
+  bag?: Record<string, number>;
+  /** Everything ever found, and the full collections */
+  album?: string[];
+  albumsDone?: string[];
   /** Something is burning */
   fire?: { furnitureId: string; x: number; z: number; power: number; since: number; firemenAt?: number; spread?: boolean };
   burglar?: { lastDay: number };

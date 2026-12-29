@@ -1,0 +1,97 @@
+import React, { useState } from 'react';
+import { COLLECTIONS, FIND_MAP, FINDS, RARITY } from '../data/finds';
+import { bagItems, findsHere, inBag, sparesWorth } from '../engine/finds';
+import type { GameState } from '../types/game';
+import { FurnitureThumb } from '../ui/build/CatalogTile';
+
+interface Props {
+  state: GameState;
+  onSell: (item: string) => void;
+  onSellSpares: () => void;
+}
+
+/** The family's bag and the album of everything it has ever found */
+export const CollectionsPage: React.FC<Props> = ({ state, onSell, onSellSpares }) => {
+  const [open, setOpen] = useState<string | null>(null);
+  const album = state.album ?? [];
+  const spares = sparesWorth(state);
+  const count = bagItems(state).reduce((n, d) => n + inBag(state, d.id), 0);
+  const lying = findsHere(state).length;
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl bg-white/5 p-3">
+        <div className="text-[14px] font-extrabold">{count ? `У сумці: ${count}` : 'Сумка порожня'}</div>
+        <p className="mt-0.5 text-[12px] leading-snug text-slate-300">
+          {lying
+            ? `Зараз надворі є що шукати: ${lying}. Торкніться горбочка землі, метелика чи знахідки на траві.`
+            : 'Нові знахідки з’являються надворі вранці та після обіду.'}
+        </p>
+        {spares > 0 && (
+          <button type="button" onClick={onSellSpares} className="hud-press mt-2.5 w-full h-11 rounded-xl bg-emerald-500 text-slate-950 text-[14px] font-extrabold cursor-pointer">
+            Продати зайві · +§{spares}
+          </button>
+        )}
+      </div>
+      {COLLECTIONS.map((c) => {
+        const list = FINDS.filter((d) => d.set === c.id);
+        const have = list.filter((d) => album.includes(d.id)).length;
+        const chosen = open && FIND_MAP[open]?.set === c.id ? FIND_MAP[open] : null;
+        const known = chosen && album.includes(chosen.id);
+        const owned = chosen ? inBag(state, chosen.id) : 0;
+        return (
+          <section key={c.id}>
+            <h3 className="flex items-baseline justify-between gap-2 px-0.5">
+              <span className="text-[14px] font-extrabold">
+                {c.icon} {c.name}
+              </span>
+              <span className={`text-[12px] font-bold font-mono-num ${have === list.length ? 'text-emerald-300' : 'text-slate-300'}`}>
+                {have}/{list.length}
+              </span>
+            </h3>
+            <p className="mb-1.5 px-0.5 text-[12px] leading-snug text-slate-400">{have === list.length ? 'Колекцію зібрано' : `${c.where} · премія §${c.reward}`}</p>
+            <div className="grid grid-cols-6 gap-1.5">
+              {list.map((d) => {
+                const seen = album.includes(d.id);
+                const n = inBag(state, d.id);
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    aria-label={seen ? `${d.name}, у сумці ${n}` : 'Ще не знайдено'}
+                    aria-expanded={open === d.id}
+                    onClick={() => setOpen(open === d.id ? null : d.id)}
+                    className={`relative aspect-square min-w-0 rounded-xl flex items-center justify-center overflow-hidden cursor-pointer ${
+                      open === d.id ? 'bg-emerald-500/20 ring-2 ring-emerald-400' : seen ? 'bg-white/12' : 'bg-white/5'
+                    }`}
+                  >
+                    <span className={seen ? (n ? '' : 'opacity-45') : 'opacity-25 brightness-0 invert'}>
+                      <FurnitureThumb catalogId={`find:${d.id}`} color={d.color} size={40} />
+                    </span>
+                    {n > 1 && <span className="absolute right-0.5 bottom-0.5 px-1 rounded-md bg-slate-950/80 text-[11px] font-bold font-mono-num">{n}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            {chosen && (
+              <div className="mt-1.5 rounded-xl bg-white/8 p-2.5 flex items-center gap-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-extrabold">{known ? chosen.name : 'Ще не знайдено'}</span>
+                  <span className="block text-[12px] text-slate-300">
+                    {RARITY[chosen.rarity]}
+                    {known ? (owned ? ` · у сумці ${owned}` : ' · зараз немає') : ''}
+                  </span>
+                </span>
+                {owned > 0 && (
+                  <button type="button" onClick={() => onSell(chosen.id)} className="hud-press h-11 px-3.5 rounded-xl bg-white/12 text-[13px] font-bold cursor-pointer">
+                    Продати · §{chosen.value}
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+};

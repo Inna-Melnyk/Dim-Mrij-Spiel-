@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildFind } from './finds';
 import { buildFurnitureModel } from './models';
 
 /**
@@ -50,7 +51,10 @@ function render(catalogId: string, color: string): string | null {
   key.position.set(2.5, 4, 3);
   scene.add(key);
 
-  const model = buildFurnitureModel(catalogId, color, 1);
+  const isFind = catalogId.startsWith('find:');
+  const model = isFind ? buildFind(catalogId.slice(5)) : buildFurnitureModel(catalogId, color, 1);
+  // Butterflies are seen from above
+  if (model.userData.wings) model.rotation.set(0.75, 0.6, 0);
   // Hit boxes and invisible helpers must not affect framing
   const box = new THREE.Box3();
   model.updateMatrixWorld(true);
@@ -66,7 +70,7 @@ function render(catalogId: string, color: string): string | null {
 
   const center = box.getCenter(new THREE.Vector3());
   const sphere = box.getBoundingSphere(new THREE.Sphere());
-  const radius = Math.max(0.3, sphere.radius);
+  const radius = Math.max(isFind ? 0.08 : 0.3, sphere.radius);
   const cam = new THREE.OrthographicCamera(-radius, radius, radius, -radius, 0.01, 50);
   const dir = new THREE.Vector3(1, 0.85, 1.25).normalize();
   cam.position.copy(center).addScaledVector(dir, radius * 4);

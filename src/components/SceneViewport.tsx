@@ -4,6 +4,7 @@ import { cotOf } from '../engine/babies';
 import { followSeason, setSeason, Snowfall, underRoof } from '../three/season';
 import { PetActors } from '../three/pets';
 import { HomeEffects } from '../three/homeEffects';
+import { FindsLayer } from '../three/finds';
 import { Confetti } from '../three/partyModels';
 import { musicAt } from '../engine/party';
 import { computeRoomIds } from '../engine/rooms';
@@ -122,6 +123,7 @@ import {
 } from '../three/textures';
 import {
   CameraPreset,
+  Find,
   FloatingFeedback,
   OutfitSlot,
   GameState,
@@ -160,6 +162,8 @@ export interface BuildToolState {
   roofOrientation?: 'x' | 'z';
 }
 
+const NO_FINDS: Find[] = [];
+
 interface SceneViewportProps {
   house: HouseLayout;
   sims: SimCharacter[];
@@ -178,6 +182,10 @@ interface SceneViewportProps {
   buildTool: BuildToolState;
   selectedFurnitureId: string | null;
   floatingFeedbacks: FloatingFeedback[];
+  /** Lying on the lawn here */
+  finds?: Find[];
+  /** What stands in the showcase */
+  treasures?: string[];
   /** Something in the home is burning */
   fire?: GameState['fire'];
   party?: GameState['party'];
@@ -1115,6 +1123,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     scene.add(walkRipple);
     const homeEffects = new HomeEffects();
     scene.add(homeEffects.group);
+    const findsLayer = new FindsLayer();
+    scene.add(findsLayer.group);
     const confetti = new Confetti();
     const glide = { n: 0, until: 0 };
     scene.add(confetti.mesh);
@@ -2841,6 +2851,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (music) sceneSound.radio('party', music);
       }
       homeEffects.setSnowman(p.house.snowman);
+      findsLayer.update(p.finds ?? NO_FINDS, elapsed, camera);
       homeEffects.update(p.house.mess, p.fire, elapsed, upper.visible);
       const lampPower = p.powerOff ? 0 : Math.max(
         0,
@@ -4091,7 +4102,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           : 'none';
         const hasMail =
           pf.catalogId === 'mailbox' && hasMailWaiting(pf.lastMailDay, p.day ?? 1, p.timeOfDay);
-        const sig = `${pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}${pf.pool ? `|${Object.entries(pf.pool).join(';')}` : ''}`;
+        const sig = `${pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}${pf.catalogId === 'find_case' ? p.treasures?.join() : ''}${pf.pool ? `|${Object.entries(pf.pool).join(';')}` : ''}`;
         let existing = so.furnitureMap.get(pf.instanceId);
         if (!existing || existing.sig !== sig) {
           if (existing) {
@@ -4111,6 +4122,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               isOpen: pf.isOpen,
               activeCookingColor: pf.activeCookingColor,
               hasMail,
+              finds: p.treasures,
             },
             pf.materialFinish
           );
