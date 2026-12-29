@@ -8,6 +8,7 @@ import { addMess } from './homeCare';
 import { getSimAgeGroup } from './lifecycle';
 import { OUTING_MAP } from '../data/outings';
 import { outingAction } from './outings';
+import { openSpot } from './toddler';
 import { findPathWorld, findWalkableInteractionSpot, pickRandomWalkablePoint } from './pathfinding';
 
 export const MAX_PETS = 3;
@@ -232,8 +233,9 @@ export function petsStep(prev: GameState, res: SimulationStepResult, dt: number)
         const d = Math.hypot(p.x - carer.x, p.z - carer.z);
         if (running && d < 0.55) {
           const a = d > 0.02 ? Math.atan2(p.x - carer.x, p.z - carer.z) : carer.rotationY;
-          p.x = carer.x + Math.sin(a) * 0.6;
-          p.z = carer.z + Math.cos(a) * 0.6;
+          // Not into a wall or a cupboard
+          const aside = openSpot(house, carer, { x: carer.x + Math.sin(a), z: carer.z + Math.cos(a) }, 0.6);
+          if (aside) Object.assign(p, aside);
         }
         return p;
       }

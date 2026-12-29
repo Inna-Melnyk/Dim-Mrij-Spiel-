@@ -108,6 +108,10 @@ export interface Trip {
   /** Turned to: where a board or a slide points */
   item?: XZ & { nx: number; nz: number };
   splashed?: number;
+  /** Is there water at this place? */
+  wet(x: number, z: number): boolean;
+  /** The way the head points while floating on the back */
+  lie?: number;
 }
 
 export interface PoolPlace {
@@ -184,6 +188,7 @@ export function startTrip(kind: string, key: string, pool: PlacedFurniture, furn
     gate: { x: e.x + e.nx * deep, z: e.z + e.nz * deep },
     deck: { x: e.x - e.nx * 0.16, z: e.z - e.nz * 0.16 },
     item,
+    wet: (x, z) => plan.wet(x - ox, z - oz),
   };
   const start = { x: trip.gate.x - ox, z: trip.gate.z - oz };
   // Everything else happens where the Sim can get to in a straight line through water
@@ -242,8 +247,70 @@ export function startTrip(kind: string, key: string, pool: PlacedFurniture, furn
   else if (!trip.lane) {
     const s = plan.spots.filter(sees).sort((p, q) => Math.min(far(q), 1.3) - Math.min(far(p), 1.3))[0] ?? start;
     trip.spot = { x: s.x + ox, z: s.z + oz };
+    if (kind === 'float') Object.assign(trip, floatPlace(trip, plan.spots.filter(sees), far, ox, oz, inwards(e)));
   }
   return trip;
+}
+
+const inwards = (e: Edge) => Math.atan2(e.nx, e.nz);
+
+/** Somebody who floats is as long as they are tall: a place and a direction with water from head to toe */
+function floatPlace(trip: Trip, spots: XZ[], far: (p: XZ) => number, ox: number, oz: number, first: number) {
+  let best: { spot: XZ; lie: number } = { spot: trip.spot!, lie: first + PI / 2 };
+  let top = -Infinity;
+  for (const s of spots)
+    for (let i = 0; i < 4; i++) {
+      const lie = first + PI / 2 + (i * PI) / 2;
+      let room = 0;
+      for (const along of [-1.05, -0.5, 0.5, 1.05])
+        for (const across of [-0.3, 0.3])
+          if (trip.wet(s.x + ox + sin(lie) * along + cos(lie) * across, s.z + oz + cos(lie) * along - sin(lie) * across)) room++;
+      const score = room * 10 + Math.min(far(s), 1.3) - i * 0.01;
+      if (score > top) [top, best] = [score, { spot: { x: s.x + ox, z: s.z + oz }, lie }];
+    }
+  return best;
+}
+
+/** Moves whoever is in the water so far from the wall that no part of the body goes through it */
+function clearOfWalls(trip: Trip, p: PoolPlace, scale: number): PoolPlace {
+  const flat = sin(p.pitch) * scale;
+  const [dx, dz] = [sin(p.rot) * flat, cos(p.rot) * flat];
+  const upright = Math.abs(p.pitch) < 0.5;
+  const parts: Array<[number, number]> = upright ? [[0, 0.46], [1.7, 0.46]] : p.pose === 'float' ? [[0, 0.09], [0.8, 0.48], [1.72, 0.12]] : [[0, 0.1], [0.8, 0.24], [1.74, 0.15]];
+  let { x, z } = p;
+  for (let round = 0; round < 6; round++) {
+    let moved = false;
+    for (const [s, r] of parts) {
+      const at = () => ({ x: x + dx * s, z: z + dz * s });
+      for (const axis of ['x', 'z'] as const) {
+        const q = at();
+        const wet = (by: number) => (axis === 'x' ? trip.wet(q.x + by, q.z) : trip.wet(q.x, q.z + by));
+        let lo = wet(-r);
+        let hi = wet(r);
+        if (lo && hi) continue;
+        let off = 0;
+        if (lo === hi) {
+          // Right inside the wall: where does the water begin?
+          while (off < 1.2 && !wet(off) && !wet(-off)) off += 0.05;
+          if (off >= 1.2 || (wet(off) && wet(-off))) continue;
+          if (Math.abs(axis === 'x' ? dx : dz) * 1.2 < Math.abs(axis === 'x' ? dz : dx) && s > 0) continue;
+          hi = wet(off);
+          lo = !hi;
+          if (lo) off = -off;
+        }
+        // Up to the line between water and wall, and the radius of the body away from it
+        const v = q[axis];
+        const by = lo ? Math.floor(v + (off || r)) + (off ? 1 : 0) - r - v : Math.ceil(v + (off || -r)) - (off ? 1 : 0) + r - v;
+        if (axis === 'x') x += by * 1.001;
+        else z += by * 1.001;
+        moved ||= Math.abs(by) > 1e-4;
+      }
+    }
+    if (!moved) break;
+  }
+  return x === p.x && z === p.z
+    ? p
+    : { ...p, x, z, mattress: p.mattress && { ...p.mattress, x: p.mattress.x + x - p.x, z: p.mattress.z + z - p.z } };
 }
 
 /** How high the feet of somebody who keeps the head above water are */
@@ -257,6 +324,11 @@ const BODY = 0.8;
  * `look`: another person in the water to turn to.
  */
 export function poolPlace(trip: Trip, t: number, scale: number, seed: number, look?: XZ): PoolPlace {
+  const p = placeAt(trip, t, scale, seed, look);
+  return /^(swim|tread|float|ringfloat)$/.test(p.pose) && !(p.pose === 'float' && trip.item) ? clearOfWalls(trip, p, scale) : p;
+}
+
+function placeAt(trip: Trip, t: number, scale: number, seed: number, look?: XZ): PoolPlace {
   const { edge: e, gate, deck, kind, item } = trip;
   const inwards = Math.atan2(e.nx, e.nz);
   const y0 = treadY(scale);
@@ -274,6 +346,18 @@ export function poolPlace(trip: Trip, t: number, scale: number, seed: number, lo
   /** Lies in the water; x, z is the middle of the body */
   const lying = (x: number, z: number, rot: number, pose: string, more: Partial<PoolPlace> = {}): PoolPlace =>
     place(x - sin(rot) * BODY * scale, SWIM_Y, z - cos(rot) * BODY * scale, rot, pose, { pitch: swimPitch(scale), ...more });
+
+  /** Between lying (0) and upright (1); x, z is the middle of the body */
+  const tilt = (x: number, z: number, rot: number, up: number): PoolPlace => {
+    const pitch = swimPitch(scale) * (1 - up);
+    const back = (BODY * scale * sin(pitch)) / sin(swimPitch(scale));
+    return place(x - sin(rot) * back, mix(SWIM_Y, y0, up), z - cos(rot) * back, rot, up > 0.4 ? 'tread' : 'swim', { pitch });
+  };
+  /** Turns on the spot: comes upright, turns round, lies down again. Nobody sweeps the pool with the head */
+  const wheel = (x: number, z: number, from: number, by: number, u: number): PoolPlace => {
+    const up = smooth(u / 0.36) * (1 - smooth((u - 0.64) / 0.36));
+    return tilt(x, z, from + by * smooth((u - 0.3) / 0.4), up);
+  };
 
   if (kind === 'poolsit') {
     if (t < 0.7) return place(deck.x, 0.056, deck.z, inwards, 'poolready', { phase: 0 });
@@ -312,7 +396,14 @@ export function poolPlace(trip: Trip, t: number, scale: number, seed: number, lo
       );
     }
     if (t < 2.4) return place(gate.x, y0 - 0.22 * (1 - smooth((t - 1.45) / 0.8)), gate.z, inwards, 'tread');
-    const s = t - 2.4;
+    const SET = 1.5;
+    const s = t - 2.4 - SET;
+    /** From where the Sim came up: turns to the goal, then lies down */
+    const setOff = (rot: number) => {
+      const u = 1 + s / SET;
+      const d = Math.atan2(sin(rot - inwards), cos(rot - inwards));
+      return tilt(gate.x, gate.z, inwards + d * smooth(u / 0.5), 1 - smooth((u - 0.5) / 0.5));
+    };
     if (trip.lane) {
       let [a, b] = trip.lane;
       if (Math.hypot(b.x - gate.x, b.z - gate.z) < Math.hypot(a.x - gate.x, a.z - gate.z)) [a, b] = [b, a];
@@ -329,42 +420,56 @@ export function poolPlace(trip: Trip, t: number, scale: number, seed: number, lo
         const d = Math.atan2(sin(to - from), cos(to - from));
         return from + d * u;
       };
-      if (s < there)
-        return first > 0.5
-          ? lying(mix(gate.x, p.x, s / there), mix(gate.z, p.z, s / there), out, 'swim')
-          : place(p.x, y0, p.z, ahead, 'tread');
-      const TURN = 1.5;
-      if (s < there + TURN) {
-        const u = smooth((s - there) / TURN);
-        return lying(p.x, p.z, turned(out, ahead, u), 'swim', { phase: sin(u * PI) });
-      }
+      if (s < 0) return setOff(out);
+      if (s < there) return lying(mix(gate.x, p.x, s / there), mix(gate.z, p.z, s / there), out, 'swim');
+      const TURN = 2.2;
+      const FIRST = first > 0.5 ? TURN : 0;
+      if (s < there + FIRST) return wheel(p.x, p.z, out, turned(out, ahead, 1) - out, (s - there) / TURN);
       const way = Math.hypot(q.x - p.x, q.z - p.z);
       const half = way / 0.62 + TURN;
-      const c = (s - there - TURN) / half;
+      const c = (s - there - FIRST) / half;
       const n = Math.floor(c);
       const k = (c - n) * half;
       const go = smooth(Math.min(1, k / (half - TURN)) * 0.9 + 0.05) * 1.0144 - 0.0072;
-      const turn = smooth((k - half + TURN) / TURN);
       const [f, g] = n % 2 ? [q, p] : [p, q];
-      return lying(mix(f.x, g.x, go), mix(f.z, g.z, go), ahead + (n % 2 ? PI : 0) + turn * PI, 'swim', { phase: sin(turn * PI) });
+      const facing = ahead + (n % 2 ? PI : 0);
+      return k > half - TURN
+        ? wheel(g.x, g.z, facing, PI, (k - half + TURN) / TURN)
+        : lying(mix(f.x, g.x, go), mix(f.z, g.z, go), facing, 'swim');
     }
     const to = trip.spot ?? gate;
     const dist = Math.hypot(to.x - gate.x, to.z - gate.z);
     const there = dist / 0.75;
-    if (s < there && dist > 0.7)
-      return lying(mix(gate.x, to.x, s / there), mix(gate.z, to.z, s / there), Math.atan2(to.x - gate.x, to.z - gate.z), 'swim');
-    const w = s - there;
+    const RISE = 1;
+    const heading = Math.atan2(to.x - gate.x, to.z - gate.z);
+    if (dist > 0.7) {
+      if (s < 0) return setOff(heading);
+      // Comes upright before the head reaches the wall
+      const reach = 1.1 * scale;
+      let len = dist;
+      while (len > 0.1 && !trip.wet(gate.x + sin(heading) * (len + reach), gate.z + cos(heading) * (len + reach))) len -= 0.05;
+      const stop = { x: mix(gate.x, to.x, len / dist), z: mix(gate.z, to.z, len / dist) };
+      if (s < there) return lying(mix(gate.x, stop.x, s / there), mix(gate.z, stop.z, s / there), heading, 'swim');
+      if (s < there + RISE) {
+        const u = (s - there) / RISE;
+        return tilt(mix(stop.x, to.x, smooth((u - 0.5) / 0.5)), mix(stop.z, to.z, smooth((u - 0.5) / 0.5)), heading, smooth(u / 0.6));
+      }
+    }
+    const w = dist > 0.7 ? s - there - RISE : s + SET;
     if (kind === 'float') {
-      const drift = item ? 0 : sin(w * 0.2 + seed) * 0.35;
-      const face = item ? Math.atan2(item.nx, item.nz) : inwards + PI / 2 + drift;
+      const drift = item ? 0 : sin(w * 0.2 + seed) * 0.12;
+      const face = item ? Math.atan2(item.nx, item.nz) : (trip.lie ?? inwards + PI / 2) + drift;
       // Lies on the back: the feet point the way the Sim looks
       const bob = sin(w * 1.2 + seed) * 0.012;
-      const root = { x: to.x + sin(face) * BODY * scale, z: to.z + cos(face) * BODY * scale };
-      return w < 0.6
-        ? place(to.x, y0 + 0.2, to.z, face, 'tread')
-        : place(root.x, WATER_Y + 0.17 + bob, root.z, face, 'float', {
-            pitch: -PI / 2 + 0.03,
-            mattress: item ? undefined : { x: to.x, z: to.z, rot: face + PI },
+      // Leans back slowly, the middle of the body stays where it is
+      const back = smooth(w - 1);
+      const tip = (-PI / 2 + 0.03) * back;
+      const root = { x: to.x - sin(face) * BODY * scale * sin(tip), z: to.z - cos(face) * BODY * scale * sin(tip) };
+      return w < 1
+        ? place(to.x, y0 + 0.2 * smooth(w), to.z, face, 'tread')
+        : place(root.x, mix(y0 + 0.2, WATER_Y + 0.17 + bob, back), root.z, face, 'float', {
+            pitch: tip,
+            mattress: item || back < 0.3 ? undefined : { x: to.x, z: to.z, rot: face + PI },
           });
     }
     if (kind === 'ringfloat')
@@ -480,7 +585,12 @@ export function poolPlace(trip: Trip, t: number, scale: number, seed: number, lo
   if (c < HOME) {
     const u = (c - PLAY) / back;
     return back > 0.9
-      ? lying(mix(hit.x, gate.x, u), mix(hit.z, gate.z, u), Math.atan2(gate.x - hit.x, gate.z - hit.z), 'swim')
+      ? tilt(
+          mix(hit.x, gate.x, u),
+          mix(hit.z, gate.z, u),
+          Math.atan2(gate.x - hit.x, gate.z - hit.z),
+          Math.max(1 - smooth((c - PLAY) / 0.7), smooth((c - HOME + 0.7) / 0.7))
+        )
       : place(mix(hit.x, gate.x, u), y0, mix(hit.z, gate.z, u), inwards + PI, 'tread');
   }
   if (c < OUT) return climbOut(trip, (c - HOME) / 1.5, scale);

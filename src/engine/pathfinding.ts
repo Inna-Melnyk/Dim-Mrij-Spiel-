@@ -1,7 +1,7 @@
 import { CATALOG_MAP } from '../data/catalog';
 import { HouseLayout, PlacedFurniture } from '../types/game';
 import { flat, hasUpper, isUp, lotAt, onStairs, stairsOf, UP_DX, upperFloor, type Stairs } from './levels';
-import { LOT } from './lot';
+import { LOT, LOT_GATE_CELL } from './lot';
 import { cellsOf, poolOf, POOL_FLOAT_IDS, POOL_ID, shapeOf, shapeSize } from './pool';
 
 export interface GridPoint {
@@ -156,6 +156,36 @@ function canStep(nav: NavGrid, x1: number, z1: number, x2: number, z2: number): 
   return false;
 }
 
+/** Every cell that can be walked to from here without touching furniture or walls ("x,z") */
+function floodFrom(nav: NavGrid, cell: { x: number; z: number }): Set<string> {
+  const seen = new Set([`${cell.x},${cell.z}`]);
+  const queue = [cell];
+  for (let i = 0; i < queue.length; i++) {
+    const c = queue[i];
+    const next = (nav.stairs.get(navIdx(nav, c.x, c.z)) ?? []).map((l) => ({ x: navCellX(nav, l.to), z: navCellZ(nav, l.to) }));
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (canStep(nav, c.x, c.z, c.x + dx, c.z + dz)) next.push({ x: c.x + dx, z: c.z + dz });
+    for (const n of next) {
+      const key = `${n.x},${n.z}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      queue.push(n);
+    }
+  }
+  return seen;
+}
+
+export function reachableFrom(house: HouseLayout, x: number, z: number): Set<string> {
+  const nav = buildNavGrid(house);
+  return floodFrom(nav, findNearestWalkableCell(nav, x, z));
+}
+
+/** Can somebody who gets to these cells use this piece of furniture? */
+export function reachesFurniture(house: HouseLayout, placed: PlacedFurniture, cells: Set<string>): boolean {
+  if (CATALOG_MAP[placed.catalogId]?.isWalkable) return cellsOf(placed).some((c) => cells.has(`${c.x},${c.z}`));
+  const at = findWalkableInteractionSpot(house, placed, undefined, undefined, cells);
+  return cells.has(`${Math.floor(at.x)},${Math.floor(at.z)}`);
+}
+
 /** The nearest free cell that can be reached from `from` without crossing a wall or leaving through a door. */
 function nearestInRoom(nav: NavGrid, from: Array<[number, number]>, x: number, z: number): { x: number; z: number } | null {
   const seen = new Set(from.map(([cx, cz]) => navIdx(nav, cx, cz)));
@@ -245,7 +275,7 @@ export function findPathWorld(
   toX: number,
   toZ: number,
   ignoreFurnitureId?: string,
-  /** Only a free way counts; otherwise somebody walled in by furniture squeezes past it */
+  /** Only a free way counts; otherwise somebody shut in by furniture may squeeze out past it */
   strict = false
 ): GridPoint[] {
   // Turning round halfway up: on to the end of the stairs that lies nearer to the goal
@@ -280,7 +310,13 @@ export function findPathWorld(
   let closestIdx = startIdx;
   let cameFrom = new Int32Array(0);
 
-  for (const squeeze of strict ? [false] : [false, true]) {
+  // Only out of a corner with no way to the gate, never into one
+  const shutIn = () => {
+    const gate = findNearestWalkableCell(nav, LOT_GATE_CELL.x + 0.5, LOT_GATE_CELL.z + 0.5);
+    return !floodFrom(nav, startCell).has(`${gate.x},${gate.z}`);
+  };
+  for (const squeeze of [false, true]) {
+    if (squeeze && (strict || !shutIn())) break;
   const gScore = new Float32Array(total).fill(Infinity);
   const fScore = new Float32Array(total).fill(Infinity);
   cameFrom = new Int32Array(total).fill(-1);
@@ -455,12 +491,14 @@ export function findWalkableInteractionSpot(
   house: HouseLayout,
   placed: PlacedFurniture,
   fromX?: number,
-  fromZ?: number
+  fromZ?: number,
+  /** Only these cells count, if there are any beside it */
+  within?: Set<string>
 ): GridPoint {
   // Whatever floats in the water is reached from the edge of its pool
   if (POOL_FLOAT_IDS.has(placed.catalogId)) {
     const pool = poolOf(house, placed);
-    if (pool) return findWalkableInteractionSpot(house, pool, fromX, fromZ);
+    if (pool) return findWalkableInteractionSpot(house, pool, fromX, fromZ, within);
   }
   const isPool = placed.catalogId === POOL_ID;
   const item = CATALOG_MAP[placed.catalogId];
@@ -534,21 +572,15 @@ export function findWalkableInteractionSpot(
     // If Sim position provided, verify reachability for the top candidates
     let chosen = candidates[0];
     if (fromX !== undefined && fromZ !== undefined) {
-      for (const cand of candidates.slice(0, 6)) {
-        const path = findPathWorld(house, fromX, fromZ, cand.cx + 0.5, cand.cz + 0.5, undefined, true);
-        const last = path[path.length - 1];
-        if (last && Math.hypot(last.x - (cand.cx + 0.5), last.z - (cand.cz + 0.5)) < 0.9) {
-          chosen = cand;
-          break;
-        }
-      }
+      within ??= floodFrom(nav, findNearestWalkableCell(nav, fromX, fromZ));
     }
+    if (within) chosen = candidates.find((c) => within!.has(`${c.cx},${c.cz}`)) ?? chosen;
 
     // Nobody watches TV with the nose at the screen: a step back if there is room
     if (placed.catalogId === 'tv_console') {
       const bx = chosen.cx + (chosen.cx - chosen.fx);
       const bz = chosen.cz + (chosen.cz - chosen.fz);
-      if (isCellWalkable(nav, bx, bz) && canCrossOrthogonal(nav, chosen.cx, chosen.cz, bx, bz) && !crossesDoor(nav, chosen.cx, chosen.cz, bx, bz)) {
+      if ((!within || within.has(`${bx},${bz}`)) && isCellWalkable(nav, bx, bz) && canCrossOrthogonal(nav, chosen.cx, chosen.cz, bx, bz) && !crossesDoor(nav, chosen.cx, chosen.cz, bx, bz)) {
         return { x: bx + 0.5, z: bz + 0.5 };
       }
     }
@@ -578,9 +610,10 @@ export function pickRandomWalkablePoint(
 ): GridPoint | null {
   const nav = buildNavGrid(house);
   const walkable: GridPoint[] = [];
+  const open = floodFrom(nav, findNearestWalkableCell(nav, fromX, fromZ));
   for (let x = 1; x <= 9; x++) {
     for (let z = 1; z <= 9; z++) {
-      if (isCellWalkable(nav, x, z)) {
+      if (isCellWalkable(nav, x, z) && open.has(`${x},${z}`)) {
         walkable.push({ x: x + 0.5, z: z + 0.5 });
       }
     }
