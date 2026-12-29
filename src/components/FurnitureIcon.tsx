@@ -22,7 +22,7 @@ export const FURNITURE_TYPE_TAG: Record<string, string> = {
   music_speaker: 'Колонка',
   bed_double: 'Двоспальне ліжко',
   bed_single: 'Ліжко',
-  bed_kids: 'Дитяче ліжко',
+  bed_child: 'Дитяче ліжко',
   kids_play_table: 'Дитячий стіл',
   nightstand_lamp: 'Тумба',
   dresser_vanity: 'Комод',
@@ -223,7 +223,7 @@ export const FurnitureIcon: React.FC<FurnitureIconProps> = ({
             <rect x="11" y="34" width="26" height="5" rx="1" fill={wood} />
           </>
         );
-      case 'bed_kids':
+      case 'bed_child':
         return (
           <>
             <polyline points="10,22 24,8 38,22" fill="none" stroke={wood} strokeWidth="2.5" />

@@ -26,7 +26,8 @@ import {
   X,
 } from 'lucide-react';
 import { isTownSpotFree, NEW_FAMILY_MONEY, TOWN_DECOR_KINDS, TOWN_DECOR_LIMIT, TOWN_LOTS, TownLotDef } from '../data/town';
-import { familyFunds, homeOffer, householdHouse, householdSims, houseLook, isGrownUp, lotOwner, townDecor } from '../engine/town';
+import { hasUpper } from '../engine/levels';
+import { familyFunds, homeOffer, householdHouse, houseOnLot, householdSims, isGrownUp, lotOwner, townDecor } from '../engine/town';
 import { setSeason } from '../three/season';
 import { TownMap } from '../three/townMap';
 import { TownLotView } from '../three/townScene';
@@ -233,15 +234,10 @@ export const TownScreen: React.FC<Props> = ({
         const owner = lotOwner(town, lot.id);
         const friend = lot.friendId ? state.friends.find((f) => f.id === lot.friendId) : undefined;
         const offer = homeOffer(town, lot);
-        const house = owner ? householdHouse(state, owner) : (friend?.house ?? town.vacant?.[lot.id]);
-        const own = house ? houseLook(house) : (lot.look ?? null);
-        // The wings of a house sold ready-made stay visible after somebody moves in
-        const look = own?.shape === 'gable' && lot.look?.shape === 'cross' ? { ...own, shape: lot.look.shape } : own;
-        return { lot, owner, friend, offer, look };
+        return { lot, owner, friend, offer, house: houseOnLot(state, lot) };
       }),
     [state, town]
   );
-  const looksKey = JSON.stringify(lots.map((l) => l.look));
 
   const live = { mode, tool, decor, picked, undo };
   const liveRef = useRef(live);
@@ -337,11 +333,11 @@ export const TownScreen: React.FC<Props> = ({
   }, [placePins, say]);
 
   useEffect(() => {
-    const views: TownLotView[] = lots.map(({ lot, look }) => ({ lot, look }));
+    const views: TownLotView[] = lots.map(({ lot, house }) => ({ lot, house }));
     mapRef.current?.setLots(views);
-    // `looksKey` stands for everything of `lots` the map shows
+    // The houses stand for everything of `lots` the map shows
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [looksKey]);
+  }, lots.map((l) => l.house));
 
   useEffect(() => mapRef.current?.setDecor(decor), [decor]);
 
@@ -400,7 +396,7 @@ export const TownScreen: React.FC<Props> = ({
 
       {/* Pins */}
       {mode !== 'build' &&
-        lots.map(({ lot, owner, friend, offer, look }) => {
+        lots.map(({ lot, owner, friend, offer, house }) => {
           const people = owner ? householdSims(state, owner) : friend ? [friend] : null;
           const playing = owner?.id === town.activeId;
           const label = owner ? (householdHouse(state, owner)?.name ?? owner.name) : offer ? money(offer.price) : null;
@@ -412,7 +408,7 @@ export const TownScreen: React.FC<Props> = ({
                 if (el) pinRefs.current.set(lot.id, el);
                 else pinRefs.current.delete(lot.id);
               }}
-              data-height={look ? 6 : 1.2}
+              data-height={house.walls.length ? (hasUpper(house) ? 5 : 3.6) : 1.2}
               onClick={() => tapLot(lot, owner)}
               aria-label={owner ? `Родина ${owner.name}` : lot.name}
               className="absolute left-0 top-0 z-10 flex flex-col items-center cursor-pointer"

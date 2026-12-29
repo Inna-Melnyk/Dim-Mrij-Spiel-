@@ -1,7 +1,7 @@
-import { ASPIRATIONS, CATALOG_MAP, WALL_STYLES } from '../data/catalog';
+import { ASPIRATIONS, CATALOG_MAP } from '../data/catalog';
 import { buildLotYard, createInitialGameState } from '../data/content';
 import { buildEmptyLot, buildReadyHome } from '../data/homes';
-import { DEFAULT_TOWN_DECOR, FIRST_LOT_ID, TOWN_DECOR_LIMIT, TOWN_LOTS, TOWN_NAME, TownHouseLook, TownLotDef, NEW_FAMILY_MONEY } from '../data/town';
+import { DEFAULT_TOWN_DECOR, FIRST_LOT_ID, TOWN_DECOR_LIMIT, TOWN_LOTS, TOWN_NAME, TownLotDef, NEW_FAMILY_MONEY } from '../data/town';
 import {
   FamilyRoleId,
   FriendLink,
@@ -16,9 +16,11 @@ import {
   TownState,
 } from '../types/game';
 import { neighbourSim, visitorIdOf } from './contacts';
+import { canPlaceFurniture } from './gameLogic';
 import { awayPlace } from './gameTime';
 import { getSimAgeGroup } from './lifecycle';
 import { LOT_GATE_CELL } from './lot';
+import { mendHouse } from './placement';
 
 /**
  * The town keeps every family of the player. The one being played lives in the top level of
@@ -186,13 +188,23 @@ export interface HomeOffer {
   house: HouseLayout | null;
 }
 
+const ready = new Map<string, HouseLayout | null>();
+/** The home a lot is sold with. Always the same object: it is copied when somebody moves in */
+function readyHome(lotId: string): HouseLayout | null {
+  if (!ready.has(lotId)) {
+    const home = buildReadyHome(lotId);
+    ready.set(lotId, home && mendHouse(home));
+  }
+  return ready.get(lotId)!;
+}
+
 /** What is for sale on a lot, or null when somebody lives there */
 export function homeOffer(town: TownState, lot: TownLotDef): HomeOffer | null {
   if (lotOwner(town, lot.id)) return null;
   const left = town.vacant?.[lot.id];
   if (left) return { price: homeValue(lot, left), house: left };
   if (lot.kind === 'neighbour') return null;
-  return { price: lot.price ?? 0, house: buildReadyHome(lot.id) };
+  return { price: lot.price ?? 0, house: readyHome(lot.id) };
 }
 
 /** Money a family has, and gets for the home it lives in now */
@@ -232,9 +244,8 @@ function takeKeepsakes(from: HouseLayout | null, home: HouseLayout): HouseLayout
   const to = { ...home, pictures: from?.pictures?.map(({ id, art }) => ({ id, art })) };
   const urns = from?.furniture.filter((f) => f.memorialSimName) ?? [];
   if (urns.length === 0) return to;
-  const used = new Set(to.furniture.map((f) => `${f.gridX},${f.gridZ}`));
   const spots: Array<[number, number]> = [];
-  for (let z = 16; z >= 13; z--) for (let x = 8; x <= 12; x++) if (!used.has(`${x},${z}`)) spots.push([x, z]);
+  for (let z = 16; z >= 13; z--) for (let x = 8; x <= 12; x++) if (canPlaceFurniture(to, 'memorial_urn', x, z, 0)) spots.push([x, z]);
   const placed = urns.slice(0, spots.length).map((u, i) => ({ ...u, gridX: spots[i][0], gridZ: spots[i][1] }));
   return { ...to, furniture: [...to.furniture, ...placed] };
 }
@@ -410,30 +421,13 @@ export function householdSims(state: GameState, h: Household): SimCharacter[] {
   return (h.parked?.sims ?? state.sims).filter((s) => !s.isVisitor);
 }
 
-/** How a home the player built looks from the map: its outer wall colour, roof and size */
-export function houseLook(house: HouseLayout): TownHouseLook | null {
-  const cells = Object.keys(house.floorTiles).length;
-  if (house.walls.length < 4) return null;
-  const has = (x: number, z: number) => `${x},${z}` in house.floorTiles;
-  const votes = new Map<string, number>();
-  const plain = house.wallColor ?? WALL_STYLES.find((w) => w.id === house.wallStyleId)?.color ?? '#e9e2d3';
-  for (const w of house.walls) {
-    // coatA faces the cell before the wall, coatB the cell behind it
-    const before = w.orientation === 'h' ? has(w.x, w.z - 1) : has(w.x - 1, w.z);
-    const behind = has(w.x, w.z);
-    if (before === behind) continue;
-    const coat = before ? w.coatB : w.coatA;
-    const color = coat ? (coat.color ?? WALL_STYLES.find((s) => s.id === coat.styleId)?.color ?? plain) : plain;
-    votes.set(color, (votes.get(color) ?? 0) + 1);
-  }
-  const wall = [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? plain;
-  const style = house.roofStyle ?? 'gable';
-  return {
-    size: cells < 45 ? 's' : cells < 95 ? 'm' : 'l',
-    shape: style === 'none' ? 'flat' : style,
-    wall,
-    roof: house.roofColor ?? '#475569',
-  };
+let emptyLot: HouseLayout | undefined;
+/** What stands on a lot right now, for the map */
+export function houseOnLot(state: GameState, lot: TownLotDef): HouseLayout {
+  const town = state.town ?? createTown(state.sims);
+  const owner = lotOwner(town, lot.id);
+  const friend = lot.friendId ? state.friends.find((f) => f.id === lot.friendId) : undefined;
+  return (owner ? householdHouse(state, owner) : (friend?.house ?? homeOffer(town, lot)?.house)) ?? (emptyLot ??= buildEmptyLot(''));
 }
 
 // --- Living together and moving apart

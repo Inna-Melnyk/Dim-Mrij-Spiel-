@@ -7,8 +7,7 @@ import { HomeEffects } from '../three/homeEffects';
 import { FindsLayer } from '../three/finds';
 import { Confetti } from '../three/partyModels';
 import { musicAt } from '../engine/party';
-import { computeRoomIds } from '../engine/rooms';
-import { isRoofRectSupported, ROOF_POST_RE, roofCoversRoom } from '../engine/roofSupport';
+import { isRoofRectSupported, ROOF_POST_RE } from '../engine/roofSupport';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { awayPlace } from '../engine/gameTime';
 import { crawlsNow, gaitOf } from '../engine/toddler';
@@ -65,6 +64,8 @@ import { seasonOf } from '../engine/seasons';
 import { cellsOf, isPoolThing, isWater, LAKE_ID, POOL_CELL_PRICE, POOL_ID, poolOf, shapeOf, snapToPool, strokeCells, waterCells, type PoolStroke } from '../engine/pool';
 import { buildMattress, flatGeometry, outlineOf, Splashes, tickPool, WATER_Y, type PoolCorner } from '../three/poolModel';
 import { kidSlidePlace } from '../three/venueModels';
+import { buildRoofSection, chimneySection } from '../three/roofs';
+import { edgesTaken } from '../engine/placement';
 import { tickLake } from '../three/lakeModel';
 import { climbOut, POOL_KINDS, poolPlace, startTrip, type PoolPlace, type Trip } from '../three/poolMotion';
 import { getUiPrefs } from '../ui/uiPrefs';
@@ -100,6 +101,7 @@ import {
   getEnclosedIndoorCells,
   getFurnitureFootprint,
   getSimEmotion,
+  isStarterWindow,
   getSimMood,
   parseFloorTileValue,
 } from '../engine/gameLogic';
@@ -1463,9 +1465,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const st = lineStroke;
       if (!st) return;
       if (st.kind === 'wall') {
-        const mat = st.wallMode === 'erase' ? strokeMatErase : strokeMatBuild;
+        const taken = edgesTaken(propsRef.current.house);
         for (const e of wallEdgesForStroke(st)) {
-          const m = new THREE.Mesh(strokePreviewGeo, mat);
+          const free = st.wallMode !== 'erase' && !taken.has(`${e.orientation}_${e.x}_${e.z}`);
+          const m = new THREE.Mesh(strokePreviewGeo, free ? strokeMatBuild : strokeMatErase);
           if (e.orientation === 'h') {
             m.position.set(e.x + 0.5, 0.6, e.z);
             m.scale.set(1, 1.2, 0.14);
@@ -3382,6 +3385,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           );
           // BoxGeometry face slots: [+X, -X, +Y, -Y, +Z, -Z]
           const wallBoxMats = [matB, matA, topCapMat, matB, matB, matA];
+          if (segUp && ![isH ? `${seg.x},${seg.z - 1}` : `${seg.x - 1},${seg.z}`, `${seg.x},${seg.z}`].some((k) => p.house.floorTiles[k])) {
+            // Over the stairs there is no floor whose edge would close the gap to the wall below
+            const skirt = new THREE.Mesh(new THREE.BoxGeometry(isH ? length : thick, 0.22, isH ? thick : length), wallBoxMats);
+            skirt.position.set(wx, -0.11, wz);
+            skirt.userData.ignoreWallHit = true;
+            wallGroup.add(skirt);
+          }
           const wallBoxMatsNoCap = [matB, matA, matB, matB, matB, matA];
 
           // Architectural Door Opening (customizable leaf + frame color!)
@@ -3493,11 +3503,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
 
           // Check if this wall segment has a window (explicit OR starter back-wall window)
-          const isDefaultStarterWin =
-            seg.opening === undefined &&
-            ((seg.orientation === 'h' && seg.z === 1 && (seg.x === 3 || seg.x === 7)) ||
-              (seg.orientation === 'v' && seg.x === 1 && (seg.z === 5 || seg.z === 6)));
-          const wantsWindow = seg.opening === 'window' || isDefaultStarterWin;
+          const wantsWindow = seg.opening === 'window' || isStarterWindow(seg);
           const hasWindow = height > 2 && wantsWindow;
 
           if (hasWindow) {
@@ -3798,213 +3804,31 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             metalness: 0.03,
           });
 
-          const buildHipGeometry = (hw: number, hd: number, peakH: number): THREE.BufferGeometry => {
-            const inset = Math.min(hw, hd);
-            const rx = Math.max(0, hw - inset);
-            const r0: [number, number, number] = [-rx, peakH, 0];
-            const r1: [number, number, number] = [rx, peakH, 0];
-            const nw: [number, number, number] = [-hw, 0, -hd];
-            const ne: [number, number, number] = [hw, 0, -hd];
-            const se: [number, number, number] = [hw, 0, hd];
-            const sw: [number, number, number] = [-hw, 0, hd];
-            const pos: number[] = [];
-            const pushTri = (
-              a: [number, number, number],
-              b: [number, number, number],
-              c: [number, number, number]
-            ) => {
-              pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-            };
-            // South slope (+Z, +Y)
-            pushTri(sw, se, r1);
-            if (rx > 0.001) pushTri(sw, r1, r0);
-            // North slope (-Z, +Y)
-            pushTri(ne, nw, r0);
-            if (rx > 0.001) pushTri(ne, r0, r1);
-            // West hip (-X, +Y)
-            pushTri(nw, sw, r0);
-            // East hip (+X, +Y)
-            pushTri(se, ne, r1);
-            const geo = new THREE.BufferGeometry();
-            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-            geo.computeVertexNormals();
-            return geo;
-          };
+          const largest = chimneySection(p.house, activeRoofSections);
 
-          // Find largest roof section to anchor the architectural chimney cleanly
-          // (a garden pavilion on columns never gets a chimney)
-          let largestIdx = -1;
-          let largestArea = 0;
-          const roomIds = computeRoomIds(p.house.walls, p.house.floorTiles);
-          activeRoofSections.forEach((sec, idx) => {
-            if (!roofCoversRoom(p.house, sec, roomIds)) return;
-            const area = Math.max(1, sec.maxX - sec.minX) * Math.max(1, sec.maxZ - sec.minZ);
-            if (isUp(sec.minX) ? area * 100 > largestArea : area > largestArea) {
-              largestArea = isUp(sec.minX) ? area * 100 : area;
-              largestIdx = idx;
-            }
-          });
-
-          activeRoofSections.forEach((sec, idx) => {
-            const spanX = Math.max(1, sec.maxX - sec.minX);
-            const spanZ = Math.max(1, sec.maxZ - sec.minZ);
-            const cx = (sec.minX + sec.maxX) / 2;
-            const cz = (sec.minZ + sec.maxZ) / 2;
-            const shape = sec.shape ?? globalRoofStyle;
+          activeRoofSections.forEach((sec) => {
             const roofHex = sec.color ?? defaultRoofHex;
-            const roofMat = followSeason(getOpeningMat(roofHex, 1.0, 0.74), 'roof');
-            const ridgeMat = getOpeningMat(roofHex, 0.76, 0.66);
-            const eaveY = 2.42;
-            const overhang = 0.28;
-            const secGroup = new THREE.Group();
-            secGroup.userData.roofSectionId = sec.id;
-            secGroup.userData.ignoreWallHit = true;
-            const tagRoofMesh = (m: THREE.Mesh) => {
-              m.userData.roofSectionId = sec.id;
-              m.userData.ignoreWallHit = true;
-              m.castShadow = true;
-              m.receiveShadow = true;
-              secGroup.add(m);
-            };
-
-            if (shape === 'flat') {
-              const roofW = spanX + overhang * 2;
-              const roofD = spanZ + overhang * 2;
-              const deck = new THREE.Mesh(
-                new THREE.BoxGeometry(roofW, 0.16, roofD),
-                fasciaMat
-              );
-              deck.position.set(cx, eaveY + 0.06, cz);
-              tagRoofMesh(deck);
-
-              const membrane = new THREE.Mesh(
-                new THREE.BoxGeometry(Math.max(0.4, roofW - 0.28), 0.08, Math.max(0.4, roofD - 0.28)),
-                roofMat
-              );
-              membrane.position.set(cx, eaveY + 0.16, cz);
-              tagRoofMesh(membrane);
-
-              // Modern low parapet perimeter cap
-              const pH = 0.22;
-              const pT = 0.14;
-              const northP = new THREE.Mesh(new THREE.BoxGeometry(roofW, pH, pT), ridgeMat);
-              northP.position.set(cx, eaveY + 0.22, cz - roofD / 2 + pT / 2);
-              tagRoofMesh(northP);
-              const southP = new THREE.Mesh(new THREE.BoxGeometry(roofW, pH, pT), ridgeMat);
-              southP.position.set(cx, eaveY + 0.22, cz + roofD / 2 - pT / 2);
-              tagRoofMesh(southP);
-              const westP = new THREE.Mesh(new THREE.BoxGeometry(pT, pH, roofD - pT * 2), ridgeMat);
-              westP.position.set(cx - roofW / 2 + pT / 2, eaveY + 0.22, cz);
-              tagRoofMesh(westP);
-              const eastP = new THREE.Mesh(new THREE.BoxGeometry(pT, pH, roofD - pT * 2), ridgeMat);
-              eastP.position.set(cx + roofW / 2 - pT / 2, eaveY + 0.22, cz);
-              tagRoofMesh(eastP);
-            } else if (shape === 'hip') {
-              const roofW = spanX + overhang * 2;
-              const roofD = spanZ + overhang * 2;
-              const minDim = Math.min(roofW, roofD);
-              const peakH = Math.min(1.85, Math.max(0.68, minDim * 0.24));
-
-              const soffit = new THREE.Mesh(new THREE.BoxGeometry(roofW, 0.1, roofD), fasciaMat);
-              soffit.position.set(cx, eaveY + 0.02, cz);
-              tagRoofMesh(soffit);
-
-              const longAlongX = roofW >= roofD;
-              const hipGeo = longAlongX
-                ? buildHipGeometry(roofW / 2, roofD / 2, peakH)
-                : buildHipGeometry(roofD / 2, roofW / 2, peakH);
-              const hipMesh = new THREE.Mesh(hipGeo, roofMat);
-              hipMesh.position.set(cx, eaveY + 0.06, cz);
-              if (!longAlongX) hipMesh.rotation.y = Math.PI / 2;
-              tagRoofMesh(hipMesh);
-
-              const ridgeLen = Math.max(0.28, Math.abs(roofW - roofD) + 0.18);
-              const ridge = new THREE.Mesh(
-                new THREE.BoxGeometry(longAlongX ? ridgeLen : 0.22, 0.12, longAlongX ? 0.22 : ridgeLen),
-                ridgeMat
-              );
-              ridge.position.set(cx, eaveY + peakH + 0.06, cz);
-              tagRoofMesh(ridge);
-            } else {
-              // Classic Architectural Gable Roof (ridge runs along longest dimension or custom orientation)
-              const orient = sec.orientation ?? (spanX >= spanZ ? 'x' : 'z');
-              const ridgeLen = (orient === 'x' ? spanX : spanZ) + overhang * 2;
-              const crossSpan = (orient === 'x' ? spanZ : spanX) + overhang * 2;
-              const halfCross = crossSpan / 2;
-              const peakH = Math.min(1.9, Math.max(0.68, crossSpan * 0.21));
-              const slopeLen = Math.hypot(halfCross, peakH);
-              const slopeAngle = Math.atan2(peakH, halfCross);
-
-              const gableSub = new THREE.Group();
-              gableSub.position.set(cx, eaveY, cz);
-              if (orient === 'z') gableSub.rotation.y = Math.PI / 2;
-
-              const addSub = (m: THREE.Mesh) => {
-                m.userData.roofSectionId = sec.id;
-                m.userData.ignoreWallHit = true;
-                m.castShadow = true;
-                m.receiveShadow = true;
-                gableSub.add(m);
-              };
-
-              const slopeFront = new THREE.Mesh(new THREE.BoxGeometry(ridgeLen, 0.14, slopeLen), roofMat);
-              slopeFront.position.set(0, peakH / 2, halfCross / 2);
-              slopeFront.rotation.x = slopeAngle;
-              addSub(slopeFront);
-
-              const slopeBack = new THREE.Mesh(new THREE.BoxGeometry(ridgeLen, 0.14, slopeLen), roofMat);
-              slopeBack.position.set(0, peakH / 2, -halfCross / 2);
-              slopeBack.rotation.x = -slopeAngle;
-              addSub(slopeBack);
-
-              // Ridge beam cap
-              const ridge = new THREE.Mesh(new THREE.BoxGeometry(ridgeLen + 0.08, 0.15, 0.26), ridgeMat);
-              ridge.position.set(0, peakH + 0.04, 0);
-              addSub(ridge);
-
-              // Triangular gable infill walls matching the house exterior wall style
-              const wallHalfCross = Math.max(0.35, (orient === 'x' ? spanZ : spanX) / 2);
-              const gableWallInset = Math.max(0.35, (orient === 'x' ? spanX : spanZ) / 2 - 0.08);
-              const gableShape = new THREE.Shape();
-              gableShape.moveTo(-wallHalfCross, 0);
-              gableShape.lineTo(wallHalfCross, 0);
-              gableShape.lineTo(0, peakH - 0.03);
-              gableShape.closePath();
-              const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.15, bevelEnabled: false });
-              gableGeo.rotateY(Math.PI / 2);
-              [-gableWallInset - 0.07, gableWallInset - 0.08].forEach((gxOff) => {
+            const secGroup = buildRoofSection(sec, sec.shape ?? globalRoofStyle, {
+              roof: followSeason(getOpeningMat(roofHex, 1.0, 0.74), 'roof'),
+              ridge: getOpeningMat(roofHex, 0.76, 0.66),
+              fascia: fasciaMat,
+              chimney: sec === largest ? chimneyMat : undefined,
+              gable: (orient, atMin) => {
                 // The gable continues the outside of the wall under it: same coating, painted with it
-                const atMin = orient === 'x' ? gxOff < 0 : gxOff > 0;
                 const under = gableWallsUnder(sec, orient, atMin);
                 const coat = mostCommonCoat(under.segs, under.side);
-                const gable = new THREE.Mesh(
-                  gableGeo,
-                  coat ? getWallFaceMat(coat.styleId ?? p.house.wallStyleId, coat.color) : gableWallMat
-                );
-                gable.position.set(gxOff, -0.02, 0);
-                addSub(gable);
-                if (under.segs.length > 0) {
-                  gable.userData.ignoreWallHit = false;
-                  gable.userData.gableFaces = under.segs.map((w) => ({ wallId: w.id, side: under.side }));
-                }
-              });
-
-              secGroup.add(gableSub);
-            }
-
-            // Architectural brick chimney on the primary largest house wing (when large enough)
-            if (idx === largestIdx && spanX >= 4 && spanZ >= 4) {
-              const chX = cx + Math.min(2.4, spanX * 0.25);
-              const chZ = cz - Math.min(1.4, spanZ * 0.18);
-              const chBaseH = shape === 'flat' ? 1.15 : 1.55;
-              const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.72, chBaseH, 0.72), chimneyMat);
-              chimney.position.set(chX, eaveY + chBaseH * 0.82, chZ);
-              tagRoofMesh(chimney);
-              const chimneyCap = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.1, 0.84), ridgeMat);
-              chimneyCap.position.set(chX, eaveY + chBaseH * 1.32 + 0.04, chZ);
-              tagRoofMesh(chimneyCap);
-            }
-
+                return {
+                  material: coat ? getWallFaceMat(coat.styleId ?? p.house.wallStyleId, coat.color) : gableWallMat,
+                  faces: under.segs.map((w) => ({ wallId: w.id, side: under.side })),
+                };
+              },
+            });
+            secGroup.userData.roofSectionId = sec.id;
+            secGroup.userData.ignoreWallHit = true;
+            secGroup.traverse((m) => {
+              m.userData.roofSectionId = sec.id;
+              m.userData.ignoreWallHit = !m.userData.gableFaces;
+            });
             (isUp(sec.minX) ? wallUp : wallGroup).add(secGroup);
           });
         }
@@ -4254,16 +4078,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           } else {
             const hoverId = `${edge.orientation}_${edge.x}_${edge.z}`;
             const hoveredSeg = p.house.walls.find((w) => w.id === hoverId);
-            const isDefaultWin =
-              hoveredSeg &&
-              hoveredSeg.opening === undefined &&
-              ((hoveredSeg.orientation === 'h' &&
-                hoveredSeg.z === 1 &&
-                (hoveredSeg.x === 3 || hoveredSeg.x === 7)) ||
-                (hoveredSeg.orientation === 'v' &&
-                  hoveredSeg.x === 1 &&
-                  (hoveredSeg.z === 5 || hoveredSeg.z === 6)));
-            if (hoveredSeg && (hoveredSeg.opening === 'door' || hoveredSeg.opening === 'window' || isDefaultWin)) {
+            if (hoveredSeg && (hoveredSeg.opening === 'door' || hoveredSeg.opening === 'window' || isStarterWindow(hoveredSeg))) {
               wgMat.color.set('#38bdf8');
               wgMat.opacity = 0.5;
               wallGhost.visible = true;
@@ -4728,7 +4543,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             seat = st;
           };
           const bedEdge = (): Seat => {
-            const top = cid === 'bed_kids' ? 0.45 : cid === 'bed_single' ? 0.54 : 0.59;
+            const top = cid === 'bed_child' ? 0.45 : cid === 'bed_single' ? 0.54 : 0.59;
             const side = Math.sign(ax) || 1;
             return Math.abs(ax) > hw - 0.05
               ? { x: side * (hw - 0.18), z: 0.2, top, rot: (side * Math.PI) / 2 }
@@ -4752,7 +4567,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           } else if (anim === 'sleep' && cid === 'bed_single') {
             if (since > 1.7) sleepingBedIds.add(activeFurn.instanceId);
             mountSleepingOnBed(0, 0.61, -0.6);
-          } else if (anim === 'sleep' && cid === 'bed_kids') {
+          } else if (anim === 'sleep' && cid === 'bed_child') {
             if (since > 1.7) sleepingBedIds.add(activeFurn.instanceId);
             mountSleepingOnBed(0, 0.515, -0.58);
           } else if (anim === 'sleep' && (cid === 'baby_crib' || cid === 'baby_bassinet')) {

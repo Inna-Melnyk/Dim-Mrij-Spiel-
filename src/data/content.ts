@@ -357,7 +357,7 @@ export const INITIAL_FRIENDS: FriendProfile[] = [
     house: createFriendHouse('Оранжерея Софії', 'cream', 'terracotta', 'carpet_sage', '#3b7a6c', '#c26d53', [
       { instanceId: 'sof_planter1', catalogId: 'garden_planter', gridX: 2, gridZ: 9, rotation: 0, color: '#8c6239' },
       { instanceId: 'sof_planter2', catalogId: 'garden_planter', gridX: 6, gridZ: 9, rotation: 0, color: '#8c6239' },
-      { instanceId: 'sof_fountain', catalogId: 'garden_fountain', gridX: 4, gridZ: 11, rotation: 0, color: '#cbd5e1' },
+      { instanceId: 'sof_fountain', catalogId: 'garden_fountain', gridX: 7, gridZ: 12, rotation: 0, color: '#cbd5e1' },
       { instanceId: 'sof_plant', catalogId: 'plant_monstera', gridX: 5, gridZ: 4, rotation: 0, color: '#c47b5c' },
     ]),
   },

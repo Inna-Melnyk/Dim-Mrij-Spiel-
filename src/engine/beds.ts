@@ -9,7 +9,7 @@ import { LOT_GATE_CELL } from './lot';
 import { reachableFrom, reachesFurniture } from './pathfinding';
 import { cellsOf } from './pool';
 
-const SMALL = /^(bed_kids|baby_crib)$/;
+const SMALL = /^(bed_child|baby_crib)$/;
 const BED = /^(bed_|baby_crib)/;
 /** Good for a nap, but whoever lies there takes all of it */
 const COUCH = /^(sofa_|loveseat)/;
@@ -142,11 +142,11 @@ export function bedStep(prev: GameState, res: SimulationStepResult): SimulationS
       const kid = toddlers[free.length];
       const big = house.furniture.find((f) => /^bed_(double|queen)/.test(f.catalogId));
       const near = big ? { x: big.gridX, z: big.gridZ } : kid;
-      const roomy = freePlaceFor(house, 'bed_kids', near, true);
+      const roomy = freePlaceFor(house, 'bed_child', near, true);
       const at = roomy ?? freePlaceFor(house, 'baby_crib', near, true);
       const name = kid.name.split(' ')[0];
       if (at) {
-        const bed: PlacedFurniture = { instanceId: `kidbed_${Date.now()}`, catalogId: roomy ? 'bed_kids' : 'baby_crib', gridX: at.x, gridZ: at.z, rotation: at.rotation, color: roomy ? '#38bdf8' : '#e8d5b7' };
+        const bed: PlacedFurniture = { instanceId: `kidbed_${Date.now()}`, catalogId: roomy ? 'bed_child' : 'baby_crib', gridX: at.x, gridZ: at.z, rotation: at.rotation, color: roomy ? '#38bdf8' : '#e8d5b7' };
         house = { ...house, furniture: [...house.furniture, bed] };
         state = { ...state, house };
         events.push({ title: `${name}: власне ліжечко`, subtitle: 'Дитяче ліжко вже стоїть. Пересунути його можна в будівництві', kind: 'info' });
