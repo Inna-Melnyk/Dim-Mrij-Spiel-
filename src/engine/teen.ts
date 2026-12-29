@@ -72,6 +72,7 @@ export function tripLock(state: GameState, s: SimCharacter, id: TeenTripId, snea
   const h = state.timeOfDay;
   if (!isTeen(s)) return 'Лише підлітки';
   if (isLeavingOrAway(s)) return 'Не вдома';
+  if (s.ill) return 'Хворіє';
   if (s.needs.energy < 14 + trip.minutes * 0.12) return 'Хоче спати';
   if (state.money < trip.price) return 'Бракує грошей';
   if (leavesWithin(s, state.day, h, trip.minutes / 60 + WAY_H + 0.5)) return 'Скоро до школи';

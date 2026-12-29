@@ -5,6 +5,7 @@ import {
   generateBabyAppearance,
   pickRandomBabyName,
 } from '../engine/lifecycle';
+import type { NewBaby } from '../engine/babies';
 import { SimCharacter } from '../types/game';
 import { SimPortrait } from '../ui/hud/SimPortrait';
 import { useUiPrefs } from '../ui/uiPrefs';
@@ -12,6 +13,10 @@ import { useUiPrefs } from '../ui/uiPrefs';
 const TEXT = {
   uk: {
     title: 'У родині народився малюк!',
+    twins: 'У родині народилася двійня!',
+    of: (n: number, all: number) => `Малюк ${n} з ${all}`,
+    next: 'Далі: другий малюк',
+    meetBoth: 'Зустріти малюків',
     parents: 'Батьки',
     stage: 'Новонароджений · етап 1 з 8',
     inherited: 'Тон шкіри, колір очей, волосся та риси обличчя успадковано від батьків.',
@@ -26,6 +31,10 @@ const TEXT = {
   },
   en: {
     title: 'A baby was born!',
+    twins: 'Twins were born!',
+    of: (n: number, all: number) => `Baby ${n} of ${all}`,
+    next: 'Next: the second baby',
+    meetBoth: 'Meet the babies',
     parents: 'Parents',
     stage: 'Newborn · stage 1 of 8',
     inherited: 'Skin tone, eye and hair colour and facial features are inherited from the parents.',
@@ -43,12 +52,7 @@ const TEXT = {
 interface Props {
   mother: SimCharacter;
   partner?: SimCharacter;
-  onConfirmBirth: (params: {
-    motherId: string;
-    firstName: string;
-    gender: 'male' | 'female';
-    seed: number;
-  }) => void;
+  onConfirmBirth: (motherId: string, babies: NewBaby[]) => void;
   /** Present when the birth is not due yet (opened early from the HUD): lets the player back out. */
   onCancel?: () => void;
 }
@@ -59,7 +63,9 @@ interface Props {
  */
 export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirth, onCancel }) => {
   const L = TEXT[useUiPrefs().lang];
-  const [seed] = useState(() => Math.floor(Math.random() * 100000) + 1);
+  const count = mother.pregnancy?.babies ?? 1;
+  const [named, setNamed] = useState<NewBaby[]>([]);
+  const [seed, setSeed] = useState(() => Math.floor(Math.random() * 100000) + 1);
   const [gender, setGender] = useState<'male' | 'female'>(() => (seed % 2 === 0 ? 'female' : 'male'));
   const [firstName, setFirstName] = useState(() => pickRandomBabyName(seed % 2 === 0 ? 'female' : 'male'));
 
@@ -92,12 +98,15 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onConfirmBirth({
-      motherId: mother.id,
-      firstName: firstName.trim() || fallbackName,
-      gender,
-      seed,
-    });
+    const babies = [...named, { firstName: firstName.trim() || fallbackName, gender, seed }];
+    if (babies.length >= count) return onConfirmBirth(mother.id, babies);
+    // On to the brother or sister
+    const next = Math.floor(Math.random() * 100000) + 1;
+    const nextGender = next % 2 === 0 ? 'female' : 'male';
+    setNamed(babies);
+    setSeed(next);
+    setGender(nextGender);
+    setFirstName(pickRandomBabyName(nextGender, babies[0].firstName));
   };
 
   const fullPreviewName = firstName.trim()
@@ -123,7 +132,7 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
           </div>
           <div className="min-w-0">
             <h2 id="baby-birth-title" className="text-lg font-extrabold text-white leading-tight">
-              {L.title}
+              {count > 1 ? L.twins : L.title}
             </h2>
             <p className="text-xs text-slate-400 mt-0.5 truncate">
               {L.parents}: {mother.name.split(' ')[0]}
@@ -142,7 +151,7 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
               <div className="text-base font-extrabold text-white truncate">{fullPreviewName}</div>
               <div className="text-xs text-pink-200 flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>{L.stage}</span>
+                <span>{count > 1 ? L.of(named.length + 1, count) : L.stage}</span>
               </div>
               <div className="text-[11px] text-slate-400 leading-snug">
                 {L.inherited}
@@ -210,7 +219,7 @@ export const BabyBirthModal: React.FC<Props> = ({ mother, partner, onConfirmBirt
             type="submit"
             className="w-full min-h-[48px] rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm cursor-pointer transition-colors"
           >
-            {L.meet}
+            {named.length + 1 < count ? L.next : count > 1 ? L.meetBoth : L.meet}
           </button>
           {onCancel && (
             <button

@@ -5,6 +5,8 @@ import { gaitOf, gaitPlace, gatherToddlers, LEVEL_NOTE, toddlerMay, toddlerPace,
 import { ageAllows } from './ageRules';
 import { exchangeNumbers, leaveVenue, onlineFriends, venueStep } from './venue';
 import { partyStep } from './party';
+import { adoptionStep, cotOf, expectsTwins } from './babies';
+import { healthStep, illDecay } from './health';
 import { answerLetter, applyRemote, EVENT_KINDS, getContact, guestStay, neighbourSim, newsOf, visitorIdOf } from './contacts';
 import { CROP_SEASON, holidayOn, rollWeather, seasonOf } from './seasons';
 import { endScenario, SCENARIO_BONUS, scenarioExpired } from './scenarios';
@@ -568,15 +570,11 @@ export function welcomeGuest(friend: FriendProfile, until: number, house: HouseL
 function careAction(
   carer: SimCharacter,
   care: { baby: SimCharacter; kind: BabyCareKind },
-  furniture: PlacedFurniture[]
+  furniture: PlacedFurniture[],
+  sims: SimCharacter[]
 ): SimAction {
   const { baby, kind } = care;
-  const stage = getSimAgeGroup(baby);
-  const crib =
-    stage === 'toddler'
-      ? undefined
-      : furniture.find((f) => f.catalogId === (stage === 'newborn' ? 'baby_bassinet' : 'baby_crib')) ??
-        furniture.find((f) => f.catalogId === 'baby_bassinet' || f.catalogId === 'baby_crib');
+  const crib = getSimAgeGroup(baby) === 'toddler' ? undefined : cotOf(furniture, sims, baby);
   const dx = carer.x - baby.x;
   const dz = carer.z - baby.z;
   const dist = Math.hypot(dx, dz) || 1;
@@ -1893,7 +1891,7 @@ function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   const res = toddlersSpeak(prev, stepWorld(prev, realDtSec));
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  const out = petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt);
+  const out = healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt)), dt);
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   return { ...out, state: { ...out.state, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }
@@ -2043,6 +2041,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
     const asleep = running?.animation === 'sleep';
     const bought = perkDecay(sim);
     for (const [k, v] of Object.entries(traitDecay(sim, timeOfDay))) bought[k as keyof SimNeeds] = (bought[k as keyof SimNeeds] ?? 1) * v;
+    for (const [k, v] of Object.entries(illDecay(sim))) bought[k as keyof SimNeeds] = (bought[k as keyof SimNeeds] ?? 1) * v;
     Object.assign(
       needs,
       decayNeeds(needs, minutesTicked, {
@@ -3026,7 +3025,10 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
                   const carrier = pickCarrierForBaby(sim, partner);
                   const otherParent = carrier.id === sim.id ? partner : sim;
                   const curLifespan = prev.lifespan ?? DEFAULT_LIFESPAN;
-                  const preg = createPregnancyState(otherParent, currentDayTime, curLifespan);
+                  const preg = {
+                    ...createPregnancyState(otherParent, currentDayTime, curLifespan),
+                    babies: expectsTwins(householdCount) ? 2 : undefined,
+                  };
                   newlyPregnant.set(carrier.id, { pregnancy: preg, partnerName: otherParent.name });
                   celebrated = true;
                   moodlets = appendMoodlet(moodlets, 'excited', 'Очікування малюка!', currentDayTime, 12);
@@ -3397,7 +3399,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       }
     } else if (!isWalkingNow && !currentAction && actionQueue.length > 0) {
       advanceToNextQueued();
-    } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny && !sim.isDaycareTeacher && !sim.isBurglar && sim.venueRole !== 'staff') {
+    } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny && !sim.isDaycareTeacher && !sim.isDoctor && !sim.isBurglar && sim.venueRole !== 'staff') {
       const inOrder = isVisiting ? navHouse : usableHouse(prev, navHouse);
       // Without stairs the other floor might as well not exist
       const usable = floorsLinked(navHouse)
@@ -3973,8 +3975,8 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
           preg = { ...preg, trimesterNotified: 2 };
           nextMoodlets = appendMoodlet(nextMoodlets, 'happy', '2-й триместр вагітності', currentDayTime, 8);
           events.push({
-            title: `${firstName}: 2-й триместр вагітності`,
-            subtitle: 'Животик помітно підріс — час підготувати дитячу колиску!',
+            title: preg.babies === 2 ? `${firstName} чекає на двійню!` : `${firstName}: 2-й триместр вагітності`,
+            subtitle: preg.babies === 2 ? 'Лікарка почула два серденька — буде двійня!' : 'Животик помітно підріс — час підготувати дитячу колиску!',
             kind: 'info',
           });
         }
@@ -3992,7 +3994,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
           celebrated = true;
           events.push({
             title: `Час народжувати: ${firstName}!`,
-            subtitle: 'Зустріньте нового члена родини!',
+            subtitle: preg.babies === 2 ? 'Зустріньте двох малюків!' : 'Зустріньте нового члена родини!',
             kind: 'reward',
           });
         }
@@ -4330,7 +4332,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
     const schoolHouse: HouseLayout = { ...prev.house, furniture: houseFurniture };
     const calledParents = new Set<string>();
     finalSims = finalSims.map((s) => {
-      if (!isPupil(s) || s.school?.attendedDay === day) return s;
+      if (!isPupil(s) || s.school?.attendedDay === day || s.sickDay === day) return s;
       const sched = schoolSchedule(s);
       const start = sched.startHour;
       const first = s.name.split(' ')[0];
@@ -4619,7 +4621,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
           if (s.currentAction) return rested;
           const care = nextCare(finalSims);
           if (!care) return rested;
-          const act = careAction(s, care, houseFurniture);
+          const act = careAction(s, care, houseFurniture, finalSims);
           const prepared = prepareActionStart(rested, act, careHouse, finalSims);
           return {
             ...rested,
@@ -4688,7 +4690,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       if (care && carer) {
         const awake = { ...carer, currentAction: null };
         finalSims = finalSims.map((s) =>
-          s.id === carer.id ? enqueueSimActions(awake, [careAction(carer, care, houseFurniture)], careHouse, finalSims) : s
+          s.id === carer.id ? enqueueSimActions(awake, [careAction(carer, care, houseFurniture, finalSims)], careHouse, finalSims) : s
         );
       }
     }

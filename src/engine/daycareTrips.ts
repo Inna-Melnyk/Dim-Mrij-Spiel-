@@ -138,6 +138,7 @@ export function updateDaycareTrips(input: SimCharacter[], ctx: TripContext): Tri
         isToddler &&
         !ctx.nannyOn &&
         Boolean(kid.daycare) &&
+        !kid.ill &&
         kid.daycareDay !== ctx.day &&
         isSchoolDay(ctx.day) &&
         ctx.timeOfDay >= DAYCARE.start - DAYCARE.departBefore &&

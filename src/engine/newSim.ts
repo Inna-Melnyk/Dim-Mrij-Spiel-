@@ -9,7 +9,7 @@ import {
 import { createEmptySkills } from '../data/content';
 import type { FamilyRoleId, HairStyleId, OutfitStyleId, ShapeKey, SimAppearance, SimCharacter } from '../types/game';
 
-const NAMES = {
+export const NAMES = {
   female: [
     'Марія',
     'Дарина',
@@ -42,7 +42,7 @@ const SURNAMES = [
 ];
 const NATURAL_HAIR = ['#231f20', '#4a3222', '#7c4d2b', '#9e3525', '#e3c37b'];
 
-const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
+const pick = <T>(list: readonly T[], rnd: () => number = Math.random): T => list[Math.floor(rnd() * list.length)];
 
 const HAIR_FOR: Record<'male' | 'female', HairStyleId[]> = {
   male: ['short', 'buzz', 'sidepart', 'quiff', 'curly', 'afro', 'topknot'],
@@ -54,34 +54,34 @@ const DAYWEAR: Record<'male' | 'female', OutfitStyleId[]> = {
 };
 const SHAPES: ShapeKey[] = ['height', 'shoulders', 'chest', 'belly', 'waist', 'hips', 'arms', 'legs', 'faceWidth', 'cheeks', 'jaw', 'chin', 'eyes', 'eyeGap', 'brows', 'nose', 'noseWidth', 'mouth', 'lips', 'ears'];
 /** Nobody looks quite like the next one; extremes are rare */
-const someShape = (): SimAppearance['shape'] =>
-  Object.fromEntries(SHAPES.map((k) => [k, Math.round((Math.random() + Math.random() - 1) * 60) / 100]));
+const someShape = (rnd: () => number = Math.random): SimAppearance['shape'] =>
+  Object.fromEntries(SHAPES.map((k) => [k, Math.round((rnd() + rnd() - 1) * 60) / 100]));
 
 /** A new face, figure and wardrobe for somebody of the same sex and age */
-export function randomLook(a: SimAppearance): SimAppearance {
+export function randomLook(a: SimAppearance, rnd: () => number = Math.random): SimAppearance {
   const kind = a.gender === 'male' ? 'male' : 'female';
   const grown = !['newborn', 'infant', 'toddler', 'child', 'teen'].includes(a.ageGroup ?? 'adult');
   return {
     ...a,
-    bodyBuild: pick(['slim', 'average', 'average', 'athletic', 'curvy'] as const),
-    faceShape: pick(['oval', 'round', 'angular', 'heart'] as const),
-    skinTone: pick(SKIN_TONES),
-    eyeColor: pick(EYE_COLORS),
-    eyebrowStyle: pick(['natural', 'arched', 'thick'] as const),
-    lipColor: pick(LIP_COLORS),
-    facialHair: kind === 'male' && grown ? pick(['none', 'none', 'none', 'stubble', 'moustache', 'goatee', 'beard'] as const) : 'none',
-    hairStyle: pick(HAIR_FOR[kind]),
-    hairColor: a.ageGroup === 'elder' ? '#d1d5db' : pick(NATURAL_HAIR),
-    outfitStyle: pick(DAYWEAR[kind]),
-    topColor: pick(OUTFIT_COLORS),
-    bottomColor: pick(['#1e293b', '#475569', '#2563eb', '#7c5a3a', '#0f766e']),
-    shoeColor: pick(['#f8fafc', '#1e293b', '#7c5a3a']),
-    pattern: pick(['none', 'none', 'none', 'stripes', 'dots', 'check', 'flowers'] as const),
+    bodyBuild: pick(['slim', 'average', 'average', 'athletic', 'curvy'] as const, rnd),
+    faceShape: pick(['oval', 'round', 'angular', 'heart'] as const, rnd),
+    skinTone: pick(SKIN_TONES, rnd),
+    eyeColor: pick(EYE_COLORS, rnd),
+    eyebrowStyle: pick(['natural', 'arched', 'thick'] as const, rnd),
+    lipColor: pick(LIP_COLORS, rnd),
+    facialHair: kind === 'male' && grown ? pick(['none', 'none', 'none', 'stubble', 'moustache', 'goatee', 'beard'] as const, rnd) : 'none',
+    hairStyle: pick(HAIR_FOR[kind], rnd),
+    hairColor: a.ageGroup === 'elder' ? '#d1d5db' : pick(NATURAL_HAIR, rnd),
+    outfitStyle: pick(DAYWEAR[kind], rnd),
+    topColor: pick(OUTFIT_COLORS, rnd),
+    bottomColor: pick(['#1e293b', '#475569', '#2563eb', '#7c5a3a', '#0f766e'], rnd),
+    shoeColor: pick(['#f8fafc', '#1e293b', '#7c5a3a'], rnd),
+    pattern: pick(['none', 'none', 'none', 'stripes', 'dots', 'check', 'flowers'] as const, rnd),
     accessory: 'none',
     hat: 'none',
-    glasses: pick(['none', 'none', 'none', 'glasses', 'round'] as const),
-    details: Math.random() < 0.3 ? ['freckles'] : kind === 'female' && Math.random() < 0.4 ? ['earrings'] : [],
-    shape: someShape(),
+    glasses: pick(['none', 'none', 'none', 'glasses', 'round'] as const, rnd),
+    details: rnd() < 0.3 ? ['freckles'] : kind === 'female' && rnd() < 0.4 ? ['earrings'] : [],
+    shape: someShape(rnd),
     outfits: undefined,
   };
 }

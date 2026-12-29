@@ -19,6 +19,9 @@ import { OUTFIT_SLOTS } from './engine/wardrobe';
 import type { OutfitSlot } from './types/game';
 import { CasDrawer } from './components/CasDrawer';
 import { BabyBirthModal } from './components/BabyBirthModal';
+import { applyForAdoption, bearChildren, cancelAdoption, cotOf, type NewBaby } from './engine/babies';
+import { callDoctor, type Remedy, remedyAction } from './engine/health';
+import { healthNode, type HealthMenuActions } from './ui/healthMenu';
 import { ContactCard } from './components/ContactCard';
 import { PhoneDrawer, PhonePage } from './components/PhoneDrawer';
 import {
@@ -3087,7 +3090,7 @@ export default function App() {
     setContextMenu({
       kind: 'sim',
       title: target.name,
-      subtitle: target.isNanny ? 'Доглядає малюків' : target.isDaycareTeacher ? 'Прийшла за малюком' : target.venueJob ? jobTitle(target.venueJob) : target.venueRole ? 'Проводить тут час' : target.isVisitor ? 'Гість у вашому домі' : target.careerTitle,
+      subtitle: target.isNanny ? 'Доглядає малюків' : target.isDoctor ? 'Прийшла до хворого' : target.isDaycareTeacher ? 'Прийшла за малюком' : target.venueJob ? jobTitle(target.venueJob) : target.venueRole ? 'Проводить тут час' : target.isVisitor ? 'Гість у вашому домі' : target.careerTitle,
       screenX,
       screenY,
       targetSimId: simId,
@@ -3212,134 +3215,16 @@ export default function App() {
   }, []);
 
   const handleConfirmBirth = useCallback(
-    ({
-      motherId,
-      firstName,
-      gender,
-      seed,
-    }: {
-      motherId: string;
-      firstName: string;
-      gender: 'male' | 'female';
-      seed: number;
-    }) => {
-      let bornBabyName = firstName;
-      let autoPlacedBassinet = false;
-
-      setState((prev) => {
-        const mother = prev.sims.find((s) => s.id === motherId && !s.isVisitor);
-        if (!mother) return prev;
-        const partner = mother.pregnancy?.partnerId
-          ? prev.sims.find((s) => s.id === mother.pregnancy?.partnerId)
-          : undefined;
-
-        let nextFurniture = [...prev.house.furniture];
-        let bassinet = nextFurniture.find((f) => f.catalogId === 'baby_bassinet');
-
-        // Auto-place a complimentary baby bassinet near the mother or in an open interior spot if none exists
-        if (!bassinet) {
-          const anchorX = Math.round(mother.x);
-          const anchorZ = Math.round(mother.z);
-          let bestSpot: { gx: number; gz: number; dist: number } | null = null;
-          for (let gx = 0; gx < prev.house.gridSize; gx++) {
-            for (let gz = 0; gz < prev.house.gridSize; gz++) {
-              if (!canPlaceFurniture(prev.house, 'baby_bassinet', gx, gz, 0)) continue;
-              const isIndoor = Boolean(prev.house.floorTiles[`${gx},${gz}`]);
-              const dist = Math.hypot(gx - anchorX, gz - anchorZ) + (isIndoor ? 0 : 12);
-              if (!bestSpot || dist < bestSpot.dist) {
-                bestSpot = { gx, gz, dist };
-              }
-            }
-          }
-          if (bestSpot) {
-            bassinet = {
-              instanceId: `bassinet_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-              catalogId: 'baby_bassinet',
-              gridX: bestSpot.gx,
-              gridZ: bestSpot.gz,
-              rotation: 0,
-              color: gender === 'female' ? '#f5d0de' : '#d8c3a5',
-            };
-            nextFurniture = [...nextFurniture, bassinet];
-            autoPlacedBassinet = true;
-          }
-        }
-
-        const spawnX = bassinet ? clampLotX(bassinet.gridX + 0.5, 0.5) : clampLotX(mother.x + 0.65, 0.5);
-        const spawnZ = bassinet ? clampLotZ(bassinet.gridZ + 0.5, 0.5) : clampLotZ(mother.z + 0.45, 0.5);
-
-        const newborn = createNewbornSim({
-          firstName,
-          gender,
-          mother,
-          partner,
-          day: prev.day,
-          spawnX,
-          spawnZ,
-          seed,
-          emptySkills: createEmptySkills(),
-        });
-        bornBabyName = newborn.name;
-
-        const nextRelationships = buildNewbornRelationships(
-          newborn,
-          mother,
-          partner,
-          prev.sims,
-          prev.relationships
-        );
-
-        const nowDayTime = prev.day * 24 + prev.timeOfDay; // same clock as engine moodlets
-        const birthMoodLabel = `Щасливе батьківство (${newborn.name.split(' ')[0]})`;
-
-        const nextSims = prev.sims.map((s) => {
-          if (s.id === mother.id) {
-            return {
-              ...s,
-              pregnancy: undefined,
-              moodlets: appendMoodlet(s.moodlets, 'excited', birthMoodLabel, nowDayTime, 12),
-              memories: appendMemory(
-                s.memories,
-                prev.day,
-                `Народження дитини: ${newborn.name}`,
-                'excited'
-              ),
-            };
-          }
-          if (partner && s.id === partner.id) {
-            const works = hasActiveJob(s, AGE_STAGE_META[getSimAgeGroup(s)].canWorkFullTime);
-            return {
-              ...s,
-              ...(works
-                ? { careerVacationDays: Math.max(vacationLeft(s), Math.min(VACATION.max, vacationLeft(s) + PARTNER_BIRTH_DAYS)) }
-                : {}),
-              moodlets: appendMoodlet(s.moodlets, 'excited', birthMoodLabel, nowDayTime, 12),
-              memories: appendMemory(
-                s.memories,
-                prev.day,
-                `Народження дитини: ${newborn.name}`,
-                'excited'
-              ),
-            };
-          }
-          return s;
-        });
-
-        return {
-          ...prev,
-          house: { ...prev.house, furniture: nextFurniture },
-          sims: [...nextSims, newborn],
-          relationships: nextRelationships,
-        };
-      });
-
-      soundEngine.playCelebrate();
+    (motherId: string, babies: NewBaby[]) => {
+      const born = bearChildren(stateRef.current, motherId, babies);
       setManualBirthSimId(null);
+      if (!born.names.length) return;
+      stateRef.current = born.state;
+      setState(born.state);
+      soundEngine.playCelebrate();
       pushToast(
-        `Вітаємо в родині: ${bornBabyName}!`,
-        autoPlacedBassinet
-          ? 'Дитячу колиску автоматично встановлено у домі'
-          : 'Малюк уже чекає на турботу у колисці',
+        `Вітаємо в родині: ${born.names.map((n) => n.split(' ')[0]).join(' і ')}!`,
+        born.cots ? 'Дитячу колиску автоматично встановлено у домі' : 'Малюк уже чекає на турботу у колисці',
         'reward'
       );
     },
@@ -3419,12 +3304,9 @@ export default function App() {
       };
 
       const babyStage = getSimAgeGroup(baby);
-      const preferredCribId = babyStage === 'newborn' ? 'baby_bassinet' : 'baby_crib';
-      const fallbackCribId = babyStage === 'newborn' ? 'baby_crib' : 'baby_bassinet';
       const homeCrib =
         babyStage === 'newborn' || babyStage === 'infant'
-          ? curState.house.furniture.find((f) => f.catalogId === preferredCribId) ??
-            curState.house.furniture.find((f) => f.catalogId === fallbackCribId)
+          ? cotOf(curState.house.furniture, curState.sims, baby)
           : undefined;
 
       const useCribSpot = Boolean(homeCrib && kind !== 'tummy_time');
@@ -4132,6 +4014,28 @@ export default function App() {
     pushToast(`Підробіток: ${job.name}`, `${job.titles[0]} · ${job.shiftLabel} · §${job.salaries[0]}/зміна`, 'success');
   };
 
+  const healthActions: HealthMenuActions = {
+    treat: (patientId: string, remedy: Remedy) => {
+      const { sims, selectedSimId } = stateRef.current;
+      const carer = sims.find((s) => s.id === selectedSimId);
+      const patient = sims.find((s) => s.id === patientId);
+      if (!carer || !patient || blockedWhileAway(carer.id)) return;
+      soundEngine.playTap();
+      const act = remedyAction(patient, remedy, stateRef.current.house, carer);
+      enqueueForSim(carer.id, [act], act.label);
+      setContextMenu(null);
+    },
+    doctor: (patientId: string) => {
+      const next = callDoctor(stateRef.current, patientId);
+      soundEngine.playTap();
+      setContextMenu(null);
+      if (next === stateRef.current) return;
+      stateRef.current = next;
+      setState(next);
+      pushToast('Лікарку викликано', 'Прийде менш ніж за годину', 'info');
+    },
+  };
+
   const teenActions: TeenMenuActions = {
     go: (id, sneaky) => {
       const next = startTrip(stateRef.current, stateRef.current.selectedSimId, id, sneaky);
@@ -4620,7 +4524,7 @@ export default function App() {
             const next = changeRel(prev, visitorIdOf(friendId), { friendship: 3 });
             return { ...next, friends: next.friends.map((f) => (f.id === friendId ? { ...f, lastVisitDay: prev.day } : f)) };
           })()),
-      sims: prev.sims.filter((s) => !s.isNanny && !s.isDaycareTeacher).map((s, idx) => ({
+      sims: prev.sims.filter((s) => !s.isNanny && !s.isDaycareTeacher && !s.isDoctor).map((s, idx) => ({
         ...s,
         x: 4 + idx * 1.1,
         z: 6.5,
@@ -5854,7 +5758,7 @@ export default function App() {
             const householdYoung = state.sims.find((s) => {
               if (s.isVisitor) return false;
               const st = getSimAgeGroup(s);
-              return st === 'toddler' || st === 'infant' || st === 'newborn';
+              return st === 'toddler' || ((st === 'infant' || st === 'newborn') && cotOf(state.house.furniture, state.sims, s)?.instanceId === liveFurn.instanceId);
             });
             if (activeSt === 'toddler') {
               nodes.push(...sortedInteractions(liveItem.interactions).map((ia) => furnNode(fid, ia)));
@@ -6010,7 +5914,10 @@ export default function App() {
           // Baby bassinet shortcut: age-gated care for household newborn/infant
           if (liveFurn.catalogId === 'baby_bassinet' && !visiting) {
             const householdBaby = state.sims.find(
-              (s) => !s.isVisitor && (getSimAgeGroup(s) === 'newborn' || getSimAgeGroup(s) === 'infant')
+              (s) =>
+                !s.isVisitor &&
+                (getSimAgeGroup(s) === 'newborn' || getSimAgeGroup(s) === 'infant') &&
+                cotOf(state.house.furniture, state.sims, s)?.instanceId === liveFurn.instanceId
             );
             if (householdBaby) {
               const babyFirst = householdBaby.name.split(' ')[0];
@@ -6238,6 +6145,8 @@ export default function App() {
               }
             }
 
+            const care = visiting ? null : healthNode(state, activeSim, activeSim, healthActions);
+            if (care) nodes.unshift(care);
             nodes.unshift(
               ...moodActsFor(activeSim, moodNow(activeSim)).map((act) => ({
                 id: act.id,
@@ -6653,6 +6562,11 @@ export default function App() {
           }
         }
 
+        if (contextMenu.kind === 'sim' && liveTargetSim && activeSim && !visiting && liveTargetSim.id !== activeSim.id) {
+          const care = healthNode(state, activeSim, liveTargetSim, healthActions);
+          if (care) nodes.unshift(care);
+        }
+
         return (
           <PieMenu
             key={`${contextMenu.kind}-${contextMenu.furnitureId ?? contextMenu.pictureId ?? contextMenu.targetSimId ?? contextMenu.petId ?? ''}-${contextMenu.screenX}-${contextMenu.screenY}`}
@@ -6890,6 +6804,12 @@ export default function App() {
           onRenamePet={(id, name) => setState((prev) => renamePet(prev, id, name))}
           onRehomePet={(id) => setState((prev) => rehomePet(prev, id))}
           onTrip={handleTrip}
+          onApplyAdoption={(child) => {
+            soundEngine.playCelebrate();
+            setState((prev) => applyForAdoption(prev, child));
+            pushToast(`${child.name} приїде завтра об 11:00`, 'Підготуйте місце й ліжко', 'reward');
+          }}
+          onCancelAdoption={() => setState((prev) => cancelAdoption(prev))}
           onAutopay={(on) => setState((prev) => setAutopay(prev, on))}
           onClaimEvent={handleClaimEvent}
           onInstallPack={handleInstallPack}

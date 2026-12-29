@@ -56,7 +56,7 @@ const headingToSchool = (sim: SimCharacter) =>
 
 /** none: nothing to do now · ready: may leave for school · late: classes run without them */
 export function getSchoolCall(sim: SimCharacter, day: number, timeOfDay: number): 'none' | 'ready' | 'late' {
-  if (!isPupil(sim) || !isSchoolDay(day) || sim.school?.attendedDay === day || headingToSchool(sim)) return 'none';
+  if (!isPupil(sim) || !isSchoolDay(day) || sim.school?.attendedDay === day || sim.sickDay === day || headingToSchool(sim)) return 'none';
   const start = schoolSchedule(sim).startHour;
   if (timeOfDay < start - SCHOOL_REMIND_BEFORE_H || timeOfDay >= start + SCHOOL_MISSED_AFTER_H) return 'none';
   return timeOfDay >= start ? 'late' : 'ready';
@@ -67,7 +67,7 @@ export function hoursToNextClasses(sim: SimCharacter, day: number, timeOfDay: nu
   const start = schoolSchedule(sim).startHour;
   for (let i = 0; i <= 7; i++) {
     if (!isSchoolDay(day + i)) continue;
-    if (i === 0 && (sim.school?.attendedDay === day || timeOfDay >= start + SCHOOL_MISSED_AFTER_H)) continue;
+    if (i === 0 && (sim.school?.attendedDay === day || sim.sickDay === day || timeOfDay >= start + SCHOOL_MISSED_AFTER_H)) continue;
     return Math.max(0, i * 24 + start - timeOfDay);
   }
   return 0;

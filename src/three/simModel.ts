@@ -575,6 +575,14 @@ export function buildSimCharacterModel(
   headGroup.add(head);
 
   const details = appearance.details ?? [];
+  if (details.includes('sick')) {
+    // A red nose and dark rings under the eyes
+    const red = makeStandard('#e0484d', 0.6, 0, { transparent: true, opacity: 0.5, depthWrite: false });
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 10), red);
+    nose.scale.setScalar(1 + by('nose', 0.4));
+    nose.position.set(0, -0.03, 0.142);
+    headGroup.add(nose);
+  }
   if (isBabyStage || details.includes('blush')) {
     const cheekMat = makeStandard('#fb7185', 0.7, 0, { transparent: true, opacity: isBabyStage ? 0.34 : 0.3, depthWrite: false });
     [-0.072, 0.072].forEach((cx) => {
