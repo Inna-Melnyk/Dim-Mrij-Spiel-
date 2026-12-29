@@ -1277,6 +1277,10 @@ export interface GameState {
   doctor?: { simId: string; at: number };
   /** A child who moves in on this day-time */
   adoption?: { child: SimCharacter; parentId: string; at: number };
+  /** Furniture as it stood when no room for a toddler's bed was found */
+  bedAskedFor?: string;
+  /** Things nobody can get to, as last told */
+  barredNote?: string;
   bills?: { due?: { amount: number; sinceDay: number }; powerOff?: boolean; autopay?: boolean };
   /** Something is burning */
   fire?: { furnitureId: string; x: number; z: number; power: number; since: number; firemenAt?: number; spread?: boolean };

@@ -2,6 +2,7 @@
 import { SKIN_TONES, EYE_COLORS } from '../data/catalog';
 import { createEmptySkills } from '../data/content';
 import type { AgeGroupId, FamilyRoleId, GameState, HouseLayout, PlacedFurniture, SimCharacter } from '../types/game';
+import { freePlaceFor } from './beds';
 import { hasActiveJob, PARTNER_BIRTH_DAYS, VACATION, vacationLeft } from './career';
 import { someTraits } from './character';
 import { isLeavingOrAway } from './childcare';
@@ -50,8 +51,9 @@ function withCots(house: HouseLayout, needed: number, kind: 'baby_bassinet' | 'b
   let next = house;
   let added = 0;
   while (next.furniture.filter((f) => COT.test(f.catalogId)).length < needed) {
-    let best: { x: number; z: number; d: number } | null = null;
-    for (let x = 0; x < next.gridSize; x++)
+    const clear = freePlaceFor(next, kind, near, true);
+    let best: { x: number; z: number; d: number } | null = clear;
+    for (let x = 0; !clear && x < next.gridSize; x++)
       for (let z = 0; z < next.gridSize; z++) {
         const d = Math.hypot(x - near.x, z - near.z) + (next.floorTiles[`${x},${z}`] ? 0 : 12);
         if ((!best || d < best.d) && canPlaceFurniture(next, kind, x, z, 0)) best = { x, z, d };
@@ -62,7 +64,7 @@ function withCots(house: HouseLayout, needed: number, kind: 'baby_bassinet' | 'b
       catalogId: kind,
       gridX: best.x,
       gridZ: best.z,
-      rotation: 0,
+      rotation: clear?.rotation ?? 0,
       color: colors[added % colors.length],
     };
     next = { ...next, furniture: [...next.furniture, cot] };

@@ -3,6 +3,7 @@ import { computeRoomIds, roomIdAt } from './rooms';
 import { venueHouse, venueOf } from '../data/venues';
 import { gaitOf, gaitPlace, gatherToddlers, LEVEL_NOTE, toddlerMay, toddlerPace, toddlersSpeak, waitsForOther } from './toddler';
 import { ageAllows } from './ageRules';
+import { bedFits, bedFull, bedStep, bestBeds } from './beds';
 import { exchangeNumbers, leaveVenue, onlineFriends, venueStep } from './venue';
 import { partyStep } from './party';
 import { adoptionStep, cotOf, expectsTwins } from './babies';
@@ -154,7 +155,7 @@ import { createEmptySkills,
   createInitialGameState,
 } from '../data/content';
 import { LOT, LOT_GATE_CELL, MAIL_ARRIVAL_HOUR, clampLotX, clampLotZ, hasMailWaiting, isCellInLot } from './lot';
-import { hasUpper, isLanding, isStairs, isUp, lotAt, stairsFrom, stairsProblem, UP_DX, upperFloor } from './levels';
+import { hasUpper, isLanding, isStairs, isUp, lotAt, onStairs, stairsFrom, stairsProblem, UP_DX, upperFloor } from './levels';
 import {
   FriendProfile,
   AchievementDef,
@@ -195,11 +196,14 @@ import {
   BabyCareKind,
 } from '../types/game';
 import {
-  floorsLinked,
+  buildNavGrid,
   findPathWorld,
   findWalkableInteractionSpot,
   getRoomCells,
+  isCellWalkable,
   pickRandomWalkablePoint,
+  reachableFrom,
+  reachesFurniture,
 } from './pathfinding';
 import { cellsOf, isPoolThing, poolAt, POOL_FLOAT_IDS, POOL_ID, readShape, shapeSize, waterCells } from './pool';
 
@@ -705,6 +709,25 @@ export function migrateLotYard(house: HouseLayout): HouseLayout {
   return { ...house, furniture: [...house.furniture, ...additions], lotVersion: LOT_LAYOUT_VERSION };
 }
 
+/** Things that stood in front of a friend's door in older saves: id -> old cell, new cell */
+const FRIEND_MOVES: Record<string, [number, number, number, number]> = { sof_fountain: [4, 9, 4, 11], dmy_desk: [4, 4, 4, 1] };
+function clearFriendDoors(house: HouseLayout): HouseLayout {
+  const move = (f: PlacedFurniture) => {
+    const m = FRIEND_MOVES[f.instanceId];
+    return m && f.gridX === m[0] && f.gridZ === m[1] ? { ...f, gridX: m[2], gridZ: m[3] } : f;
+  };
+  return { ...house, furniture: house.furniture.map(move) };
+}
+
+/** The first home had an easel that shut the corner behind the sofa; it moves one step aside */
+function openStarterCorner(house: HouseLayout): HouseLayout {
+  const has = (id: string, x: number, z: number) => house.furniture.find((f) => f.catalogId === id && f.gridX === x && f.gridZ === z);
+  const easel = has('easel_art', 1, 7);
+  if (!easel || !has('coffee_table', 2, 5) || !has('sofa_modern', 2, 6)) return house;
+  if (!canPlaceFurniture(house, 'easel_art', 1, 8, easel.rotation, easel.instanceId)) return house;
+  return { ...house, furniture: house.furniture.map((f) => (f === easel ? { ...f, gridZ: 8 } : f)) };
+}
+
 export function hydrateGameState(saved: GameState): GameState {
   // Whoever was out in town when the game was closed is at home again
   const parsed = saved?.venue && Array.isArray(saved.sims) ? leaveVenue(saved) : saved;
@@ -780,8 +803,8 @@ export function hydrateGameState(saved: GameState): GameState {
     visitingFriendId: validVisitingFriendId,
     sims: migratedSims,
     relationships: migratedRels,
-    house: migratedHouse,
-    friends: friendsList.map((f) => ({ ...f, house: migrateLotYard(f.house) })),
+    house: openStarterCorner(migratedHouse),
+    friends: friendsList.map((f) => ({ ...f, house: clearFriendDoors(migrateLotYard(f.house)) })),
     stats: {
       ...fresh.stats,
       ...(parsed.stats ?? {}),
@@ -1395,7 +1418,8 @@ export function findBestSeatFor(house: HouseLayout, thing: PlacedFurniture, sims
     const taken = sims.filter(
       (o) => o.id !== simId && (o.currentAction?.furnitureId === seat.instanceId || o.actionQueue?.some((a) => a.furnitureId === seat.instanceId))
     ).length;
-    if (taken >= places) continue;
+    const asleep = sims.some((o) => o.id !== simId && o.currentAction?.animation === 'sleep' && o.currentAction.furnitureId === seat.instanceId);
+    if (asleep || taken >= places) continue;
     if (!room) room = getRoomCells(house, Math.floor(at.x), Math.floor(at.z));
     if (!room.has(`${Math.floor(c.x)},${Math.floor(c.z)}`)) continue;
     // A seat that looks the other way is second best, and so is one that is not a sofa
@@ -1439,10 +1463,29 @@ function prepareActionStart(
 ): { action: SimAction; targetX: number; targetZ: number; path: Array<{ x: number; z: number }> } {
   let tx = action.targetX;
   let tz = action.targetZ;
+  const refuse = (label: string) => ({
+    action: {
+      id: `unreachable_${Date.now()}`,
+      label,
+      targetX: sim.x,
+      targetZ: sim.z,
+      durationSec: 1.5,
+      elapsedSec: 0,
+      needEffects: {},
+      animation: 'idle' as const,
+    },
+    targetX: sim.x,
+    targetZ: sim.z,
+    path: [],
+  });
 
   if (action.furnitureId) {
     const furn = house.furniture.find((f) => f.instanceId === action.furnitureId);
     if (furn) {
+      if (action.animation === 'sleep' && allSims) {
+        if (!bedFits(sim, furn.catalogId)) return refuse(getSimAgeGroup(sim) === 'toddler' ? 'Малюк спить у своєму ліжечку' : 'Це ліжко для малюків');
+        if (bedFull(sim, furn, house, allSims)) return refuse('Тут уже зайнято');
+      }
       const spot = findWalkableInteractionSpot(house, furn, sim.x, sim.z);
       tx = spot.x;
       tz = spot.z;
@@ -1460,24 +1503,10 @@ function prepareActionStart(
 
   const path = findPathWorld(house, sim.x, sim.z, tx, tz);
   const finalPt = path.length > 0 ? path[path.length - 1] : { x: tx, z: tz };
-  // Behind solid walls: better to give up than to do it from the wrong side of the wall
-  const outOfReach = !!action.furnitureId && Math.hypot(finalPt.x - tx, finalPt.z - tz) > 1.2;
+  // Behind walls or furniture: better to give up than to walk through them
+  const outOfReach = !!action.furnitureId && Math.hypot(finalPt.x - tx, finalPt.z - tz) > 0.6;
   if (outOfReach) {
-    return {
-      action: {
-        id: `unreachable_${Date.now()}`,
-        label: 'Туди не дістатися: немає дверей чи сходів',
-        targetX: sim.x,
-        targetZ: sim.z,
-        durationSec: 1.5,
-        elapsedSec: 0,
-        needEffects: {},
-        animation: 'idle',
-      },
-      targetX: sim.x,
-      targetZ: sim.z,
-      path: [],
-    };
+    return refuse('Туди не дістатися: прохід загороджено');
   }
   return {
     action: { ...applyTimeRules(action, house), targetX: finalPt.x, targetZ: finalPt.z },
@@ -1485,6 +1514,14 @@ function prepareActionStart(
     targetZ: finalPt.z,
     path,
   };
+}
+
+/** Somebody who stands inside a piece of furniture (it was put there just now) steps out of it */
+export function findPathOrStay(sim: SimCharacter, house: HouseLayout): SimCharacter {
+  if (onStairs(house, sim.x, sim.z) || isCellWalkable(buildNavGrid(house), Math.floor(sim.x), Math.floor(sim.z))) return sim;
+  const path = findPathWorld(house, sim.x, sim.z, sim.x, sim.z);
+  const end = path[path.length - 1];
+  return { ...sim, path, targetX: end.x, targetZ: end.z };
 }
 
 /**
@@ -1838,10 +1875,14 @@ export interface SimulationStepResult {
 const SHARED_SEATS = /bed_double|bed_queen|sofa|tv_|outdoor_pool|table|rug|fireplace|speaker/;
 /** Cribs and children's beds are not for grown-ups */
 const fitsAge = (catalogId: string, stage: string): boolean =>
-  catalogId.startsWith('baby_') || catalogId === 'potty_chair'
+  catalogId === 'baby_bassinet'
+    ? false
+    : catalogId.startsWith('baby_') || catalogId === 'potty_chair'
     ? stage === 'toddler'
     : catalogId === 'bed_kids'
-    ? stage === 'child' || stage === 'toddler'
+    ? stage === 'toddler'
+    : catalogId.startsWith('bed_')
+    ? stage !== 'toddler'
     : true;
 
 function awardSkillXp(
@@ -1891,7 +1932,7 @@ function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   const res = toddlersSpeak(prev, stepWorld(prev, realDtSec));
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  const out = healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt)), dt);
+  const out = bedStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt)), dt));
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   return { ...out, state: { ...out.state, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }
@@ -3402,9 +3443,12 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
     } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny && !sim.isDaycareTeacher && !sim.isDoctor && !sim.isBurglar && sim.venueRole !== 'staff') {
       const inOrder = isVisiting ? navHouse : usableHouse(prev, navHouse);
       // Without stairs the other floor might as well not exist
-      const usable = floorsLinked(navHouse)
-        ? inOrder
-        : { ...inOrder, furniture: inOrder.furniture.filter((f) => isUp(f.gridX) === isUp(x)) };
+      let within: HouseLayout | undefined;
+      const usable = (): HouseLayout => {
+        if (within) return within;
+        const open = reachableFrom(navHouse, x, z);
+        return (within = { ...inOrder, furniture: inOrder.furniture.filter((f) => reachesFurniture(navHouse, f, open)) });
+      };
       // Emotion- & need-aware autonomy (only when completely idle with empty queue!)
       const lowestNeed = (Object.entries(needs) as Array<[keyof typeof needs, number]>).sort((a, b) => a[1] - b[1])[0];
       // Before going out they eat and freshen up even when it is not urgent yet; late at night they go to bed
@@ -3460,7 +3504,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       if (chatty > 0 && lowestNeed[1] >= 32 && Math.random() < dt * chatty) approachSomebody();
       /** A toddler left alone plays with blocks, makes something up or babbles away */
       const playAlone = () => {
-        const blocks = usable.furniture.find(
+        const blocks = usable().furniture.find(
           (f) => f.catalogId === 'toddler_blocks' && !prev.sims.some((o) => o.id !== sim.id && o.currentAction?.furnitureId === f.instanceId)
         );
         const skill = blocks && Math.random() < 0.6 ? 'thinking' : Math.random() < 0.5 ? 'imagination' : 'talking';
@@ -3491,7 +3535,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       // Free time: what this character likes
       const likesToDo = () => {
         if (simStage === 'toddler') return playAlone();
-        const free = pastime({ ...sim, x, z, needs }, prev, usable, (c) => fitsAge(c, simStage));
+        const free = pastime({ ...sim, x, z, needs }, prev, usable(), (c) => fitsAge(c, simStage));
         if (!free) return;
         let act: SimAction;
         if ('act' in free) act = { ...free.act, auto: true };
@@ -3532,7 +3576,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       } else if (!sim.isVisitor && pressing && Math.random() < dt * 0.34) {
         // Hungry Sim autonomously cooks real food (fridge -> prep -> stove -> table -> eat) or eats served meal!
         if (pressing === 'hunger' && !prev.venue) {
-          const servedTable = usable.furniture.find(
+          const servedTable = usable().furniture.find(
             (f) => f.servedMeal && f.servedMeal.servingsLeft > 0 && !f.servedMeal.candlesLit
           );
           if (servedTable && servedTable.servedMeal && (simStage !== 'toddler' || toddlerMay(sim, 'dining_table'))) {
@@ -3560,7 +3604,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
               (r) => !r.isBirthdayCake && skills.cooking.level >= r.minSkill && r.cost <= money
             );
             const picked = availRecipes[Math.floor(Math.random() * availRecipes.length)] ?? MEAL_RECIPES[0];
-            const chain = buildCookAndEatActions(usable, picked);
+            const chain = buildCookAndEatActions(usable(), picked);
             if (chain.length > 0) {
               const [first, ...rest] = chain;
               const prep = prepareActionStart({ ...sim, x, z }, first, navHouse, prev.sims);
@@ -3577,7 +3621,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         if (!currentAction) {
           const suits = (cid: string, ia: { id: string; needEffects: Partial<SimNeeds> }) =>
             (ia.needEffects[pressing] ?? 0) > 15 && !(simStage === 'toddler' && pressing === 'hunger') && ageAllows(sim, cid, ia.id, true);
-          const candidates = usable.furniture
+          const candidates = usable().furniture
             .map((pf) => ({ pf, item: CATALOG_MAP[pf.catalogId] }))
             .filter(
               (entry) =>
@@ -3586,12 +3630,13 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
                 !entry.item.isGardenBed &&
                 entry.item.interactions.some((ia) => suits(entry.pf.catalogId, ia)) &&
                 fitsAge(entry.pf.catalogId, simStage) &&
+                !(pressing === 'energy' && bedFull(sim, entry.pf, navHouse, prev.sims)) &&
                 (SHARED_SEATS.test(entry.pf.catalogId) ||
                   !prev.sims.some((o) => o.id !== sim.id && o.currentAction?.furnitureId === entry.pf.instanceId))
             );
           // Somebody tired wants a bed, not a coffee
-          const beds = pressing === 'energy' ? candidates.filter((c) => c.pf.catalogId.startsWith('bed_')) : [];
-          if (beds.length > 0) candidates.splice(0, candidates.length, ...beds);
+          const beds = pressing === 'energy' ? candidates.filter((c) => /^(bed_|baby_crib)/.test(c.pf.catalogId)) : [];
+          if (beds.length > 0) candidates.splice(0, candidates.length, ...bestBeds(sim, beds));
           if (candidates.length > 0) {
             const chosen = candidates[Math.floor(Math.random() * candidates.length)];
             const interaction = chosen.item!.interactions.find((ia) => suits(chosen.pf.catalogId, ia))!;

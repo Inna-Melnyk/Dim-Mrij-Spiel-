@@ -2166,7 +2166,7 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     depth: 1,
     defaultColor: '#38bdf8',
     swatches: ['#38bdf8', '#fb7185', '#f59e0b', '#34d399'],
-    description: 'Затишне дитяче ліжко зі скандинавським каркасом-дахом.',
+    description: 'Ліжечко з дахом для малюка до школи. Школярам потрібне звичайне ліжко.',
     interactions: [
       {
         id: 'sleep_kids',

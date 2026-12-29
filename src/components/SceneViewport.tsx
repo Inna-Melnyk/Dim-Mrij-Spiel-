@@ -5022,7 +5022,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           entry.inited = true;
         } else {
           // Settling down and getting up take a moment
-          const posRate = isHeldInArms ? 28 : water ? (water.exact ? 24 : 7) : isMoving ? 4.5 + 6 * Math.min(1, since / 0.5) : 5.5;
+          const posRate = isHeldInArms ? 28 : water ? (water.exact ? 24 : 7) : isMoving ? (4.5 + 7 * Math.min(1, since / 0.5)) * Math.max(1, p.speed) : 5.5;
           const posAlpha = 1 - Math.exp(-safeDt * posRate);
           entry.vx += (posX - entry.vx) * posAlpha;
           entry.vy += (posY - entry.vy) * posAlpha;
@@ -5568,41 +5568,47 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       // 7c. Smoothly open hinged doors ahead of Sims passing between rooms & close behind them
       const doorSafeDt = Math.min(0.05, Math.max(0.004, dt));
+      // People and pets; the faster time goes, the earlier the door has to move
+      const walkers: Array<{ sx: number; sz: number; way: Array<{ x: number; z: number }> }> = [];
+      for (const s of p.sims) {
+        if (awayPlace(s) !== null) continue;
+        const e = so.simMap.get(s.id);
+        const way = s.path?.length ? s.path : Math.hypot(s.targetX - s.x, s.targetZ - s.z) > 0.12 ? [{ x: s.targetX, z: s.targetZ }] : [];
+        walkers.push({ sx: e?.inited ? e.vx : s.x, sz: e?.inited ? e.vz : s.z, way });
+      }
+      for (const pet of p.pets ?? []) if (!pet.away) walkers.push({ sx: pet.x, sz: pet.z, way: pet.path });
+      const pace = Math.max(1, p.speed);
+      const doorSight = 0.7 + 0.5 * pace;
       for (const door of so.doors) {
         let triggered = false;
         let openSign = 1;
 
-        for (const sim of p.sims) {
-          const sEntry = so.simMap.get(sim.id);
-          const sx = sEntry?.inited ? sEntry.vx : sim.x;
-          const sz = sEntry?.inited ? sEntry.vz : sim.z;
-          const along = door.isH ? Math.abs(sx - door.wx) : Math.abs(sz - door.wz);
+        for (const sim of walkers) {
+          const { sx, sz } = sim;
           const perp = door.isH ? sz - door.wz : sx - door.wx;
-          const absPerp = Math.abs(perp);
-
-          if (along < 0.68 && absPerp < 1.08) {
-            const inThreshold = along < 0.56 && absPerp < 0.66;
-            const nextPt =
-              sim.path && sim.path.length > 0
-                ? sim.path[0]
-                : Math.hypot(sim.targetX - sim.x, sim.targetZ - sim.z) > 0.12
-                ? { x: sim.targetX, z: sim.targetZ }
-                : null;
-            let approachingDoor = false;
-            if (nextPt) {
-              const nextPerp = door.isH ? nextPt.z - door.wz : nextPt.x - door.wx;
-              const nextAlong = door.isH ? Math.abs(nextPt.x - door.wx) : Math.abs(nextPt.z - door.wz);
-              const crossingPlane = perp * nextPerp <= 0.08 && nextAlong < 0.85;
-              const movingCloser = Math.abs(nextPerp) < absPerp - 0.14 && nextAlong < 0.72;
-              approachingDoor = crossingPlane || movingCloser;
+          const along = door.isH ? Math.abs(sx - door.wx) : Math.abs(sz - door.wz);
+          if (Math.abs(perp) > doorSight + 0.5 || along > doorSight + 1) continue;
+          // In the doorway, or the way ahead leads through it
+          let through = along < 0.56 && Math.abs(perp) < 0.36;
+          let [ax, az, left] = [sx, sz, doorSight];
+          for (const pt of sim.way) {
+            if (through || left <= 0) break;
+            const a = door.isH ? az - door.wz : ax - door.wx;
+            const b = door.isH ? pt.z - door.wz : pt.x - door.wx;
+            const len = Math.hypot(pt.x - ax, pt.z - az);
+            if (a * b <= 0 && Math.abs(b - a) > 0.02) {
+              const k = a / (a - b);
+              const side = door.isH ? ax + (pt.x - ax) * k - door.wx : az + (pt.z - az) * k - door.wz;
+              through = Math.abs(side) < 0.6 && len * k <= left;
             }
-
-            if (inThreshold || approachingDoor) {
-              triggered = true;
-              // Swing leaf away from the approaching Sim
-              openSign = door.isH ? (perp >= 0 ? 1 : -1) : perp >= 0 ? -1 : 1;
-              break;
-            }
+            left -= len;
+            [ax, az] = [pt.x, pt.z];
+          }
+          if (through) {
+            triggered = true;
+            // Swing leaf away from the approaching Sim
+            openSign = door.isH ? (perp >= 0 ? 1 : -1) : perp >= 0 ? -1 : 1;
+            break;
           }
         }
 
@@ -5621,7 +5627,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           if (p.mode === 'live') soundEngine.playDoorClose();
         }
 
-        const swingRate = Math.abs(door.targetAngle) > 0.01 ? 10.5 : 6.2;
+        const swingRate = Math.abs(door.targetAngle) > 0.01 ? 7.5 + 4 * pace : 6.2;
         door.angle += (door.targetAngle - door.angle) * (1 - Math.exp(-doorSafeDt * swingRate));
         if (door.targetAngle === 0 && Math.abs(door.angle) < 0.004) {
           door.angle = 0;

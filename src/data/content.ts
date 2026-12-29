@@ -147,7 +147,7 @@ export const STARTER_HOUSE: HouseLayout = {
     { instanceId: 'f_table_1', catalogId: 'coffee_table', gridX: 2, gridZ: 5, rotation: 0, color: '#b08458' },
     { instanceId: 'f_tv_1', catalogId: 'tv_console', gridX: 2, gridZ: 4, rotation: 0, color: '#8c6239' },
     { instanceId: 'f_books_1', catalogId: 'bookshelf_tall', gridX: 1, gridZ: 4, rotation: 0, color: '#7c5335' },
-    { instanceId: 'f_easel_1', catalogId: 'easel_art', gridX: 1, gridZ: 7, rotation: 1, color: '#b08458' },
+    { instanceId: 'f_easel_1', catalogId: 'easel_art', gridX: 1, gridZ: 8, rotation: 1, color: '#b08458' },
     { instanceId: 'f_plant_1', catalogId: 'plant_monstera', gridX: 5, gridZ: 4, rotation: 0, color: '#c47b5c' },
     // Kitchen & Dining (x: 6..9, z: 4..8)
     { instanceId: 'f_fridge_1', catalogId: 'fridge_smart', gridX: 9, gridZ: 4, rotation: 0, color: '#cbd5e1' },
@@ -357,7 +357,7 @@ export const INITIAL_FRIENDS: FriendProfile[] = [
     house: createFriendHouse('Оранжерея Софії', 'cream', 'terracotta', 'carpet_sage', '#3b7a6c', '#c26d53', [
       { instanceId: 'sof_planter1', catalogId: 'garden_planter', gridX: 2, gridZ: 9, rotation: 0, color: '#8c6239' },
       { instanceId: 'sof_planter2', catalogId: 'garden_planter', gridX: 6, gridZ: 9, rotation: 0, color: '#8c6239' },
-      { instanceId: 'sof_fountain', catalogId: 'garden_fountain', gridX: 4, gridZ: 9, rotation: 0, color: '#cbd5e1' },
+      { instanceId: 'sof_fountain', catalogId: 'garden_fountain', gridX: 4, gridZ: 11, rotation: 0, color: '#cbd5e1' },
       { instanceId: 'sof_plant', catalogId: 'plant_monstera', gridX: 5, gridZ: 4, rotation: 0, color: '#c47b5c' },
     ]),
   },
@@ -378,7 +378,7 @@ export const INITIAL_FRIENDS: FriendProfile[] = [
       accessory: 'glasses',
     },
     house: createFriendHouse('Студія Дмитра', 'warm_gray', 'oak', 'marble', '#3b5998', '#4f7cac', [
-      { instanceId: 'dmy_desk', catalogId: 'desk_computer', gridX: 4, gridZ: 4, rotation: 0, color: '#1e293b' },
+      { instanceId: 'dmy_desk', catalogId: 'desk_computer', gridX: 4, gridZ: 1, rotation: 0, color: '#1e293b' },
       { instanceId: 'dmy_books1', catalogId: 'bookshelf_tall', gridX: 1, gridZ: 4, rotation: 0, color: '#334155' },
       { instanceId: 'dmy_books2', catalogId: 'bookshelf_tall', gridX: 1, gridZ: 5, rotation: 0, color: '#334155' },
     ]),
