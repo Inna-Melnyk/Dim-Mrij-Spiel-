@@ -4,6 +4,7 @@ import { venueHouse, venueOf } from '../data/venues';
 import { gaitOf, gaitPlace, gatherToddlers, LEVEL_NOTE, toddlerMay, toddlerPace, toddlersSpeak, waitsForOther } from './toddler';
 import { ageAllows } from './ageRules';
 import { eatServedAction, foodStep, freePlates, leftoverActions, oldestLeftover, pickDish, storeMeal } from './food';
+import { findsStep } from './finds';
 import { bedFits, bedFull, bedStep, bestBeds } from './beds';
 import { exchangeNumbers, leaveVenue, onlineFriends, venueStep } from './venue';
 import { partyStep } from './party';
@@ -1934,7 +1935,7 @@ function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   const res = toddlersSpeak(prev, stepWorld(prev, realDtSec));
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  const out = bedStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt));
+  const out = bedStep(prev, findsStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt), dt));
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   return { ...out, state: { ...out.state, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }

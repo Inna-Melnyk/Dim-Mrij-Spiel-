@@ -207,6 +207,9 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('school_desk', 'Шкільна парта з проєктом', 'skills', 145, ['#d8b48a', '#f1f5f9', '#93c5fd', '#f9a8d4'], 'Зручна парта з лампою, підручниками та макетом для домашніх завдань і шкільних проєктів.', [
     act('study_school_desk', 'Повторити уроки', 5, { fun: 8, comfort: 6 }, 'type', { skillGain: { skill: 'logic', xp: 22 }, statKey: 'booksRead' }),
   ]),
+  item('find_case', 'Вітрина для колекцій', 'living', 280, ['#8a5a34', '#f8fafc', '#334155', '#5f8f73'], 'За склом стоять знахідки із сумки: камінці, метелики, старожитності.', [
+    act('admire_finds', 'Роздивлятися знахідки', 5, { fun: 26, comfort: 8 }, 'idle'),
+  ]),
   item('pet_bowl', 'Миска', 'living', 25, ['#5b8db8', '#e2725b', '#7fb069', '#f8fafc'], 'Насипана миска годує улюбленців чотири рази.', [], [1, 1], { isWalkable: true }),
   item('pet_bed', 'Лежанка', 'living', 70, ['#c9a27a', '#8aa399', '#b5838d', '#6b7280'], 'М’яке місце для кота чи собаки.', [], [1, 1], { isWalkable: true }),
   item('cat_tree', 'Котяче дерево', 'living', 160, ['#cbb79a', '#9ca3af', '#a3b18a'], 'Дряпати, стрибати й дивитися на всіх згори.', []),

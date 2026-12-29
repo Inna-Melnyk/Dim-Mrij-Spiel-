@@ -102,6 +102,15 @@ export const WISHES: WishDef[] = [
     weight: (s, g) => (older(s) && owns(g, 'garden') ? 1.5 : 0),
   },
   {
+    id: 'collect',
+    actions: ['find'],
+    how: 'Торкніться горбочка землі, метелика чи знахідки на траві',
+    icon: '🔎',
+    points: 40,
+    label: () => 'Знайти щось цікаве',
+    weight: (s, g) => (g.finds?.some((x) => x.at === 'home') && !['newborn', 'infant', 'toddler'].includes(getSimAgeGroup(s)) ? likes(s, 'gardener', 'active', 'genius') : 0),
+  },
+  {
     id: 'workout',
     actions: ['stretch_rug'],
     how: 'Тренажер, гантелі, килимок або пробіжка',

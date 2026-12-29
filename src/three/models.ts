@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { addDish } from './dishes';
+import { buildFind } from './finds';
 import { followSeason } from './season';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
@@ -33,6 +34,8 @@ export interface FurnitureDynamicState {
   isOpen?: boolean;
   activeCookingColor?: string;
   hasMail?: boolean;
+  /** Showcase: what stands behind the glass */
+  finds?: string[];
 }
 
 export function makeFabricMat(color: string | number, maxAniso: number): THREE.MeshPhysicalMaterial {
@@ -1222,6 +1225,36 @@ export function buildFurnitureModel(
       addPart(g, new RoundedBoxGeometry(0.48, 0.09, 0.46, 4, 0.035), chairMat, -0.1, 0.46, 0.5);
       addPart(g, new RoundedBoxGeometry(0.46, 0.5, 0.09, 4, 0.035), chairMat, -0.1, 0.74, 0.71);
       addPart(g, new THREE.CylinderGeometry(0.03, 0.03, 0.42, 10), chromeMat, -0.1, 0.22, 0.5);
+      break;
+    }
+
+    case 'find_case': {
+      hitW = 0.96;
+      hitH = 1.7;
+      hitD = 0.5;
+      addContactShadow(g, 1.02, 0.56);
+      addPart(g, new RoundedBoxGeometry(0.92, 0.34, 0.42, 3, 0.02), woodMain, 0, 0.17, 0);
+      addPart(g, new RoundedBoxGeometry(0.92, 0.06, 0.42, 3, 0.015), woodMain, 0, 1.65, 0);
+      addPart(g, new THREE.BoxGeometry(0.84, 1.28, 0.02), makeStandard('#f3ead9', 0.85), 0, 0.98, -0.19);
+      for (const sx of [-0.435, 0.435])
+        for (const sz of [-0.185, 0.185]) addPart(g, new THREE.BoxGeometry(0.045, 1.3, 0.045), woodMain, sx, 0.98, sz);
+      addPart(g, new THREE.CylinderGeometry(0.014, 0.014, 0.1, 8), brassMat, 0, 0.2, 0.22).rotation.z = Math.PI / 2;
+      [0.35, 0.78, 1.21].forEach((sy, row) => {
+        addPart(g, new THREE.BoxGeometry(0.84, 0.02, 0.36), row ? woodWarm : woodMain, 0, sy, 0);
+        (dynamicState?.finds ?? []).slice(row * 4, row * 4 + 4).forEach((id, i) => {
+          const thing = buildFind(id);
+          thing.position.set(-0.3 + i * 0.2, sy + 0.012, 0.02);
+          // Butterflies are pinned to the back wall
+          if (thing.userData.wings) {
+            thing.rotation.x = Math.PI / 2;
+            thing.position.set(-0.3 + i * 0.2, sy + 0.2, -0.16);
+          }
+          thing.scale.setScalar(0.85);
+          g.add(thing);
+        });
+      });
+      const glass = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transparent: true, opacity: 0.1, roughness: 0.05, clearcoat: 1, depthWrite: false });
+      addPart(g, new THREE.BoxGeometry(0.83, 1.26, 0.006), glass, 0, 0.98, 0.195, false);
       break;
     }
 

@@ -23,6 +23,8 @@ import { applyForAdoption, bearChildren, cancelAdoption, cotOf, type NewBaby } f
 import { callDoctor, type Remedy, remedyAction } from './engine/health';
 import { cookNode, leftoversNode, servedNodes } from './ui/foodMenu';
 import { clearTableActions, cookLock, eatServedAction, isEdible, leftoverActions } from './engine/food';
+import { FIND_MAP } from './data/finds';
+import { bagItems, findsHere, giveAction, giveLock, inBag, mayCollect, pickUpAction, sellFind, sellSpares } from './engine/finds';
 import { healthNode, type HealthMenuActions } from './ui/healthMenu';
 import { ContactCard } from './components/ContactCard';
 import { PhoneDrawer, PhonePage } from './components/PhoneDrawer';
@@ -1842,6 +1844,12 @@ export default function App() {
           return;
         }
         const activeWalker = curState.sims.find((s) => s.id === curState.selectedSimId);
+        const near = (f: { x: number; z: number }) => Math.hypot(f.x - worldX, f.z - worldZ);
+        const find = findsHere(curState).filter((f) => near(f) < 0.75).sort((a, b) => near(a) - near(b))[0];
+        if (find && activeWalker && mayCollect(activeWalker)) {
+          enqueueForSim(activeWalker.id, [pickUpAction(find)]);
+          return;
+        }
         if (activeWalker && !AGE_STAGE_META[getSimAgeGroup(activeWalker)].canWalkFreely) {
           pushToast(
             'Малюк ще не ходить самостійно',
@@ -4284,12 +4292,22 @@ export default function App() {
     setState((p) => ({ ...p, selectedSimId: id }));
   };
 
+  // The showcase holds twelve, the rarest first
+  const treasures = useMemo(
+    () =>
+      Object.keys(state.bag ?? {})
+        .filter((id) => FIND_MAP[id])
+        .sort((a, b) => FIND_MAP[b].value - FIND_MAP[a].value)
+        .slice(0, 12),
+    [state.bag]
+  );
+
   const handleOpenDrawer = (drawer: ActiveDrawer) => {
     soundEngine.playTap();
     setContextMenu(null);
     setContactId(null);
-    if (drawer === 'phone') setPhonePage('home');
-    setActiveDrawer(drawer);
+    if (drawer === 'phone' || drawer === 'bag') setPhonePage(drawer === 'bag' ? 'bag' : 'home');
+    setActiveDrawer(drawer === 'bag' ? 'phone' : drawer);
   };
 
   const handleSellSelected = () => {
@@ -5069,6 +5087,8 @@ export default function App() {
         buildTool={buildTool}
         selectedFurnitureId={selectedFurnitureId}
         floatingFeedbacks={floatingFeedbacks}
+        finds={findsHere(state)}
+        treasures={treasures}
         onFloorClick={handleFloorClick}
         onWallStroke={handleWallStroke}
         onFenceStroke={handleFenceStroke}
@@ -5431,6 +5451,17 @@ export default function App() {
             info = liveFurn.memorialEpitaph;
             infoColor = '#cbd5e1';
           }
+
+          if (liveFurn.catalogId === 'find_case' && !visiting)
+            nodes.push({
+              id: 'open_bag',
+              label: 'Сумка й колекції',
+              icon: '🔎',
+              onSelect: () => {
+                setContextMenu(null);
+                handleOpenDrawer('bag');
+              },
+            });
 
           // A served plate or birthday cake goes first
           if (liveFurn.servedMeal && liveFurn.servedMeal.servingsLeft > 0) {
@@ -6533,6 +6564,26 @@ export default function App() {
           const care = healthNode(state, activeSim, liveTargetSim, healthActions);
           if (care) nodes.unshift(care);
         }
+        if (contextMenu.kind === 'sim' && liveTargetSim && activeSim && liveTargetSim.id !== activeSim.id && mayCollect(activeSim) && mayCollect(liveTargetSim) && !liveTargetSim.venueRole) {
+          const things = bagItems(state);
+          if (things.length)
+            nodes.push({
+              id: 'give_find',
+              label: 'Подарувати знахідку…',
+              icon: '🎁',
+              locked: giveLock(state, activeSim, liveTargetSim) ?? undefined,
+              children: things.map((d) => ({
+                id: d.id,
+                label: d.name,
+                hint: inBag(state, d.id) > 1 ? `×${inBag(state, d.id)}` : undefined,
+                onSelect: () => {
+                  soundEngine.playTap();
+                  enqueueForSim(activeSim.id, [giveAction(d.id, liveTargetSim, activeHouse, activeSim)]);
+                  setContextMenu(null);
+                },
+              })),
+            });
+        }
 
         return (
           <PieMenu
@@ -6763,6 +6814,14 @@ export default function App() {
           onPlanEvent={handlePlanEvent}
           onCancelEvent={handleCancelEvent}
           onPayBill={handlePayBill}
+          onSellFind={(item) => {
+            soundEngine.playSell();
+            setState((prev) => sellFind(prev, item));
+          }}
+          onSellSpares={() => {
+            soundEngine.playSell();
+            setState(sellSpares);
+          }}
           onAdoptPet={(pet, name) => {
             soundEngine.playCelebrate();
             setState((prev) => adoptPet(prev, pet, name));
