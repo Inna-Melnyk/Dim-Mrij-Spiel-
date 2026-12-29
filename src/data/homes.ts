@@ -225,6 +225,7 @@ export function buildHome(plan: HomePlan, yard = true): HouseLayout {
     roofColor: plan.roof,
     walls: [...walls.values()],
     furniture: yard ? [...things, ...yardOf(plan)] : things,
+    ...(stairsOf({ furniture: things }).length ? { raised: true } : {}),
     lotVersion: LOT_LAYOUT_VERSION,
   };
 }

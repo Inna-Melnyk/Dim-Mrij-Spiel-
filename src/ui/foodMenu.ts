@@ -1,6 +1,7 @@
 /** Menu entries around food: what to cook, what stands on the table, what is left in the fridge */
 import { DISH_KINDS, MEAL_RECIPES, type DishKind, type MealRecipeDef } from '../data/recipes';
 import { cookLock, favoriteDish, hungryOnes, isEdible, keepsFor, keepsLabel, mealKey, portions } from '../engine/food';
+import { dishCost, foodName, ownFor } from '../engine/pantry';
 import { getMealQualityLabel } from '../engine/gameLogic';
 import { MEAL_TOTAL_MINUTES } from '../engine/gameTime';
 import type { GameState, PlacedFurniture, ServedMealState, SimCharacter } from '../types/game';
@@ -9,16 +10,18 @@ import type { PieNode } from './hud/PieMenu';
 export function cookNode(state: GameState, active: SimCharacter, onCook: (r: MealRecipeDef) => void): PieNode {
   const fans = state.sims.filter((s) => !s.isVisitor && s.knowsDish);
   const entry = (r: MealRecipeDef): PieNode => {
+    const own = ownFor(r, state.bag);
+    const cost = dishCost(r, own);
     const who = fans.filter((s) => favoriteDish(s) === r.id).map((s) => s.name.split(' ')[0]);
     return {
       id: r.id,
       label: r.isBirthdayCake ? 'Святковий торт' : r.label,
-      icon: r.isBirthdayCake ? '🎂' : who.length ? '❤️' : undefined,
-      hint: `${r.cost ? `§${r.cost} · ` : ''}${portions(r.servings)}`,
+      icon: r.isBirthdayCake ? '🎂' : who.length ? '❤️' : own.length ? '🧺' : undefined,
+      hint: `${cost ? `§${cost} · ` : ''}${portions(r.servings)}`,
       title: r.isBirthdayCake
         ? 'Спекти й поставити на стіл · задути свічки на день народження'
-        : `${MEAL_TOTAL_MINUTES} хв${who.length ? ` · улюблена страва: ${who.join(', ')}` : ''}`,
-      locked: cookLock(active, r) ?? (state.money < r.cost ? 'Бракує грошей' : undefined),
+        : `${MEAL_TOTAL_MINUTES} хв${who.length ? ` · улюблена страва: ${who.join(', ')}` : ''}${own.length ? ` · своє: ${own.map(foodName).join(', ')}` : ''}`,
+      locked: cookLock(active, r) ?? (state.money < cost ? 'Бракує грошей' : undefined),
       onSelect: () => onCook(r),
     };
   };

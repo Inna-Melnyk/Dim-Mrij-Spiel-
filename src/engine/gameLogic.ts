@@ -3,10 +3,13 @@ import { computeRoomIds, roomIdAt } from './rooms';
 import { venueHouse, venueOf } from '../data/venues';
 import { gaitOf, gaitPlace, gatherToddlers, LEVEL_NOTE, toddlerMay, toddlerPace, toddlersSpeak, waitsForOther } from './toddler';
 import { ageAllows } from './ageRules';
+import { BASKET, PRODUCE_MAP } from '../data/produce';
+import { dishCost, ownFor } from './pantry';
 import { eatServedAction, foodStep, freePlates, leftoverActions, oldestLeftover, pickDish, storeMeal } from './food';
 import { findsStep } from './finds';
 import { lakeStep, offeredNow } from './lake';
 import { meetsWall, mendHouse } from './placement';
+import { raiseVilla } from './villa';
 import { bedFits, bedFull, bedStep, bestBeds } from './beds';
 import { exchangeNumbers, leaveVenue, onlineFriends, venueStep } from './venue';
 import { partyStep } from './party';
@@ -807,7 +810,7 @@ export function hydrateGameState(saved: GameState): GameState {
     visitingFriendId: validVisitingFriendId,
     sims: migratedSims,
     relationships: migratedRels,
-    house: mendHouse(openStarterCorner(migratedHouse)),
+    house: raiseVilla(mendHouse(openStarterCorner(migratedHouse))),
     friends: friendsList.map((f) => ({ ...f, house: mendHouse(clearFriendDoors(migrateLotYard(f.house))) })),
     stats: {
       ...fresh.stats,
@@ -825,7 +828,7 @@ export function hydrateGameState(saved: GameState): GameState {
     const own = parkFamily(hydrateGameState(unparkFamily(hydrated, h.parked, fresh.house)));
     return { ...h, parked: h.parked.house ? own : { ...own, house: null } };
   });
-  const vacant = town.vacant && Object.fromEntries(Object.entries(town.vacant).map(([id, h]) => [id, mendHouse(h)]));
+  const vacant = town.vacant && Object.fromEntries(Object.entries(town.vacant).map(([id, h]) => [id, raiseVilla(mendHouse(h))]));
   return { ...hydrated, town: { ...town, households, ...(vacant ? { vacant } : {}) } };
 }
 
@@ -1628,9 +1631,13 @@ export function buildCookAndEatActions(
     preferredFridgeId?: string;
     preferredStoveId?: string;
     preferredDiningId?: string;
+    /** Things of one's own that go into the dish (pantry.ts) */
+    own?: string[];
   }
 ): SimAction[] {
   const chainId = `meal_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+  const own = options?.own?.length ? options.own : undefined;
+  const cost = dishCost(recipe, own ?? []);
   const fridge =
     (options?.preferredFridgeId
       ? house.furniture.find((f) => f.instanceId === options.preferredFridgeId)
@@ -1666,7 +1673,8 @@ export function buildCookAndEatActions(
       durationSec: 2.6,
       elapsedSec: 0,
       needEffects: {},
-      moneyDelta: recipe.cost > 0 ? -recipe.cost : undefined,
+      moneyDelta: cost > 0 ? -cost : undefined,
+      own,
       animation: 'cook',
       hobbyKind: 'cook_fridge',
       recipeId: recipe.id,
@@ -1733,6 +1741,7 @@ export function buildCookAndEatActions(
       animation: 'cook',
       hobbyKind: 'serve_meal',
       recipeId: recipe.id,
+      own,
       carryProp: 'plate',
       carryColor: recipe.dishColor,
     });
@@ -1992,7 +2001,9 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         if (prevProg < 100 && pf.gardenState.progress >= 100) {
           events.push({
             title: `Врожай дозрів: ${pf.gardenState.cropName}!`,
-            subtitle: `Можна зібрати та продати за §${pf.gardenState.value}`,
+            subtitle: PRODUCE_MAP[pf.gardenState.crop]
+              ? `Для своєї кухні або на продаж за §${pf.gardenState.value}`
+              : `Можна зібрати та продати за §${pf.gardenState.value}`,
             kind: 'success',
           });
           const fc = getFurnitureCenterWorld(pf);
@@ -2775,20 +2786,22 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
             const bed = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
             if (bed && bed.gardenState) {
               const details = calculateCropDetails(bed.gardenState.crop, skills.gardening.level);
-              const salePrice = Math.round(details.value * incomeMult * (holidayOn(day)?.id === 'harvest' ? 2 : 1));
+              const kept = currentAction.keepCrop ? PRODUCE_MAP[bed.gardenState.crop] : undefined;
+              const salePrice = kept ? 0 : Math.round(details.value * incomeMult * (holidayOn(day)?.id === 'harvest' ? 2 : 1));
               money += salePrice;
               stats.moneyEarned += salePrice;
               stats.plantsTended += 1;
               celebrated = true;
               moodlets = appendMoodlet(moodlets, 'happy', 'Щедрий врожай', currentDayTime, 4);
-              events.push({
+              // What is kept goes into the bag: engine/food.ts
+              if (!kept) events.push({
                 title: `Врожай продано: +§${salePrice}`,
                 subtitle: `${details.cropName} (${details.qualityLabel}) · Грядка готова до нової посадки`,
                 kind: 'reward',
               });
               const fc = getFurnitureCenterWorld(bed);
               feedbacks.push(
-                floatingText('harv', fc.x, 1.35, fc.z, `+§${salePrice} (${details.qualityLabel})`, '#34d399')
+                floatingText('harv', fc.x, 1.35, fc.z, kept ? `+${BASKET} ${kept.icon}` : `+§${salePrice} (${details.qualityLabel})`, '#34d399')
               );
               bed.gardenState = undefined;
             }
@@ -3575,6 +3588,10 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         targetZ = prep.targetZ;
         path = prep.path;
       };
+      const cookFor = (who: SimCharacter) => {
+        const dish = pickDish(who, prev.sims, money, timeOfDay, isVisiting ? undefined : prev.bag);
+        return buildCookAndEatActions(usable(), dish, { own: isVisiting ? undefined : ownFor(dish, prev.bag, true) });
+      };
       if (currentAction) {
         // on the way to somebody
       } else if (sim.venueRole === 'patron') {
@@ -3598,7 +3615,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
             const chain =
               old && Math.random() < 0.8
                 ? leftoverActions(usable(), old.fridge, old.meal, { ...sim, x, z })
-                : buildCookAndEatActions(usable(), pickDish({ ...sim, skills }, prev.sims, money, timeOfDay));
+                : cookFor({ ...sim, skills });
             if (chain.length > 0) {
               const [first, ...rest] = chain;
               const prep = prepareActionStart({ ...sim, x, z }, first, navHouse, prev.sims);

@@ -1,28 +1,33 @@
 import React, { useState } from 'react';
 import { COLLECTIONS, FIND_MAP, FINDS, RARITY } from '../data/finds';
+import { PRODUCE } from '../data/produce';
+import { MEAL_RECIPES } from '../data/recipes';
 import { bagItems, findsHere, inBag, sparesWorth } from '../engine/finds';
 import { kgText } from '../engine/lake';
-import type { GameState } from '../types/game';
+import { cropPrice, produceIn } from '../engine/pantry';
+import type { CropTypeId, GameState } from '../types/game';
 import { FurnitureThumb } from '../ui/build/CatalogTile';
 
 interface Props {
   state: GameState;
   onSell: (item: string) => void;
   onSellSpares: () => void;
+  onSellCrop: (crop: CropTypeId) => void;
 }
 
 /** The family's bag and the album of everything it has ever found */
-export const CollectionsPage: React.FC<Props> = ({ state, onSell, onSellSpares }) => {
+export const CollectionsPage: React.FC<Props> = ({ state, onSell, onSellSpares, onSellCrop }) => {
   const [open, setOpen] = useState<string | null>(null);
   const album = state.album ?? [];
   const spares = sparesWorth(state);
   const count = bagItems(state).reduce((n, d) => n + inBag(state, d.id), 0);
+  const crops = produceIn(state);
   const lying = findsHere(state).length;
 
   return (
     <div className="space-y-4">
       <div className="rounded-xl bg-white/5 p-3">
-        <div className="text-[14px] font-extrabold">{count ? `У сумці: ${count}` : 'Сумка порожня'}</div>
+        <div className="text-[14px] font-extrabold">{count ? `Знахідок у сумці: ${count}` : 'Знахідок у сумці немає'}</div>
         <p className="mt-0.5 text-[12px] leading-snug text-slate-300">
           {lying
             ? `Зараз надворі є що шукати: ${lying}. Торкніться горбочка землі, метелика чи знахідки на землі.`
@@ -34,6 +39,31 @@ export const CollectionsPage: React.FC<Props> = ({ state, onSell, onSellSpares }
           </button>
         )}
       </div>
+      <section>
+        <h3 className="px-0.5 text-[14px] font-extrabold">🧺 З власного городу</h3>
+        <p className="mb-1.5 px-0.5 text-[12px] leading-snug text-slate-400">
+          {crops.length ? 'Зі свого готують дешевше й смачніше. Риба з озера теж іде на кухню.' : `Посадіть на грядці ${PRODUCE.map((p) => p.icon).filter((i) => i !== '🧺').join(' ')} і зберіть «Для кухні».`}
+        </p>
+        <div className="space-y-1.5">
+          {crops.map((p) => {
+            const n = inBag(state, p.id);
+            return (
+              <div key={p.id} className="rounded-xl bg-white/8 p-2 flex items-center gap-2.5">
+                <FurnitureThumb catalogId={`find:${p.id}`} color={p.color} size={40} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-extrabold">
+                    {p.name} · {n}
+                  </span>
+                  <span className="block text-[12px] leading-snug text-slate-300">{MEAL_RECIPES.filter((r) => r.uses?.includes(p.id)).map((r) => r.label).slice(0, 3).join(', ')}</span>
+                </span>
+                <button type="button" onClick={() => onSellCrop(p.id)} aria-label={`Продати: ${p.name}`} className="hud-press shrink-0 h-11 px-3 rounded-xl bg-white/12 text-[13px] font-bold cursor-pointer">
+                  Продати · §{n * cropPrice(state, p.id)}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
       {COLLECTIONS.map((c) => {
         const list = FINDS.filter((d) => d.set === c.id);
         const have = list.filter((d) => album.includes(d.id)).length;

@@ -2,10 +2,13 @@
 import { CATALOG_MAP } from '../data/catalog';
 import { MEAL_RECIPES, recipeOf, type MealRecipeDef } from '../data/recipes';
 import type { GameState, HouseLayout, MealRecipeId, PlacedFurniture, ServedMealState, SimAction, SimCharacter } from '../types/game';
+import { BASKET, PRODUCE_MAP } from '../data/produce';
 import { finishedAction, withMood } from './dailyLife';
 import { enqueueSimActions, type SimulationStepResult } from './gameLogic';
 import { awayPlace } from './gameTime';
 import { getSimAgeGroup } from './lifecycle';
+import { without } from './finds';
+import { dishCost, foodName, ownFor } from './pantry';
 import { findWalkableInteractionSpot } from './pathfinding';
 
 /** Hours food keeps on the table and in the fridge */
@@ -31,7 +34,7 @@ export const isEdible = (m: ServedMealState | undefined): m is ServedMealState =
 export function favoriteDish(s: { id: string }): MealRecipeId {
   let h = 7;
   for (const c of s.id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const list = MEAL_RECIPES.filter((r) => !r.isBirthdayCake);
+  const list = MEAL_RECIPES.filter((r) => !r.isBirthdayCake && !r.late);
   return list[h % list.length].id;
 }
 
@@ -42,14 +45,19 @@ export function cookLock(s: SimCharacter, r: MealRecipeDef): string | null {
 }
 
 /** What somebody cooks of their own accord: fits the hour, not the same as last time, now and then a favourite of the family */
-export function pickDish(s: SimCharacter, sims: SimCharacter[], money: number, hour: number): MealRecipeDef {
+export function pickDish(s: SimCharacter, sims: SimCharacter[], money: number, hour: number, bag?: GameState['bag']): MealRecipeDef {
   const family = new Set(sims.filter((o) => !o.isVisitor && o.knowsDish).map(favoriteDish));
-  const list = MEAL_RECIPES.filter((r) => !r.isBirthdayCake && !cookLock(s, r) && r.cost <= money && (r.cost <= 12 || money > r.cost * 12));
+  const own = new Map(MEAL_RECIPES.map((r) => [r.id, ownFor(r, bag, true)]));
+  const list = MEAL_RECIPES.filter((r) => {
+    const cost = dishCost(r, own.get(r.id)!);
+    return !r.isBirthdayCake && !cookLock(s, r) && cost <= money && (cost <= 12 || money > cost * 12);
+  });
   const weight = (r: MealRecipeDef) =>
     (r.id === s.lastMeal?.id ? 0.1 : 1) *
     (hour >= 5 && hour < 11 ? (r.kind === 'breakfast' ? 5 : 0.4) : r.kind === 'breakfast' ? 0.3 : 1) *
     (r.kind === 'sweet' ? 0.25 : r.kind === 'festive' ? (hour >= 17 && hour < 22 ? 1 : 0.2) : 1) *
-    (family.has(r.id) ? 2 : 1);
+    (family.has(r.id) ? 2 : 1) *
+    (own.get(r.id)!.length ? 2 : 1);
   let roll = Math.random() * list.reduce((n, r) => n + weight(r), 0);
   for (const r of list) if ((roll -= weight(r)) <= 0) return r;
   return MEAL_RECIPES[0];
@@ -197,7 +205,7 @@ export function foodStep(prev: GameState, res: SimulationStepResult, dt: number)
   const now = nowOf(state);
   const minutes = Math.floor(now * 60) - Math.floor(nowOf(prev) * 60);
   const before = new Map(prev.sims.map((s) => [s.id, s]));
-  let { sims, house } = state;
+  let { sims, house, bag, money } = state;
   const put = (s: SimCharacter) => (sims = sims.map((o) => (o.id === s.id ? s : o)));
   const change = (id: string, patch: Partial<PlacedFurniture>) =>
     (house = { ...house, furniture: house.furniture.map((f) => (f.instanceId === id ? { ...f, ...patch } : f)) });
@@ -220,6 +228,33 @@ export function foodStep(prev: GameState, res: SimulationStepResult, dt: number)
         s = { ...s, carryingProp: null, currentAction: mine(s.currentAction) ? null : s.currentAction, actionQueue: s.actionQueue?.filter((a) => !mine(a)), ...(mine(s.currentAction) ? { path: [], targetX: s.x, targetZ: s.z } : {}) };
         put(s);
       }
+    } else if (done.hobbyKind === 'harvest_garden' && done.keepCrop) {
+      const crop = prev.house.furniture.find((o) => o.instanceId === done.furnitureId)?.gardenState;
+      const def = crop && PRODUCE_MAP[crop.crop];
+      if (!def || crop.progress < 100) continue;
+      bag = { ...bag, [def.id]: (bag?.[def.id] ?? 0) + BASKET };
+      events.push({ title: `${def.icon} ${def.name}: +${BASKET}`, subtitle: 'Свій урожай у сумці: страви з ним дешевші й смачніші', kind: 'reward' });
+    } else if (done.hobbyKind === 'cook_fridge' && done.own?.length && done.recipeId) {
+      // Somebody else may have used it up in the meantime: then it has to be bought after all
+      const recipe = recipeOf(done.recipeId);
+      const own = done.own.filter((i) => (bag?.[i] ?? 0) > 0);
+      for (const i of own) bag = without(bag, i);
+      if (own.length < done.own.length) {
+        money = Math.max(0, money - dishCost(recipe, own) + dishCost(recipe, done.own));
+        const fix = (a: SimAction) => (a.chainId === done.chainId ? { ...a, own } : a);
+        put({ ...s, currentAction: s.currentAction && fix(s.currentAction), actionQueue: s.actionQueue?.map(fix) });
+      }
+    } else if (done.hobbyKind === 'serve_meal' && done.own?.length && f?.servedMeal) {
+      const { servedMeal } = f;
+      change(f.instanceId, {
+        servedMeal: {
+          ...servedMeal,
+          own: done.own,
+          quality: servedMeal.quality === 'home' ? 'tasty' : 'chef',
+          hungerRestore: Math.min(100, servedMeal.hungerRestore + 8),
+        },
+      });
+      events.push({ title: `${servedMeal.dishName}: зі свого!`, subtitle: `${done.own.map(foodName).join(', ')} — смачніше за куплене`, kind: 'success' });
     } else if (done.id.startsWith('tidymeal_table_') && f?.servedMeal) {
       const { servedMeal } = f;
       change(f.instanceId, { servedMeal: undefined });
@@ -236,7 +271,7 @@ export function foodStep(prev: GameState, res: SimulationStepResult, dt: number)
         if (!s.knowsDish) events.push({ title: `${first(s)}: улюблена страва!`, subtitle: `${recipe.label} — тепер ви це знаєте`, kind: 'reward' });
         s = withMood({ ...s, knowsDish: true, needs: { ...s.needs, fun: Math.min(100, s.needs.fun + 15) } }, 'happy', 'Улюблена страва', now, 8);
       } else if (again < 3)
-        s = withMood(s, 'happy', meal?.quality === 'chef' ? 'Обід, як у ресторані' : done.leftover ? 'Ситий обід' : 'Смачний домашній обід', now, meal?.quality === 'chef' ? 7 : meal?.quality === 'tasty' ? 5 : 3);
+        s = withMood(s, 'happy', meal?.own?.length ? 'Страва зі свого врожаю' : meal?.quality === 'chef' ? 'Обід, як у ресторані' : done.leftover ? 'Ситий обід' : 'Смачний домашній обід', now, meal?.own?.length ? 8 : meal?.quality === 'chef' ? 7 : meal?.quality === 'tasty' ? 5 : 3);
       put(s);
     }
   }
@@ -280,6 +315,6 @@ export function foodStep(prev: GameState, res: SimulationStepResult, dt: number)
     }
   }
 
-  if (sims !== state.sims || house !== state.house) state = { ...state, sims, house };
+  if (sims !== state.sims || house !== state.house || bag !== state.bag || money !== state.money) state = { ...state, sims, house, bag, money };
   return state === res.state ? res : { ...res, state };
 }
