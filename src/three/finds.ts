@@ -220,6 +220,34 @@ export function buildFind(item: string): THREE.Group {
       put(new THREE.CylinderGeometry(0.016, 0.014, 0.025, 12), mat('#a9713f'), 0, 0.208, 0);
       break;
     }
+    case 'fish': {
+      // Every kind has its own build: long pike, flat bream, a catfish with whiskers
+      const [long, high, thick] = ({ bream: [0.115, 0.085, 0.03], carp: [0.125, 0.066, 0.045], pike: [0.15, 0.036, 0.032], catfish: [0.14, 0.045, 0.046], perch: [0.11, 0.055, 0.036] } as Record<string, [number, number, number]>)[item] ?? [0.1, 0.062, 0.036];
+      a.roughness = 0.35;
+      const y = 0.1;
+      const body = put(new THREE.SphereGeometry(1, 24, 16), a, 0, y, 0);
+      body.scale.set(long, high, thick);
+      const belly = put(new THREE.SphereGeometry(1, 20, 12), mat('#efe9d6', 0.4), 0, y - high * 0.16, 0);
+      belly.scale.set(long * 0.9, high * 0.86, thick * 0.97);
+      const tail = put(flat([[0, 0], [-0.075, 0.062], [-0.055, 0], [-0.075, -0.062]], 0.01), b, -long * 0.88, y, 0);
+      tail.scale.setScalar(0.75 + high * 5);
+      put(flat([[-0.05, 0], [-0.045, 0.035], [0.02, 0.028], [0.045, 0]], 0.008), b, item === 'pike' ? -long * 0.5 : 0, y + high * 0.86, 0);
+      for (const s of [-1, 1]) {
+        const fin = put(flat([[0, 0], [-0.045, -0.012], [-0.04, -0.034]], 0.006), b, long * 0.3, y - high * 0.3, s * thick * 0.92);
+        fin.rotation.y = s * 0.4;
+        put(new THREE.SphereGeometry(0.0105, 10, 8), mat('#fdf6d8', 0.3), long * 0.7, y + high * 0.2, s * thick * 0.62);
+        put(new THREE.SphereGeometry(0.006, 8, 6), mat('#141414', 0.2), long * 0.72, y + high * 0.2, s * (thick * 0.62 + 0.007));
+        if (item === 'catfish') put(new THREE.CylinderGeometry(0.0015, 0.004, 0.11, 6), b, long * 0.98, y - 0.035, s * 0.035).rotation.set(s * 0.6, 0, 0.5);
+      }
+      if (item === 'perch' || item === 'pike')
+        for (let i = 0; i < 4; i++) {
+          const stripe = put(new THREE.TorusGeometry(1, 0.09, 6, 20), mat(item === 'pike' ? d.color2 : '#4c5a26', 0.5), -long * 0.55 + i * long * 0.34, y, 0);
+          const k = Math.sqrt(1 - (-0.55 + i * 0.34) ** 2) * 0.985;
+          stripe.scale.set(thick * k, high * k, 0.05);
+          stripe.rotation.y = Math.PI / 2;
+        }
+      break;
+    }
     case 'pearl': {
       for (const s of [0, 1]) {
         const o = put(new THREE.SphereGeometry(0.09, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: d.color2, roughness: 0.5, side: THREE.DoubleSide }), 0, s ? 0.075 : 0.035, s ? -0.055 : 0);

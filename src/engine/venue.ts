@@ -8,9 +8,12 @@ import { neighbourSim, visitorIdOf } from './contacts';
 import { finishedAction, leavesWithin, withMood } from './dailyLife';
 import { enqueueSimActions, getRelationship, syncFriend, welcomeGuest, type SimulationStepResult } from './gameLogic';
 import { getSimAgeGroup } from './lifecycle';
+import { offeredNow } from './lake';
 import { LOT_GATE_CELL } from './lot';
 import { createNewSim, randomLook } from './newSim';
 import { findWalkableInteractionSpot } from './pathfinding';
+import { LAKE_ID } from './pool';
+import { seasonOf } from './seasons';
 import { FRIEND_STAGE, GUEST, isGuest } from './social';
 
 const GATE = { x: LOT_GATE_CELL.x + 0.5, z: LOT_GATE_CELL.z + 0.5 };
@@ -93,6 +96,48 @@ const JOBS: Record<VenueJob, { name: string; title: string; look: SimCharacter['
       shoeColor: '#f8fafc',
       outfitStyle: 'dress',
       pattern: 'stripes',
+      accessory: 'none',
+    },
+  },
+  beachbar: {
+    name: 'Марко',
+    title: 'Пляжний бар',
+    look: {
+      gender: 'male',
+      ageGroup: 'young_adult',
+      bodyBuild: 'average',
+      faceShape: 'round',
+      skinTone: '#c98a5e',
+      hairStyle: 'curly',
+      hairColor: '#2b1d14',
+      facialHair: 'none',
+      eyeColor: '#3d2a1c',
+      topColor: '#f2b632',
+      bottomColor: '#f8fafc',
+      shoeColor: '#c79a66',
+      outfitStyle: 'casual',
+      pattern: 'flowers',
+      accessory: 'none',
+    },
+  },
+  lifeguard: {
+    name: 'Дарина',
+    title: 'Рятувальниця',
+    look: {
+      gender: 'female',
+      ageGroup: 'young_adult',
+      bodyBuild: 'athletic',
+      faceShape: 'oval',
+      skinTone: '#e0ac82',
+      hairStyle: 'ponytail',
+      hairColor: '#d8b26a',
+      facialHair: 'none',
+      eyeColor: '#4a7ba6',
+      topColor: '#e2553d',
+      bottomColor: '#e2553d',
+      shoeColor: '#f8fafc',
+      outfitStyle: 'sporty',
+      hat: 'cap',
       accessory: 'none',
     },
   },
@@ -190,6 +235,22 @@ const PASTIMES: Record<VenueId, Pastime[]> = {
     { thing: 'kids_slide', act: 'slide_kids', seats: 2, who: 'kid' },
     { thing: 'sandbox', act: 'play_sand', seats: 2, who: 'kid' },
   ],
+  lake: [
+    { thing: LAKE_ID, act: 'swim_laps', seats: 3, who: 'grown' },
+    { thing: LAKE_ID, act: 'pool_tread', seats: 4 },
+    { thing: LAKE_ID, act: 'pool_jump', seats: 4 },
+    { thing: LAKE_ID, act: 'float_pool', seats: 4, who: 'grown' },
+    { thing: LAKE_ID, act: 'pool_edge', seats: 5 },
+    { thing: LAKE_ID, act: 'skate_lake', seats: 9 },
+    { thing: LAKE_ID, act: 'watch_lake', seats: 2, who: 'grown' },
+    { thing: 'sun_lounger', act: 'sunbathe', seats: 1, who: 'grown' },
+    { thing: 'beach_towel', act: 'sunbathe', seats: 1, who: 'grown' },
+    { thing: 'fishing_spot', act: 'fish_rod', seats: 1, who: 'grown' },
+    { thing: 'beach_castle', act: 'play_sand', seats: 2, who: 'kid' },
+    { thing: 'camp_fire', act: 'roast_marsh', seats: 2 },
+    { thing: 'camp_log', act: 'sit_log', seats: 2 },
+    { thing: 'picnic_table', act: 'picnic_chat', seats: 4 },
+  ],
 };
 
 const takenBy = (f: PlacedFurniture, sims: SimCharacter[], but: string) =>
@@ -201,10 +262,19 @@ const takenBy = (f: PlacedFurniture, sims: SimCharacter[], but: string) =>
 
 const pick = <T>(list: T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
 
-function pastimeAt(venue: VenueId, sim: SimCharacter, house: HouseLayout, sims: SimCharacter[]): SimAction | null {
+/** Nobody goes swimming in autumn, in the rain or at night, and nobody lies in the sun then */
+const forNow = (act: string, thing: string, g: GameState): boolean => {
+  if (!offeredNow(thing, act, g.day)) return false;
+  const bad = g.weather === 'rain' || g.weather === 'snow' || g.timeOfDay >= 20 || g.timeOfDay < 8;
+  if (act === 'sunbathe' || (thing === 'beach_castle' && act === 'play_sand')) return !bad && seasonOf(g.day) !== 'winter';
+  return thing !== LAKE_ID || !/^(swim|pool|float)/.test(act) || (!bad && seasonOf(g.day) !== 'autumn');
+};
+
+function pastimeAt(venue: VenueId, sim: SimCharacter, house: HouseLayout, g: GameState): SimAction | null {
   const kid = isKid(sim);
+  const { sims } = g;
   const options = PASTIMES[venue].flatMap((p) =>
-    p.who === (kid ? 'grown' : 'kid')
+    p.who === (kid ? 'grown' : 'kid') || !forNow(p.act, p.thing, g)
       ? []
       : house.furniture.filter((f) => f.catalogId === p.thing && takenBy(f, sims, sim.id).length < p.seats).map((f) => ({ p, f }))
   );
@@ -307,7 +377,7 @@ export function buskerAction(kind: 'tip' | 'listen', busker: SimCharacter): SimA
   };
 }
 
-export const TREAT_PRICE: Record<VenueId, number> = { cafe: 16, park: 12 };
+export const TREAT_PRICE: Record<VenueId, number> = { cafe: 16, park: 12, lake: 12 };
 export const treatAction = (to: SimCharacter, venueId: VenueId): SimAction => ({
   id: `soc_treat_${stamp()}`,
   label: `Пригостити (${first(to)})`,
@@ -401,7 +471,7 @@ export function enterVenue(state: GameState, id: VenueId, simIds: string[], frie
     const come = whoComes(next, next.sims);
     if (!come) break;
     next = come.state;
-    const act = pastimeAt(id, come.sim, house, next.sims);
+    const act = pastimeAt(id, come.sim, house, next);
     const at = act ? { x: act.targetX, z: act.targetZ, targetX: act.targetX, targetZ: act.targetZ } : {};
     const sim = { ...come.sim, ...at };
     next = { ...next, sims: [...next.sims, act ? enqueueSimActions(sim, [act], house, next.sims) : sim] };
@@ -647,7 +717,7 @@ function venueLife(state: GameState, dt: number): GameState {
     const treat = Math.random() < (venue.id === 'cafe' ? 0.55 : 0.18) ? pick(def.orders) : undefined;
     const act = treat
       ? orderActions(venue.id, treat, s, house, next.sims)
-      : [pastimeAt(venue.id, s, house, next.sims)].filter((a): a is SimAction => a !== null);
+      : [pastimeAt(venue.id, s, house, next)].filter((a): a is SimAction => a !== null);
     if (act.length) set(enqueueSimActions(s, act, house, next.sims));
   }
 

@@ -499,7 +499,7 @@ export interface Find {
   id: string;
   /** data/finds.ts */
   item: string;
-  at: 'home' | 'park';
+  at: 'home' | 'park' | 'lake';
   x: number;
   z: number;
   /** Hours since the start of the game */
@@ -1334,6 +1334,8 @@ export interface GameState {
   /** Everything ever found, and the full collections */
   album?: string[];
   albumsDone?: string[];
+  /** The heaviest fish so far */
+  fishRecord?: { item: string; kg: number; by: string };
   /** Something is burning */
   fire?: { furnitureId: string; x: number; z: number; power: number; since: number; firemenAt?: number; spread?: boolean };
   burglar?: { lastDay: number };

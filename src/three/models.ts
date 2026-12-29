@@ -14,6 +14,7 @@ import {
 import { shapeOf, shapeSize } from '../engine/pool';
 import { buildExtraFurniture } from './modelsExtra';
 import { buildPartyThing } from './partyModels';
+import { buildLake } from './lakeModel';
 import { buildPool } from './poolModel';
 import {
   getDynamicComputerScreenTexture,
@@ -27,6 +28,8 @@ import {
 export interface FurnitureDynamicState {
   /** Shape of a pool */
   pool?: PoolShape;
+  /** The lake in winter */
+  frozen?: boolean;
   easelState?: EaselPaintingState;
   gardenState?: GardenPlantState;
   computerState?: ComputerProjectState;
@@ -1714,6 +1717,12 @@ export function buildFurnitureModel(
       g.userData.pool = g.children[g.children.length - 1].userData.pool;
       // Only the water and the rim can be tapped, whatever the shape
       return g;
+    }
+
+    case 'venue_lake': {
+      const shape = dynamicState?.pool ?? shapeOf({ rotation: 0 });
+      const { w, d } = shapeSize(shape);
+      return buildLake(shape, w, d, Boolean(dynamicState?.frozen));
     }
 
     case 'patio_table': {

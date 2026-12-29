@@ -6,6 +6,9 @@ import { HouseLayout, PlacedFurniture, PoolShape } from '../types/game';
  * its corner (gridX, gridZ). Ladders, boards and slides stand on its edge, rings and mattresses float in it.
  */
 export const POOL_ID = 'outdoor_pool';
+/** The lake in town (data/venues.ts) is a very big one */
+export const LAKE_ID = 'venue_lake';
+export const isWater = (catalogId: string) => catalogId === POOL_ID || catalogId === LAKE_ID;
 export const POOL_CELL_PRICE = 70;
 /** Stand on dry ground with the front towards the water */
 export const POOL_EDGE_IDS = new Set(['pool_ladder', 'pool_board', 'pool_slide']);
@@ -51,7 +54,7 @@ export function shapeSize(shape: PoolShape): { w: number; d: number } {
 
 /** The cells a placed thing covers, whatever its shape */
 export function cellsOf(pf: PlacedFurniture): Cell[] {
-  if (pf.catalogId === POOL_ID)
+  if (isWater(pf.catalogId))
     return Object.keys(shapeOf(pf)).map((k) => {
       const c = parse(k);
       return { x: c.x + pf.gridX, z: c.z + pf.gridZ };
@@ -71,7 +74,7 @@ function boxCells(catalogId: string, gridX: number, gridZ: number, rotation: Rot
 export function waterCells(house: Pick<HouseLayout, 'furniture'>, ignoreId?: string): Map<string, PlacedFurniture> {
   const out = new Map<string, PlacedFurniture>();
   for (const pf of house.furniture) {
-    if (pf.catalogId !== POOL_ID || pf.instanceId === ignoreId) continue;
+    if (!isWater(pf.catalogId) || pf.instanceId === ignoreId) continue;
     for (const c of cellsOf(pf)) out.set(cellKey(c.x, c.z), pf);
   }
   return out;
@@ -100,7 +103,7 @@ export function poolAt(
 }
 
 export function poolOf(house: Pick<HouseLayout, 'furniture'>, pf: PlacedFurniture): PlacedFurniture | undefined {
-  if (pf.catalogId === POOL_ID) return pf;
+  if (isWater(pf.catalogId)) return pf;
   return isPoolThing(pf.catalogId) ? poolAt(waterCells(house), pf.catalogId, pf.gridX, pf.gridZ, pf.rotation) : undefined;
 }
 

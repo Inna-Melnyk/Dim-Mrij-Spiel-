@@ -1,8 +1,9 @@
-import type { HouseLayout, SimNeeds } from '../types/game';
+import type { HouseLayout, PoolShape, SimNeeds } from '../types/game';
+import { LAKE_ID } from '../engine/pool';
 import { buildHome, type HomePlan } from './homes';
 
 /** Places in town where the player is there together with the family */
-export type VenueId = 'cafe' | 'park';
+export type VenueId = 'cafe' | 'park' | 'lake';
 
 export interface VenueOrder {
   id: string;
@@ -15,7 +16,7 @@ export interface VenueOrder {
   color?: string;
 }
 
-export type VenueJob = 'barista' | 'vendor' | 'busker';
+export type VenueJob = 'barista' | 'vendor' | 'busker' | 'beachbar' | 'lifeguard';
 
 export interface VenueDef {
   id: VenueId;
@@ -27,6 +28,8 @@ export interface VenueDef {
   staff: Array<{ job: VenueJob; x: number; z: number; rot: number }>;
   /** Most strangers and neighbours at one time */
   crowd: number;
+  /** Row by row: s, r water (r: a round corner), anything else land */
+  water?: { x: number; z: number; rows: string[] };
 }
 
 const cafe: HomePlan = {
@@ -159,6 +162,57 @@ const park: HomePlan = {
   ],
 };
 
+const lake: HomePlan = {
+  name: 'Озеро',
+  wall: '#dcebee',
+  wallStyleId: 'cream',
+  roof: '#2b7f9c',
+  roofStyle: 'hip',
+  // The changing hut
+  rooms: [{ floor: 'emerald_tile', rects: [[12, 11, 2, 2]] }],
+  doors: ['h_12_11'],
+  windows: ['v_12_11'],
+  things: [
+    ['venue_pier', 9, 2, 0, '#a3764a'],
+    ['fishing_spot', 9, 2, 2, '#3f6d52'],
+    ['fishing_spot', 10, 2, 2, '#b5563c'],
+    ['fishing_spot', 10, 4, 1, '#3f5f8a'],
+    // The beach
+    ['beach_castle', -2, 9, 0, '#e0c288'],
+    ['sun_lounger', 1, 9, 2, '#38bdf8'],
+    ['beach_parasol', 2, 10, 0, '#e2553d'],
+    ['sun_lounger', 3, 9, 2, '#f59e0b'],
+    ['beach_towel', 6, 8, 2, '#8a6fc0'],
+    ['beach_parasol', 7, 9, 0, '#38a3d1'],
+    ['beach_towel', 8, 8, 2, '#e2553d'],
+    ['venue_tower', 12, 6, 2, '#f8fafc'],
+    ['venue_boat', -2, 6, 1, '#e2553d'],
+    ['venue_beachbar', 8, 12, 0, '#38a3d1'],
+    ['toilet_modern', 13, 12, 2, '#f8fafc'],
+    ['vanity_sink', 12, 12, 2, '#f1f5f9'],
+    ['ceiling_flush', 12, 11, 0, '#f8fafc'],
+    // Fire and tables on the grass
+    ['camp_fire', 1, 14, 0, '#8f8a83'],
+    ['camp_log', 0, 12, 0, '#6d4e35'],
+    ['camp_log', 0, 16, 2, '#6d4e35'],
+    ['camp_log', -1, 13, 1, '#6d4e35'],
+    ['picnic_table', 6, 15, 0, '#b8844c'],
+    ['picnic_table', 9, 15, 0, '#b8844c'],
+    ['outdoor_bench', 11, 9, 2, '#8c6239'],
+    ['venue_sign_lake', 6, 17, 0, '#2b7f9c'],
+    ['garden_lamp', 3, 13, 0, '#1f2937'],
+    ['garden_lamp', 5, 10, 0, '#1f2937'],
+    ['garden_lamp', 11, 7, 0, '#1f2937'],
+    ['garden_lamp', 12, 14, 0, '#1f2937'],
+    ['garden_tree', -2, 12, 0, '#6d9a52'],
+    ['garden_tree', -2, 17, 0, '#5f8f4a'],
+    ['garden_tree', 13, 15, 0, '#6d9a52'],
+    ['garden_tree', 11, 17, 0, '#5f8f4a'],
+    ['garden_hedge', 3, 17, 0, '#2f6f5e'],
+    ['garden_hedge', 8, 17, 0, '#2f6f5e'],
+  ],
+};
+
 export const VENUES: Record<VenueId, VenueDef> = {
   cafe: {
     id: 'cafe',
@@ -239,16 +293,46 @@ export const VENUES: Record<VenueId, VenueDef> = {
     ],
     crowd: 7,
   },
+  lake: {
+    id: 'lake',
+    plan: lake,
+    counter: 'venue_beachbar',
+    orders: [
+      { id: 'lemonade', label: 'Лимонад', icon: '🍋', price: 6, kind: 'drink', minutes: 15, needs: { fun: 14, energy: 8, comfort: 6, bladder: -6 } },
+      { id: 'beachcone', label: 'Морозиво', icon: '🍦', price: 6, kind: 'cone', minutes: 12, needs: { fun: 24, hunger: 10 } },
+      { id: 'corn', label: 'Гаряча кукурудза', icon: '🌽', price: 9, kind: 'eat', minutes: 15, needs: { hunger: 34, fun: 10 }, color: '#f6c531' },
+      { id: 'fishchips', label: 'Рибка з картоплею', icon: '🐟', price: 16, kind: 'eat', minutes: 25, needs: { hunger: 66, fun: 12, comfort: 6 }, color: '#d9a05b' },
+    ],
+    staff: [
+      { job: 'beachbar', x: 9.5, z: 11.45, rot: 0 },
+      { job: 'lifeguard', x: 11.5, z: 6.5, rot: Math.PI },
+    ],
+    crowd: 8,
+    water: {
+      x: -2,
+      z: -1,
+      // The gap is the jetty
+      rows: ['...rrrrrrrrrr...', '.rrrrrrrrrrrrrr.', 'rrrrrrrrrrssssrr', 'rrrrrrrrrrs..srr', 'rrrrrrrrrrr..rrr', 'rrrrrrrrrrr..rr.', '.rrrrrrrrrr..r..', '..rrrrrrrrr.....', '...rrrrr........'],
+    },
+  },
 };
 
 const built: Partial<Record<VenueId, HouseLayout>> = {};
 /** Always the same object, so the scene is not rebuilt while nothing changes */
-export const venueHouse = (id: VenueId): HouseLayout => (built[id] ??= buildHome(VENUES[id].plan, false));
+export const venueHouse = (id: VenueId): HouseLayout => (built[id] ??= build(id));
+function build(id: VenueId): HouseLayout {
+  const { plan, water } = VENUES[id];
+  const house = buildHome(plan, false);
+  if (!water) return house;
+  const pool: PoolShape = {};
+  water.rows.forEach((row, z) => [...row].forEach((c, x) => (c === 'r' || c === 's') && (pool[`${x},${z}`] = c)));
+  return { ...house, furniture: [{ instanceId: 'lake', catalogId: LAKE_ID, gridX: water.x, gridZ: water.z, rotation: 0, color: '#2b8fb0', pool }, ...house.furniture] };
+}
 
 const PREFIX = 'venue:';
 /** A place in town takes the slot of the home being visited */
 export const venueKey = (id: VenueId) => `${PREFIX}${id}`;
 export const venueOf = (visiting: string | null | undefined): VenueId | null => {
   const id = visiting?.startsWith(PREFIX) ? visiting.slice(PREFIX.length) : null;
-  return id === 'cafe' || id === 'park' ? id : null;
+  return id && id in VENUES ? (id as VenueId) : null;
 };

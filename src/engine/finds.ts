@@ -10,17 +10,20 @@ import { LOT, LOT_GATE_CELL } from './lot';
 import { buildNavGrid, findPathWorld, isCellWalkable } from './pathfinding';
 import { seasonOf } from './seasons';
 import { openSpot } from './toddler';
-import { venueKey } from '../data/venues';
+import { venueOf } from '../data/venues';
 
-const PER_YARD = 4;
-const PER_PARK = 6;
+const HOW_MANY: Record<Find['at'], number> = { home: 4, park: 6, lake: 7 };
 /** New ones turn up in the morning and in the afternoon */
 const slotOf = (day: number, h: number) => day * 2 + (h >= 14 ? 1 : h >= 6 ? 0 : -1);
 const BUTTERFLY_H = { from: 8, to: 20 };
 
 const nowOf = (g: Pick<GameState, 'day' | 'timeOfDay'>) => g.day * 24 + g.timeOfDay;
 const first = (s: { name: string }) => s.name.split(' ')[0];
-const placeOf = (g: GameState): Find['at'] | null => (!g.visitingFriendId ? 'home' : g.visitingFriendId === venueKey('park') ? 'park' : null);
+const placeOf = (g: GameState): Find['at'] | null => {
+  if (!g.visitingFriendId) return 'home';
+  const venue = venueOf(g.visitingFriendId);
+  return venue === 'park' || venue === 'lake' ? venue : null;
+};
 
 export const mayCollect = (s: SimCharacter) => !['newborn', 'infant', 'toddler'].includes(getSimAgeGroup(s));
 
@@ -58,17 +61,18 @@ function lawnSpots(house: HouseLayout): Array<{ x: number; z: number }> {
 
 function scatter(g: GameState, place: Find['at'], keep: Find[]): Find[] {
   const house = getActiveHouse(g);
-  const spots = lawnSpots(house);
+  // At the lake they are washed up on the sand
+  const spots = lawnSpots(house).filter((p) => place !== 'lake' || p.z < 12);
   const out = [...keep];
   const now = nowOf(g);
   const warm = seasonOf(g.day) !== 'winter' && g.weather !== 'rain';
-  for (let tries = 0; tries < 24 && out.length < (place === 'park' ? PER_PARK : PER_YARD) && spots.length; tries++) {
+  for (let tries = 0; tries < 24 && out.length < HOW_MANY[place] && spots.length; tries++) {
     const p = spots.splice(Math.floor(Math.random() * spots.length), 1)[0];
     if (out.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 2)) continue;
     if (!findPathWorld(house, LOT_GATE_CELL.x + 0.5, LOT_GATE_CELL.z + 0.5, p.x, p.z).length) continue;
     const r = Math.random();
     const day = g.timeOfDay >= BUTTERFLY_H.from - 2 && g.timeOfDay < BUTTERFLY_H.to - 1;
-    const def = r < 0.4 ? choose(g, ['stones', 'relics']) : r < 0.7 && warm && day ? choose(g, ['butterflies']) : choose(g, ['forest']);
+    const def = place === 'lake' ? choose(g, r < 0.18 ? ['stones', 'relics'] : ['lake']) : r < 0.4 ? choose(g, ['stones', 'relics']) : r < 0.7 && warm && day ? choose(g, ['butterflies']) : choose(g, ['forest']);
     if (!def) continue;
     out.push({
       id: `f${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`,
@@ -108,7 +112,7 @@ export const bagItems = (g: GameState) => FINDS.filter((d) => inBag(g, d.id) > 0
 /** Everything but one of each kind */
 export const sparesWorth = (g: GameState) => bagItems(g).reduce((n, d) => n + (inBag(g, d.id) - 1) * d.value, 0);
 
-const without = (bag: GameState['bag'], item: string, n = 1): GameState['bag'] => {
+export const without = (bag: GameState['bag'], item: string, n = 1): GameState['bag'] => {
   const next = { ...bag, [item]: (bag?.[item] ?? 0) - n };
   if (next[item] <= 0) delete next[item];
   return next;
@@ -127,7 +131,7 @@ export function sellSpares(g: GameState): GameState {
 }
 
 /** Puts a find into the bag and into the album; a full collection is rewarded once */
-function collect(g: GameState, item: string, who: SimCharacter, events: SimulationStepResult['events']): GameState {
+export function collect(g: GameState, item: string, who: SimCharacter, events: SimulationStepResult['events'], about?: string): GameState {
   const def = FIND_MAP[item];
   if (!def) return g;
   const fresh = !g.album?.includes(item);
@@ -136,7 +140,7 @@ function collect(g: GameState, item: string, who: SimCharacter, events: Simulati
   const all = FINDS.filter((d) => d.set === set.id);
   const have = all.filter((d) => next.album!.includes(d.id)).length;
   events.push({
-    title: `${set.icon} ${def.name}`,
+    title: `${set.icon} ${def.name}${about ? `, ${about}` : ''}`,
     subtitle: `${first(who)}: ${fresh ? `нове в колекції «${set.name}» · ${have}/${all.length}` : `ще одна знахідка · §${def.value}`}`,
     kind: fresh ? 'reward' : 'success',
   });

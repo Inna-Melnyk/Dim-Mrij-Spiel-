@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { COLLECTIONS, FIND_MAP, FINDS, RARITY } from '../data/finds';
 import { bagItems, findsHere, inBag, sparesWorth } from '../engine/finds';
+import { kgText } from '../engine/lake';
 import type { GameState } from '../types/game';
 import { FurnitureThumb } from '../ui/build/CatalogTile';
 
@@ -24,7 +25,7 @@ export const CollectionsPage: React.FC<Props> = ({ state, onSell, onSellSpares }
         <div className="text-[14px] font-extrabold">{count ? `У сумці: ${count}` : 'Сумка порожня'}</div>
         <p className="mt-0.5 text-[12px] leading-snug text-slate-300">
           {lying
-            ? `Зараз надворі є що шукати: ${lying}. Торкніться горбочка землі, метелика чи знахідки на траві.`
+            ? `Зараз надворі є що шукати: ${lying}. Торкніться горбочка землі, метелика чи знахідки на землі.`
             : 'Нові знахідки з’являються надворі вранці та після обіду.'}
         </p>
         {spares > 0 && (
@@ -50,6 +51,11 @@ export const CollectionsPage: React.FC<Props> = ({ state, onSell, onSellSpares }
               </span>
             </h3>
             <p className="mb-1.5 px-0.5 text-[12px] leading-snug text-slate-400">{have === list.length ? 'Колекцію зібрано' : `${c.where} · премія §${c.reward}`}</p>
+            {c.id === 'fish' && state.fishRecord && (
+              <p className="mb-1.5 px-0.5 text-[12px] font-bold text-amber-300">
+                🏆 Рекорд: {FIND_MAP[state.fishRecord.item]?.name}, {kgText(state.fishRecord.kg)} · {state.fishRecord.by}
+              </p>
+            )}
             <div className="grid grid-cols-6 gap-1.5">
               {list.map((d) => {
                 const seen = album.includes(d.id);

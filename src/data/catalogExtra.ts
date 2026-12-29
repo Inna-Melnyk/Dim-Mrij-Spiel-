@@ -257,6 +257,39 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
     act('feed_ducks', 'Годувати качок', 6, { fun: 34, comfort: 10, social: 6 }, 'idle'),
     act('watch_pond', 'Дивитися на воду', 5, { comfort: 22, fun: 12 }, 'idle'),
   ], [6, 4], TOWN_ONLY),
+  // The beach: some of it is nice in the garden too
+  item('beach_parasol', 'Пляжна парасоля', 'garden', 90, ['#38a3d1', '#e2553d', '#f2b632', '#34a37a'], 'Тінь для шезлонга, рушника чи дитячої пісочниці.', []),
+  item('beach_towel', 'Пляжний рушник', 'garden', 25, ['#38a3d1', '#e2553d', '#f2b632', '#8a6fc0'], 'Розстелити й ніжитися на сонці.', [
+    act('sunbathe', 'Засмагати', 6, { comfort: 34, energy: 20, fun: 22 }, 'sleep'),
+  ], [1, 2], { isWalkable: true }),
+  item('camp_fire', 'Вогнище', 'garden', 110, ['#8f8a83'], 'Живий вогонь у колі з каменів. Тут печуть маршмелоу й рибу.', [
+    act('roast_marsh', 'Підсмажити маршмелоу', 5, { hunger: 10, fun: 24, comfort: 8 }, 'idle'),
+    act('warm_fire', 'Погрітися', 5, { comfort: 28, fun: 8 }, 'idle'),
+  ]),
+  item('camp_log', 'Лавка з колоди', 'garden', 60, ['#6d4e35'], 'Сісти вдвох біля вогню.', [
+    act('sit_log', 'Посидіти', 5, { comfort: 24, fun: 14, social: 10 }, 'sit'),
+  ], [2, 1]),
+  item('venue_lake', 'Озеро', 'garden', 0, ['#2b8fb0'], 'Тепла вода, піщане дно й качки в затоці.', [
+    act('swim_laps', 'Плавати', 7, { fun: 56, hygiene: 32, energy: -10, comfort: 28 }, 'swim', { skillGain: { skill: 'fitness', xp: 44 }, statKey: 'workoutsDone' }),
+    act('pool_tread', 'Погратися у воді', 6, { fun: 44, hygiene: 14, energy: -6, social: 8 }, 'swim'),
+    act('pool_jump', 'Стрибати бомбочкою', 6, { fun: 58, hygiene: 14, energy: -12 }, 'swim', { skillGain: { skill: 'fitness', xp: 20 } }),
+    act('float_pool', 'Поніжитися на матраці', 6, { comfort: 22, fun: 18, hygiene: 6 }, 'swim'),
+    act('pool_edge', 'Помочити ноги', 6, { comfort: 18, fun: 14 }, 'sit'),
+    act('feed_ducks', 'Годувати качок', 6, { fun: 34, comfort: 10, social: 6 }, 'idle'),
+    act('skate_lake', 'Кататися на ковзанах', 6, { fun: 60, energy: -10, comfort: -4 }, 'play', { skillGain: { skill: 'fitness', xp: 36 }, statKey: 'workoutsDone' }),
+    act('watch_lake', 'Дивитися на озеро', 5, { comfort: 22, fun: 12 }, 'idle'),
+  ], [6, 4], TOWN_ONLY),
+  item('fishing_spot', 'Місце рибалки', 'garden', 0, ['#3f6d52'], 'Стільчик, вудка й відро. Найкраще клює зранку, ввечері та в дощ.', [
+    act('fish_rod', 'Рибалити', 9, { fun: 42, comfort: 14 }, 'sit'),
+  ], [1, 1], TOWN_ONLY),
+  item('beach_castle', 'Замок із піску', 'garden', 0, ['#e0c288'], 'П’ять веж і прапорець. Ще добудовується.', [
+    act('play_sand', 'Будувати замок', 6, { fun: 46, hygiene: -8 }, 'play', { skillGain: { skill: 'creativity', xp: 16 } }),
+  ], [2, 2], TOWN_ONLY),
+  item('venue_pier', 'Причал', 'garden', 0, ['#a3764a'], 'Дошки просто над водою.', [], [2, 5], { ...TOWN_ONLY, isWalkable: true }),
+  item('venue_beachbar', 'Пляжний бар', 'garden', 0, ['#38a3d1'], 'Лимонад, кукурудза, морозиво й рибка.', [], [3, 1], TOWN_ONLY),
+  item('venue_tower', 'Вежа рятувальника', 'garden', 0, ['#f8fafc'], 'Звідси видно все озеро.', [], [1, 1], TOWN_ONLY),
+  item('venue_boat', 'Човен', 'garden', 0, ['#e2553d', '#38a3d1'], 'Відпочиває на березі.', [], [1, 2], TOWN_ONLY),
+  item('venue_sign_lake', 'Вивіска озера', 'garden', 0, ['#2b7f9c'], 'Озеро Мрієва.', [], [2, 1], TOWN_ONLY),
   // Hired for a celebration at home (engine/party.ts)
   item('party_buffet', 'Святковий стіл', 'garden', 0, ['#f8fafc'], 'Канапки, фрукти й пунш для гостей.', [], [2, 1], TOWN_ONLY),
   item('party_speaker', 'Музика для свята', 'garden', 0, ['#1e293b'], 'Під неї танцюють гості.', [], [1, 1], TOWN_ONLY),

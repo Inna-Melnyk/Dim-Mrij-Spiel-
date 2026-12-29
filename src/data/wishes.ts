@@ -8,7 +8,7 @@ import { AGE_STAGE_META, getSimAgeGroup } from '../engine/lifecycle';
 import { isCouple } from '../engine/social';
 
 /** What a Sim has done over a lifetime. Counted in the simulation step. */
-export type TallyKey = 'meal' | 'painting' | 'garden' | 'workout' | 'book' | 'chat' | 'money' | 'skill';
+export type TallyKey = 'meal' | 'painting' | 'garden' | 'workout' | 'book' | 'chat' | 'money' | 'skill' | 'fish';
 
 export interface Wish {
   id: string;
@@ -281,12 +281,21 @@ export const WISHES: WishDef[] = [
     weight: (s, g) => (owns(g, 'piano', 'guitar', 'drum') ? 1.2 : 0),
   },
   {
+    id: 'fish',
+    how: 'Вудка на причалі: «Вийти в місто», «Озеро»',
+    icon: '🎣',
+    points: 60,
+    tally: 'fish',
+    label: () => 'Зловити рибу',
+    weight: (s, g) => (getSimAgeGroup(s) === 'toddler' ? 0 : s.tally?.fish || g.album?.length ? 0.8 : 0.35),
+  },
+  {
     id: 'swim',
-    how: 'Торкнутися басейну',
+    how: 'Басейн удома або озеро влітку',
     icon: '🏊',
     points: 45,
     actions: ['swim_laps', 'float_pool', 'pool_tread', 'pool_jump', 'pool_edge', 'swim_ladder', 'dive_board', 'ride_slide', 'ride_ring', 'lie_mattress'],
-    label: () => 'Поплавати в басейні',
+    label: () => 'Поплавати',
     weight: (s, g) => (owns(g, 'outdoor_pool') ? 1.2 : 0),
   },
   {

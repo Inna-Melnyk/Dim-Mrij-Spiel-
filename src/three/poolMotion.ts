@@ -1,9 +1,9 @@
 import { PlacedFurniture, PoolShape } from '../types/game';
-import { POOL_ID, shapeOf } from '../engine/pool';
+import { isWater, shapeOf } from '../engine/pool';
 import { BOARD, SLIDE_WAY, WATER_Y } from './poolModel';
 
 /** Everything a Sim does at a pool. The Sim itself stands on dry ground; the way into the water and back is drawn from here. */
-export const POOL_KINDS = /^(swim|float|tread|poolsit|pooljump|dive|poolslide|ringfloat)$/;
+export const POOL_KINDS = /^(swim|float|tread|poolsit|pooljump|dive|poolslide|ringfloat|skate)$/;
 
 type XZ = { x: number; z: number };
 /** Middle of a piece of the rim; n points to the water */
@@ -110,6 +110,8 @@ export interface Trip {
   splashed?: number;
   /** Is there water at this place? */
   wet(x: number, z: number): boolean;
+  /** Where people skate in winter: middle and radii */
+  rink?: XZ & { rx: number; rz: number };
   /** The way the head points while floating on the back */
   lie?: number;
 }
@@ -156,7 +158,7 @@ export function startTrip(kind: string, key: string, pool: PlacedFurniture, furn
   const [ox, oz] = [pool.gridX, pool.gridZ];
   const mates = others.filter((o) => o.pool === pool.instanceId);
   const turn = (furn.rotation * PI) / 2;
-  const own = furn.catalogId !== POOL_ID;
+  const own = !isWater(furn.catalogId);
   const long = furn.catalogId === 'pool_board' || furn.catalogId === 'pool_slide' || furn.catalogId === 'pool_mattress' ? 2 : 1;
   const [w, d] = furn.rotation % 2 ? [long, 1] : [1, long];
   const item = own
@@ -190,6 +192,23 @@ export function startTrip(kind: string, key: string, pool: PlacedFurniture, furn
     item,
     wet: (x, z) => plan.wet(x - ox, z - oz),
   };
+  if (kind === 'skate') {
+    // The widest ellipse of ice around the middle
+    const xs = plan.edges.map((q) => q.x);
+    const zs = plan.edges.map((q) => q.z);
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    let best = { x: (x0 + x1) / 2, z: (z0 + z1) / 2, rx: 0.5, rz: 0.5 };
+    for (let x = x0 + 1.5; x < x1; x += 0.5)
+      for (let z = z0 + 1.5; z < z1; z += 0.5)
+        for (let rx = 1.5; rx <= 5; rx += 0.5)
+          for (let rz = 1.5; rz <= rx; rz += 0.5) {
+            if (rx * rz <= best.rx * best.rz) continue;
+            const free = [...Array(48)].every((_, i) => plan.wet(x + cos((i * PI) / 24) * (rx + 0.6), z + sin((i * PI) / 24) * (rz + 0.6)));
+            if (free) best = { x, z, rx, rz };
+          }
+    trip.rink = { ...best, x: best.x + ox, z: best.z + oz };
+    return trip;
+  }
   const start = { x: trip.gate.x - ox, z: trip.gate.z - oz };
   // Everything else happens where the Sim can get to in a straight line through water
   const sees = (p: XZ) => {
@@ -358,6 +377,19 @@ function placeAt(trip: Trip, t: number, scale: number, seed: number, look?: XZ):
     const up = smooth(u / 0.36) * (1 - smooth((u - 0.64) / 0.36));
     return tilt(x, z, from + by * smooth((u - 0.3) / 0.4), up);
   };
+
+  if (kind === 'skate') {
+    // Off the bank and round and round on the ice, everybody the same way
+    const c = trip.rink!;
+    const r = 1 - 0.16 * ((seed * 0.73) % 1);
+    const from = Math.atan2((deck.z - c.z) / c.rz, (deck.x - c.x) / c.rx);
+    const a = from + 0.3 + ((seed * 1.9) % 1) * 1.5 + smooth(t / 3) * Math.max(0, t - 1) * (scale < 0.8 ? 0.36 : 0.46) * (0.9 + 0.2 * ((seed * 0.37) % 1));
+    const k = smooth(t / 3.2);
+    const [x, z] = [c.x + cos(a) * c.rx * r, c.z + sin(a) * c.rz * r];
+    const way = Math.atan2(-sin(a) * c.rx, cos(a) * c.rz);
+    const off = Math.atan2(sin(way - inwards), cos(way - inwards));
+    return place(mix(deck.x, x, k), mix(0.056, WATER_Y + 0.012, smooth(t / 0.8)), mix(deck.z, z, k), inwards + off * smooth((t - 0.6) / 2), 'skate', { exact: t > 3.2 });
+  }
 
   if (kind === 'poolsit') {
     if (t < 0.7) return place(deck.x, 0.056, deck.z, inwards, 'poolready', { phase: 0 });

@@ -5,6 +5,7 @@ import { gaitOf, gaitPlace, gatherToddlers, LEVEL_NOTE, toddlerMay, toddlerPace,
 import { ageAllows } from './ageRules';
 import { eatServedAction, foodStep, freePlates, leftoverActions, oldestLeftover, pickDish, storeMeal } from './food';
 import { findsStep } from './finds';
+import { lakeStep, offeredNow } from './lake';
 import { bedFits, bedFull, bedStep, bestBeds } from './beds';
 import { exchangeNumbers, leaveVenue, onlineFriends, venueStep } from './venue';
 import { partyStep } from './party';
@@ -983,7 +984,7 @@ export function getFurnitureFootprint(
 }
 
 /** Yard things that make no sense on the second floor */
-const GROUND_ONLY = /^(mailbox|trash_|lot_gate|garden_fountain|bbq_|tree_|apple_tree|sandbox|kids_slide|play_swing|festive_tree_big|venue_)/;
+const GROUND_ONLY = /^(mailbox|trash_|lot_gate|garden_fountain|bbq_|tree_|apple_tree|sandbox|kids_slide|play_swing|festive_tree_big|camp_fire|venue_)/;
 
 export function canPlaceFurniture(
   house: HouseLayout,
@@ -1875,7 +1876,7 @@ export interface SimulationStepResult {
 }
 
 /** Room for more than one at a time */
-const SHARED_SEATS = /bed_double|bed_queen|sofa|tv_|outdoor_pool|table|rug|fireplace|speaker/;
+const SHARED_SEATS = /bed_double|bed_queen|sofa|tv_|outdoor_pool|venue_lake|table|rug|fireplace|speaker/;
 /** Cribs and children's beds are not for grown-ups */
 const fitsAge = (catalogId: string, stage: string): boolean =>
   catalogId === 'baby_bassinet'
@@ -1935,7 +1936,7 @@ function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   const res = toddlersSpeak(prev, stepWorld(prev, realDtSec));
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  const out = bedStep(prev, findsStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt), dt));
+  const out = bedStep(prev, lakeStep(prev, findsStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt), dt), dt));
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   return { ...out, state: { ...out.state, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }
@@ -3618,7 +3619,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         if (!currentAction && pressing === 'social') approachSomebody();
         if (!currentAction) {
           const suits = (cid: string, ia: { id: string; needEffects: Partial<SimNeeds> }) =>
-            (ia.needEffects[pressing] ?? 0) > 15 && !(simStage === 'toddler' && pressing === 'hunger') && ageAllows(sim, cid, ia.id, true);
+            (ia.needEffects[pressing] ?? 0) > 15 && !(simStage === 'toddler' && pressing === 'hunger') && ageAllows(sim, cid, ia.id, true) && offeredNow(cid, ia.id, prev.day);
           const candidates = usable().furniture
             .map((pf) => ({ pf, item: CATALOG_MAP[pf.catalogId] }))
             .filter(

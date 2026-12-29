@@ -4,12 +4,12 @@ import { addContactShadow, addPart, makeCeramicMat, makeFabricMat, makeMetalMat,
 
 /** Things of the café, the park and the playground */
 
-type Hit = [number, number, number];
+export type Hit = [number, number, number];
 
-const rb = (w: number, h: number, d: number, r = 0.02) =>
+export const rb = (w: number, h: number, d: number, r = 0.02) =>
   new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
-const cyl = (rt: number, rl: number, h: number, seg = 16) => new THREE.CylinderGeometry(rt, rl, h, seg);
-const ball = (r: number, seg = 14) => new THREE.SphereGeometry(r, seg, Math.round(seg * 0.75));
+export const cyl = (rt: number, rl: number, h: number, seg = 16) => new THREE.CylinderGeometry(rt, rl, h, seg);
+export const ball = (r: number, seg = 14) => new THREE.SphereGeometry(r, seg, Math.round(seg * 0.75));
 const SKY = '#5b8db8';
 
 /** The way down the playground slide as distance along it and height */
@@ -22,7 +22,7 @@ export const KID_SLIDE: Array<[number, number]> = [
 ];
 
 /** A painted board: lettering on a canvas */
-function board(
+export function board(
   lines: Array<{ text: string; size: number; color?: string; y: number }>,
   w: number,
   h: number,
@@ -48,7 +48,7 @@ function board(
   return new THREE.MeshStandardMaterial({ map, roughness: 0.85 });
 }
 
-function signPost(g: THREE.Group, title: string, sub: string, paper: string, wood: THREE.Material): Hit {
+export function signPost(g: THREE.Group, title: string, sub: string, paper: string, wood: THREE.Material): Hit {
   addContactShadow(g, 1.9, 0.4);
   for (const x of [-0.82, 0.82]) addPart(g, rb(0.09, 1.62, 0.09, 0.02), wood, x, 0.81, 0);
   addPart(g, rb(1.92, 0.08, 0.16, 0.02), wood, 0, 1.64, 0);
@@ -67,7 +67,7 @@ function signPost(g: THREE.Group, title: string, sub: string, paper: string, woo
   return [1.9, 1.7, 0.4];
 }
 
-function duck(color: string): THREE.Group {
+export function duck(color: string): THREE.Group {
   const d = new THREE.Group();
   const body = makeStandard(color, 0.7);
   const b = addPart(d, ball(0.12), body, 0, 0.05, 0);

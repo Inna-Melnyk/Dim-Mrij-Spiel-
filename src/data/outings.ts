@@ -54,7 +54,7 @@ export const OUTINGS: OutingDef[] = [
     ],
   },
   {
-    id: 'lake', name: 'Озеро: риболовля', about: 'Улов можна продати', icon: '🎣', price: 0, minutes: 150, open: 5, close: 21,
+    id: 'lake', name: 'Озеро', about: 'Пляж, купання й риболовля', icon: '🏖️', price: 0, live: true, minutes: 90, open: 6, close: 22,
     needs: { fun: 42, social: 8, comfort: -5 }, bond: 5,
     events: [
       { text: 'Спійманий короп завбільшки з подушку', money: 85, mood: 'confident' },

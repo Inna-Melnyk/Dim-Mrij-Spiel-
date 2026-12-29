@@ -549,6 +549,7 @@ export function splitFamily(state: GameState, householdId: string, leaving: stri
     bag: undefined,
     album: undefined,
     albumsDone: undefined,
+    fishRecord: undefined,
     bedAskedFor: undefined,
     barredNote: undefined,
     housingChoice: undefined,

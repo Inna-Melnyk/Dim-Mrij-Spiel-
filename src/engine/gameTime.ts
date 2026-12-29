@@ -178,7 +178,7 @@ const MINUTES_BY_ID: Record<string, number> = {
   blow_candles: 15, eat_cake_slice: 12, mourn_memorial: 20, recall_memories: 15,
   admire_bassinet: 8, baby_feed: 14, baby_diaper: 10, baby_rock: 15, baby_coo: 10,
   baby_crib_rock: 12, baby_smile: 6, baby_tummy_time: 18, baby_first_food: 16,
-  cafe_sit: 30, swing_ride: 25, slide_kids: 25, play_sand: 40, feed_ducks: 15, watch_pond: 20,
+  cafe_sit: 30, swing_ride: 25, slide_kids: 25, play_sand: 40, feed_ducks: 15, watch_pond: 20, watch_lake: 20, fish_rod: 45, skate_lake: 40, sit_log: 30, admire_boat: 10,
   use_potty: 12, teach_walking: 30, teach_talking: 30, teach_potty: 20, teach_thinking: 30, teach_imagination: 30, soc_tod: 12,
   toddler_walk: 20, toddler_talk: 18, toddler_imagine: 20, toddler_potty: 12, toddler_blocks: 25,
   study_school_desk: 30, do_homework: 45, school_project: 65, help_homework: 35,
@@ -209,7 +209,7 @@ function realisticMinutes(action: SimAction): number | null {
   if (action.isWalkOnly || action.hobbyKind === 'change_look' || action.chainId) return null;
   if (action.hobbyKind === 'work_shift') return null; // runs until the level's closing hour (engine/gameLogic.ts)
   if (action.hobbyKind === 'daycare') return null; // until closing time
-  if (/^(repair|find|gift|craft|writing|mentor|pupil|book_[a-z]+|course_[a-z]+|clean|fire|steal|snowman|stumble|spy|lie_in|venue_[a-z]+|party_[a-z]+|mood_[a-z]+|pet_[a-z]+)_\d/.test(action.id)) return null; // set by engine/homeCare.ts and the menus
+  if (/^(repair|find|gift|fry|craft|writing|mentor|pupil|book_[a-z]+|course_[a-z]+|clean|fire|steal|snowman|stumble|spy|lie_in|venue_[a-z]+|party_[a-z]+|mood_[a-z]+|pet_[a-z]+)_\d/.test(action.id)) return null; // set by engine/homeCare.ts and the menus
   if (action.hobbyKind === 'outing') return null; // data/outings.ts
   if (action.hobbyKind === 'toddler_lesson') return null; // as long as the grown-up goes on (engine/toddler.ts)
   if (action.hobbyKind === 'phone_call') return 15;

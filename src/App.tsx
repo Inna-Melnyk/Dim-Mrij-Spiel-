@@ -97,7 +97,8 @@ import {
   setAutopay,
   usableHouse,
 } from './engine/homeCare';
-import { VENUES } from './data/venues';
+import { VENUES, type VenueId } from './data/venues';
+import { bites, fishToFry, fryAction, offeredNow } from './engine/lake';
 import { teenFamilyNodes, teenNodes, type TeenMenuActions } from './ui/teenMenu';
 import { decideAsk, pendingAsk, startTrip, unground } from './engine/teen';
 import { ageAllows, canCode, canLearn } from './engine/ageRules';
@@ -4721,11 +4722,12 @@ export default function App() {
     const going = cur.sims.filter((s) => simIds.includes(s.id) && !outingProblem(cur, s, place)).map((s) => s.id);
     if (cur.visitingFriendId || tripProblem(cur, place, going)) return;
     soundEngine.playTap();
-    if (placeId === 'cafe' || placeId === 'park') {
+    if (placeId in VENUES) {
+      const venueId = placeId as VenueId;
       // The player comes along: the scene changes to the place itself
       setEntering(place.name);
       window.setTimeout(() => {
-        const next = enterVenue(stateRef.current, placeId, going, friendId);
+        const next = enterVenue(stateRef.current, venueId, going, friendId);
         stateRef.current = next;
         setState(next);
         resetHomeUi();
@@ -5315,7 +5317,7 @@ export default function App() {
           };
         };
         const sortedInteractions = (list: FurnitureInteraction[]) =>
-          list.filter((ia) => !activeSim || !liveFurn || ageAllows(activeSim, liveFurn.catalogId, ia.id)).sort((a, b) => interactionGroup(a) - interactionGroup(b));
+          list.filter((ia) => !activeSim || !liveFurn || (ageAllows(activeSim, liveFurn.catalogId, ia.id) && offeredNow(liveFurn.catalogId, ia.id, state.day))).sort((a, b) => interactionGroup(a) - interactionGroup(b));
 
         const trouble = contextMenu.kind === 'furniture' && liveFurn ? outOfOrder(state, liveFurn) : null;
         const due = visiting ? 0 : billDue(state);
@@ -5399,7 +5401,9 @@ export default function App() {
             enqueueForSim(activeSim.id, actions);
             setContextMenu(null);
           };
-          if (liveTargetSim?.venueJob === 'busker') {
+          if (liveTargetSim?.venueJob === 'lifeguard') {
+            info = 'Стежить, щоб усі повернулися на берег';
+          } else if (liveTargetSim?.venueJob === 'busker') {
             nodes.push(
               { id: 'busker_listen', label: 'Послухати', hint: '20 хв', icon: '🎶', onSelect: () => order([buskerAction('listen', liveTargetSim)]) },
               { id: 'busker_tip', label: 'Кинути монету', hint: '−§5', icon: '🪙', locked: state.money < 5 ? 'Бракує грошей' : undefined, onSelect: () => order([buskerAction('tip', liveTargetSim)]) }
@@ -5782,6 +5786,22 @@ export default function App() {
               info = 'Для немовлят і малюків';
             }
           } else {
+            if (liveFurn.catalogId === 'fishing_spot') info = `Спіймано: ${activeSim.tally?.fish ?? 0} · клює ${bites(state) === 'good' ? 'чудово' : 'помірно'}`;
+            if (liveFurn.catalogId === 'camp_fire') {
+              const fish = fishToFry(state);
+              nodes.push({
+                id: 'fry_fish',
+                label: 'Посмажити рибу',
+                hint: fish ? `${fish.name} · 25 хв` : undefined,
+                title: 'Рибу беруть із сумки',
+                icon: '🐟',
+                locked: fish ? undefined : 'Немає риби',
+                onSelect: () => {
+                  enqueueForSim(activeSim.id, [fryAction(liveFurn, activeSim, activeHouse)]);
+                  setContextMenu(null);
+                },
+              });
+            }
             nodes.push(...sortedInteractions(liveItem.interactions).map((ia) => furnNode(fid, ia)));
           }
 
