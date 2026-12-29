@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addDish } from './dishes';
 import { followSeason } from './season';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
@@ -167,7 +168,8 @@ function addServedMealDisplay(
   meal: ServedMealState,
   y: number,
   x = 0,
-  z = 0
+  z = 0,
+  sidePlates = true
 ) {
   if (meal.servingsLeft <= 0) return;
   const plateMat = makeCeramicMat('#ffffff');
@@ -240,34 +242,14 @@ function addServedMealDisplay(
   }
 
   const rimMat = makeCeramicMat('#e2e8f0');
-  const foodMat = makeStandard(meal.color, 0.52, 0.04);
-  const herbMat = makeStandard('#4d7c0f', 0.65, 0.02);
-
+  const foodMat = makeStandard(meal.spoiled ? '#6f7a4c' : meal.color, 0.52, 0.04);
   // Main serving platter
   addPart(g, new THREE.CylinderGeometry(0.19, 0.14, 0.028, 22), plateMat, x, y + 0.014, z);
   addPart(g, new THREE.TorusGeometry(0.185, 0.01, 8, 22), rimMat, x, y + 0.028, z).rotation.x = Math.PI / 2;
 
-  // Portions arranged on platter (scales with servingsLeft)
-  const portions = Math.min(4, Math.max(1, meal.servingsLeft));
-  for (let i = 0; i < portions; i++) {
-    const ang = (i / Math.max(1, portions)) * Math.PI * 2 + 0.4;
-    const rad = portions === 1 ? 0 : 0.068;
-    const fx = x + Math.cos(ang) * rad;
-    const fz = z + Math.sin(ang) * rad;
-    const mound = addPart(
-      g,
-      new THREE.SphereGeometry(portions === 1 ? 0.088 : 0.062, 12, 10),
-      foodMat,
-      fx,
-      y + 0.048,
-      fz
-    );
-    mound.scale.set(1.15, 0.55, 1.05);
-  }
-  // Fresh green herb garnish on top
-  addPart(g, new THREE.DodecahedronGeometry(0.026, 0), herbMat, x, y + 0.085, z, false);
+  addDish(g, meal, x, y + 0.03, z);
   // Two side dining plates in front of chairs when servings > 1
-  if (meal.servingsLeft >= 2) {
+  if (sidePlates && meal.servingsLeft >= 2 && !meal.spoiled) {
     [-0.44, 0.44].forEach((px) => {
       addPart(g, new THREE.CylinderGeometry(0.125, 0.095, 0.02, 18), plateMat, x + px, y + 0.01, z + 0.2);
       const bite = addPart(g, new THREE.SphereGeometry(0.055, 10, 8), foodMat, x + px, y + 0.035, z + 0.2);
@@ -904,7 +886,7 @@ export function buildFurnitureModel(
       // Wooden cutting board ready for food prep
       addPart(g, new RoundedBoxGeometry(0.32, 0.024, 0.24, 2, 0.008), woodWarm, 0.18, 0.925, 0.08);
       if (dynamicState?.servedMeal) {
-        addServedMealDisplay(g, dynamicState.servedMeal, 0.915, 0.14, 0.1);
+        addServedMealDisplay(g, dynamicState.servedMeal, 0.915, 0.14, 0.1, false);
       }
       break;
     }

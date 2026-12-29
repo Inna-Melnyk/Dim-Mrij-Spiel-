@@ -3,6 +3,7 @@ import { computeRoomIds, roomIdAt } from './rooms';
 import { venueHouse, venueOf } from '../data/venues';
 import { gaitOf, gaitPlace, gatherToddlers, LEVEL_NOTE, toddlerMay, toddlerPace, toddlersSpeak, waitsForOther } from './toddler';
 import { ageAllows } from './ageRules';
+import { eatServedAction, foodStep, freePlates, leftoverActions, oldestLeftover, pickDish, storeMeal } from './food';
 import { bedFits, bedFull, bedStep, bestBeds } from './beds';
 import { exchangeNumbers, leaveVenue, onlineFriends, venueStep } from './venue';
 import { partyStep } from './party';
@@ -1688,6 +1689,7 @@ export function buildCookAndEatActions(
       durationSec: 3.0,
       elapsedSec: 0,
       needEffects: { fun: 4 },
+      skillGain: recipe.needsStove ? undefined : { skill: 'cooking', xp: recipe.xpReward },
       animation: 'cook',
       hobbyKind: 'cook_prep',
       recipeId: recipe.id,
@@ -1932,7 +1934,7 @@ function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   const res = toddlersSpeak(prev, stepWorld(prev, realDtSec));
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  const out = bedStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt)), dt));
+  const out = bedStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt));
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   return { ...out, state: { ...out.state, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }
@@ -2861,7 +2863,13 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
             if (table) {
               const mealQuality: 'home' | 'tasty' | 'chef' =
                 skills.cooking.level >= 7 ? 'chef' : skills.cooking.level >= 4 ? 'tasty' : 'home';
+              // What was still standing there goes into the fridge
+              if (table.servedMeal && !table.servedMeal.isBirthdayCake) {
+                const kept = storeMeal(houseFurniture, table.servedMeal);
+                if (kept.stored) kept.furniture.forEach((f, i) => f.leftovers !== houseFurniture[i].leftovers && (houseFurniture[i].leftovers = f.leftovers));
+              }
               table.servedMeal = {
+                cookedAt: currentDayTime,
                 recipeId: recipe.id,
                 dishName: recipe.label,
                 color: recipe.dishColor,
@@ -2890,7 +2898,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
             }
             carryingProp = null;
           } else if (currentAction.hobbyKind === 'eat_meal') {
-            if (!isVisiting && currentAction.furnitureId) {
+            if (!isVisiting && currentAction.furnitureId && !currentAction.leftover) {
               const table = houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId);
               if (table?.servedMeal) {
                 const nextServings = table.servedMeal.servingsLeft - 1;
@@ -2899,7 +2907,8 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
               }
             }
             carryingProp = null;
-            moodlets = appendMoodlet(moodlets, 'happy', 'Смачний домашній обід', currentDayTime, 4);
+            // How it tasted: engine/food.ts
+            if (isVisiting) moodlets = appendMoodlet(moodlets, 'happy', 'Смачний домашній обід', currentDayTime, 4);
             feedbacks.push(floatingText('eat', x, 2.0, z, `Смачно! +Ситість`, '#34d399'));
           }
 
@@ -3577,34 +3586,22 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         // Hungry Sim autonomously cooks real food (fridge -> prep -> stove -> table -> eat) or eats served meal!
         if (pressing === 'hunger' && !prev.venue) {
           const servedTable = usable().furniture.find(
-            (f) => f.servedMeal && f.servedMeal.servingsLeft > 0 && !f.servedMeal.candlesLit
+            (f) => f.servedMeal && !f.servedMeal.candlesLit && freePlates(f, prev.sims, sim.id) > 0
           );
           if (servedTable && servedTable.servedMeal && (simStage !== 'toddler' || toddlerMay(sim, 'dining_table'))) {
-            const spot = findWalkableInteractionSpot(navHouse, servedTable, x, z);
-            const eatAct: SimAction = {
-              id: `auto_eat_${Date.now()}`,
-              label: `Поїсти: ${servedTable.servedMeal.dishName}`,
-              furnitureId: servedTable.instanceId,
-              targetX: spot.x,
-              targetZ: spot.z,
-              durationSec: 5,
-              elapsedSec: 0,
-              needEffects: { hunger: servedTable.servedMeal.hungerRestore, comfort: 16 },
-              animation: 'eat',
-              hobbyKind: 'eat_meal',
-              recipeId: servedTable.servedMeal.recipeId,
-            };
+            const eatAct = eatServedAction(navHouse, servedTable, { ...sim, x, z }, true);
             const prep = prepareActionStart({ ...sim, x, z }, eatAct, navHouse, prev.sims);
             currentAction = prep.action;
             targetX = prep.targetX;
             targetZ = prep.targetZ;
             path = prep.path;
           } else if (getSimAgeGroup(sim) !== 'toddler') {
-            const availRecipes = MEAL_RECIPES.filter(
-              (r) => !r.isBirthdayCake && skills.cooking.level >= r.minSkill && r.cost <= money
-            );
-            const picked = availRecipes[Math.floor(Math.random() * availRecipes.length)] ?? MEAL_RECIPES[0];
-            const chain = buildCookAndEatActions(usable(), picked);
+            // Leftovers first, then something freshly cooked
+            const old = isVisiting ? null : oldestLeftover(usable());
+            const chain =
+              old && Math.random() < 0.8
+                ? leftoverActions(usable(), old.fridge, old.meal, { ...sim, x, z })
+                : buildCookAndEatActions(usable(), pickDish({ ...sim, skills }, prev.sims, money, timeOfDay));
             if (chain.length > 0) {
               const [first, ...rest] = chain;
               const prep = prepareActionStart({ ...sim, x, z }, first, navHouse, prev.sims);

@@ -4087,7 +4087,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           ? `${pf.computerState.projectType}:${pf.computerState.progress >= 100 ? 100 : Math.floor(pf.computerState.progress / 10) * 10}`
           : 'idle';
         const mealSig = pf.servedMeal
-          ? `${pf.servedMeal.recipeId}:${pf.servedMeal.servingsLeft}:${pf.servedMeal.color}:${pf.servedMeal.candlesLit ? 1 : 0}`
+          ? `${pf.servedMeal.recipeId}:${pf.servedMeal.servingsLeft}:${pf.servedMeal.color}:${pf.servedMeal.candlesLit ? 1 : 0}${pf.servedMeal.spoiled ? 'x' : ''}`
           : 'none';
         const hasMail =
           pf.catalogId === 'mailbox' && hasMailWaiting(pf.lastMailDay, p.day ?? 1, p.timeOfDay);
