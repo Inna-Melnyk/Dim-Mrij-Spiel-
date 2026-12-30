@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
   AppWindow,
@@ -164,17 +164,18 @@ const ROOF_COLORS: Array<{ hex: string; label: string }> = [
 
 /** Floor and wall families; their tab shows a little swatch of the family instead of a word. */
 const FLOOR_SUBS: Array<{ id: string; label: string; patterns: string[] }> = [
-  { id: 'wood', label: 'Паркет і ламінат', patterns: ['wood', 'herringbone', 'deck', 'parquet', 'plank'] },
-  { id: 'tile', label: 'Плитка', patterns: ['tile', 'checker', 'hexclay', 'ethnotile'] },
-  { id: 'stone', label: 'Камінь', patterns: ['stone', 'terracotta', 'terrazzo', 'cement'] },
-  { id: 'carpet', label: 'Ковролін і плетене', patterns: ['carpet', 'rush'] },
+  { id: 'wood', label: 'Паркет і ламінат', patterns: ['wood', 'herringbone', 'deck', 'parquet', 'plank', 'chevron', 'diagonal', 'inlay', 'cork'] },
+  { id: 'tile', label: 'Плитка', patterns: ['tile', 'checker', 'hexclay', 'ethnotile', 'claytile', 'folktile', 'medallion'] },
+  { id: 'stone', label: 'Камінь', patterns: ['stone', 'terracotta', 'terrazzo', 'pebble', 'cement'] },
+  { id: 'carpet', label: 'Ковролін і плетене', patterns: ['carpet', 'linen', 'rush', 'hemp'] },
 ];
 
 const WALL_SUBS: Array<{ id: string; label: string; patterns: string[] }> = [
-  { id: 'plaster', label: 'Фарба й штукатурка', patterns: ['plaster', 'clay'] },
-  { id: 'paper', label: 'Шпалери', patterns: ['stripes', 'botanical', 'arches'] },
-  { id: 'panel', label: 'Панелі й дерево', patterns: ['panel', 'wood', 'slats', 'flutes', 'wainscot'] },
-  { id: 'brick', label: 'Цегла й камінь', patterns: ['brick', 'stonewall', 'claybrick'] },
+  { id: 'plaster', label: 'Фарба й штукатурка', patterns: ['plaster', 'clay', 'rosettes', 'painted', 'mural'] },
+  { id: 'paper', label: 'Шпалери', patterns: ['stripes', 'botanical', 'arches', 'lozenges', 'stitchpaper'] },
+  { id: 'panel', label: 'Панелі й дерево', patterns: ['panel', 'wood', 'slats', 'flutes', 'wainscot', 'carvedslats', 'linenpanel', 'shingles', 'reed'] },
+  { id: 'folk', label: 'Етнопанелі', patterns: ['h_stitch', 'h_carved', 'h_two', 'h_ceramic', 'h_three', 'h_inlay', 'h_vytynanka', 'h_terra', 'h_frames', 'v_carved', 'v_stitch', 'v_two', 'v_ceramic', 'v_three', 'v_inlay', 'v_vytynanka', 'v_terra'] },
+  { id: 'brick', label: 'Цегла й камінь', patterns: ['brick', 'stonewall', 'claybrick', 'whitebrick'] },
   { id: 'tile', label: 'Плитка', patterns: ['subway', 'tile', 'relief'] },
 ];
 
@@ -420,6 +421,19 @@ export const BuildPanel: React.FC<Props> = (props) => {
     [cat, twoFloors, house.walls, house.floorTiles]
   );
   const [askRemove, setAskRemove] = useState(false);
+  // Pictures of the coverings are drawn one by one while the player looks around, not all when the tab opens
+  useEffect(() => {
+    const all = [...WALL_STYLES.map((w) => [w.pattern, w.color, w.trimColor] as const), ...FLOOR_STYLES.map((f) => [f.pattern, f.color, f.accentColor] as const)];
+    let i = 0;
+    const timer = window.setInterval(() => {
+      if (i >= all.length) window.clearInterval(timer);
+      else {
+        const [pattern, color, accent] = all[i++];
+        surfaceBackground(pattern, color, accent);
+      }
+    }, 60);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const owned = FURNITURE_CATALOG.filter(
     (item) =>

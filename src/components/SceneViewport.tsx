@@ -3226,8 +3226,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             const st = FLOOR_STYLES.find((f) => f.id === parsed.styleId) ?? FLOOR_STYLES[0];
             const texSet = getFloorTextureSet(st, so.maxAniso, parsed.colorOverride);
             const isGlossyTile = st.pattern === 'tile' || st.pattern === 'checker' || isGlazed(st.pattern);
-            const isWood = st.pattern === 'wood' || st.pattern === 'herringbone' || st.pattern === 'parquet' || st.pattern === 'plank';
-            const isCarpet = st.pattern === 'carpet';
+            const isWood = /^(wood|herringbone|parquet|plank|chevron|diagonal|inlay)$/.test(st.pattern);
+            const isCarpet = /^(carpet|linen|hemp)$/.test(st.pattern);
             mat = new THREE.MeshPhysicalMaterial({
               map: texSet.map,
               bumpMap: texSet.bumpMap,
@@ -3391,7 +3391,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             map: wallTexSet.map,
             bumpMap: wallTexSet.bumpMap,
             bumpScale:
-              /brick|stonewall|slats|flutes/.test(style.pattern)
+              /brick|stonewall|slats|flutes|shingles|reed|_carved|_three|_terra/.test(style.pattern)
                 ? 0.032
                 : style.pattern === 'subway'
                 ? 0.02
