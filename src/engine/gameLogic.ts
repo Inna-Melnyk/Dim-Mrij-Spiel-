@@ -13,6 +13,7 @@ import { outOfWater } from './swimming';
 import { crowdStep, sameRoom, talkSpot, together } from './company';
 import { isFine, turnedFine } from './finePlace';
 import { facesTaken, hasWall, isTv, isWallThing, shareCell } from './layers';
+import { CORNER_ID } from './corners';
 import { meetsWall, mendHouse } from './placement';
 import { renewVilla } from './villa';
 import { bathroomTaken, inTheWay, privacyStep, undisturbed } from './privacy';
@@ -4928,7 +4929,7 @@ export function decodeHouseBlueprint(code: string): HouseLayout | null {
     const base = createInitialGameState().house;
     const stamp = Date.now();
     const furniture: PlacedFurniture[] = data.f
-      .map((it, i) => [it, i] as const)
+      .map((it, i) => [Array.isArray(it) && (it[0] as string) === 'counter_diag' ? ([CORNER_ID, ...it.slice(1)] as unknown as BlueprintItem) : it, i] as const)
       .filter(([it]) => Array.isArray(it) && Boolean(CATALOG_MAP[it[0]]) && cell(it[1]) && cell(it[2]) && it[0] !== 'memorial_urn')
       .map(([[cid, gx, gz, rot, col, mf, pool, on, off], i]) => ({
         instanceId: `imp_${stamp}_${i}`,

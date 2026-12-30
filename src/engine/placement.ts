@@ -6,6 +6,7 @@
 import { CATALOG_MAP } from '../data/catalog';
 import type { HouseLayout, PlacedFurniture } from '../types/game';
 import { freePlaceFor } from './beds';
+import { CORNER_ID } from './corners';
 import { canPlaceFurniture, getEnclosedIndoorCells } from './gameLogic';
 import { cellsOf } from './pool';
 
@@ -90,6 +91,9 @@ export function mendHouse(from: HouseLayout): HouseLayout {
   // The yoga mats used to be a rug, and the rugs that look different were kinds of it
   if (house.furniture.some((f) => f.catalogId === 'rug_woven' && f.variant))
     house = { ...house, furniture: house.furniture.map((f) => (f.catalogId === 'rug_woven' && f.variant ? { ...f, catalogId: 'rug_cozy' } : f)) };
+  // The corner cupboard with the cut front did not meet its neighbours: it is a plain corner now
+  if (house.furniture.some((f) => f.variant === 'counter_diag'))
+    house = { ...house, furniture: house.furniture.map((f) => (f.variant === 'counter_diag' ? { ...f, catalogId: CORNER_ID, variant: undefined, servedMeal: undefined } : f)) };
   for (const f of house.furniture) {
     if (CATALOG_MAP[f.catalogId]?.isCeiling || !meetsWall(house, f)) continue;
     const turn = ([2, 1, 3] as const)

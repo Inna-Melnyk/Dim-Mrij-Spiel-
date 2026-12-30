@@ -308,7 +308,7 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
     { id: 'safe', label: 'Безпека й чистота', icon: ShieldCheck, items: ['smoke_detector', 'alarm_sensor', 'robot_vacuum'] },
   ],
   kitchen: [
-    { id: 'cabinets', label: 'Шафки', icon: Archive, items: ['kitchen_counter', 'kitchen_corner', 'kitchen_sink', 'kitchen_sink_corner', 'kitchen_island', 'kitchen_tall_cabinet'] },
+    { id: 'cabinets', label: 'Шафки', icon: Archive, items: ['kitchen_counter', 'counter_corner', 'kitchen_corner', 'kitchen_sink', 'kitchen_sink_corner', 'kitchen_island', 'kitchen_tall_cabinet'] },
     { id: 'upper', label: 'Верхні шафки', icon: PanelTop, items: ['cab_doors', 'cab_arch', 'cab_open', 'cab_glass', 'cab_corner', 'cab_corner_glass', 'cab_end', 'cab_jugs'] },
     { id: 'appliances', label: 'Техніка', icon: Refrigerator, items: ['kitchen_stove', 'fridge_smart', 'kitchen_dishwasher', 'microwave_cabinet', 'coffee_bar', 'decor_espresso', 'decor_kettle', 'decor_toaster', 'decor_microwave', 'decor_blender'] },
     { id: 'tables', label: 'Столи', icon: Utensils, items: ['table_round', 'table_round_big', 'table_square', 'table_rect', 'table_rect_long', 'table_marble', 'table_glass', 'dining_table', 'dining_table_long', 'cafe_table', 'cafe_set'] },

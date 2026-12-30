@@ -124,7 +124,8 @@ export const VARIANTS: Variant[] = [
   v('island_ethno', 'kitchen_island', 'Різьблений острів', 760, OAKS, 'Різьблені панелі та два стільці-сідла.', { cook: 6, decor: 4 }),
   // ---- Corner kitchen, stone tops and soft furniture (three/modelsFolk.ts) ----
   v('corner_stone', 'kitchen_corner', 'Кутова тумба з каменем', 620, OAKS, 'Дубові дверцята й мармурова стільниця з бортиком.', { cook: 6, decor: 4 }),
-  v('counter_diag', 'kitchen_counter', 'Діагональна тумба', 290, OAKS, 'Зрізаний кут і три шухляди: стає в куток або в кінець ряду.', { cook: 4, decor: 2 }),
+  v('counter_corner_stone', 'counter_corner', 'Кут для тумб із каменем', 240, OAKS, 'Мармуровий куток на одну клітинку для тумб із каменем.', { decor: 3 }),
+  v('counter_corner_white', 'counter_corner', 'Світлий кут для тумб', 160, ['#e7e5e4', '#3b7a6c', '#334155', '#d6b48c'], 'Куток на одну клітинку для простих кухонних тумб.', { decor: 1 }),
   v('counter_stone', 'kitchen_counter', 'Тумба з каменем', 320, OAKS, 'Три глибокі шухляди під мармуровою стільницею.', { cook: 5, decor: 3 }),
   v('sink_steel', 'kitchen_sink', 'Мийка в камені', 340, OAKS, 'Сталева чаша врівень із мармуром.', { hygiene: 6, decor: 2 }),
   v('stove_stone', 'kitchen_stove', 'Плита з духовкою «Камінь»', 1090, OAKS, 'Індукція в мармурі й велика сталева духовка.', { cook: 9, decor: 2 }),
