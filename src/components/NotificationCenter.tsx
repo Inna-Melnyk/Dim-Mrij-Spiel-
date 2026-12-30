@@ -16,10 +16,11 @@ const KIND_DOT: Record<NotificationToast['kind'], string> = {
 };
 
 /** Short, compact toasts in the top-right corner. They disappear on their own after a moment. */
-export const ToastStack: React.FC<{ toasts: NotificationToast[] }> = ({ toasts }) => {
+/** `beside`: the floor switch stands in the corner, so the notes keep to its left */
+export const ToastStack: React.FC<{ toasts: NotificationToast[]; beside?: boolean }> = ({ toasts, beside }) => {
   if (toasts.length === 0) return null;
   return (
-    <div className="fixed top-16 right-3 z-30 flex flex-col items-end gap-1.5 pointer-events-none">
+    <div className={`fixed top-16 z-30 flex flex-col items-end gap-1.5 pointer-events-none ${beside ? 'right-[60px]' : 'right-3'}`}>
       {toasts.map((t) => (
         <div
           key={t.id}

@@ -283,6 +283,8 @@ export class StreetLife {
 
   private drive() {
     const lane = pick(LANES);
+    // Two cars one behind the other would drive into each other
+    if (this.cars.some((c) => c.on && c.group.position.z === lane.z)) return;
     let car = this.cars.find((c) => !c.on);
     if (!car) {
       if (this.cars.length >= 3) return;
@@ -292,8 +294,6 @@ export class StreetLife {
       this.cars.push(car);
       this.group.add(model.group);
     }
-    // Two cars one behind the other would drive into each other
-    if (this.cars.some((c) => c.on && c.group.position.z === lane.z)) return;
     Object.assign(car, { dir: lane.dir, speed: rnd(7, 9.5), heard: false, on: true });
     car.group.visible = true;
     car.group.rotation.y = lane.dir > 0 ? Math.PI : 0;

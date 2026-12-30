@@ -435,6 +435,20 @@ function applyMaterialFinish(
 /**
  * Builds high-realism beveled PBR 3-12 part procedural 3D furniture models grounded at y = 0.
  */
+/** Flames of a fireplace: colour, glow, brightness, radius, height and where they stand. Out of sight until it is lit */
+function addFire(g: THREE.Group, flames: Array<[string, string, number, number, number, number, number, number]>): THREE.Group {
+  const fire = new THREE.Group();
+  for (const [color, emissive, emissiveIntensity, r, h, x, y, z] of flames) {
+    // Flames grow from their foot
+    const cone = new THREE.ConeGeometry(r, h, 10).translate(0, h / 2, 0);
+    addPart(fire, cone, makeStandard(color, 0.2, 0, { emissive, emissiveIntensity }), x, y, z, false).userData.flame = true;
+  }
+  fire.visible = false;
+  g.add(fire);
+  g.userData.fire = fire;
+  return fire;
+}
+
 export function buildFurnitureModel(
   catalogId: string,
   primaryColor: string,
@@ -655,9 +669,10 @@ export function buildFurnitureModel(
       addPart(g, new THREE.BoxGeometry(0.96, 0.68, 0.42), makeStandard('#181615', 0.92, 0.08), 0, 0.46, 0.09);
       const log1 = addPart(g, new THREE.CylinderGeometry(0.055, 0.06, 0.56, 10), woodDark, 0, 0.2, 0.14);
       log1.rotation.z = Math.PI / 2;
-      const flame1 = makeStandard('#f97316', 0.2, 0, { emissive: '#fb923c', emissiveIntensity: 1.4 });
-      addPart(g, new THREE.ConeGeometry(0.13, 0.34, 10), flame1, -0.1, 0.36, 0.12, false);
-      addPart(g, new THREE.ConeGeometry(0.1, 0.28, 10), makeStandard('#facc15', 0.2, 0, { emissive: '#fde047', emissiveIntensity: 1.5 }), 0.08, 0.34, 0.14, false);
+      addFire(g, [
+        ['#f97316', '#fb923c', 1.4, 0.13, 0.34, -0.1, 0.19, 0.12],
+        ['#facc15', '#fde047', 1.5, 0.1, 0.28, 0.08, 0.2, 0.14],
+      ]);
       break;
     }
 
@@ -1541,34 +1556,13 @@ export function buildFurnitureModel(
       logA.rotation.z = Math.PI / 2;
       const logB = addPart(g, new THREE.CylinderGeometry(0.048, 0.052, 0.48, 10), woodDark, 0.04, 0.27, 0.12);
       logB.rotation.set(0.18, 0.3, Math.PI / 2);
-      // Warm glowing embers + layered flames
-      addPart(
-        g,
-        new THREE.BoxGeometry(0.7, 0.04, 0.24),
-        makeStandard('#ea580c', 0.3, 0, { emissive: '#f97316', emissiveIntensity: 1.5 }),
-        0,
-        0.16,
-        0.13,
-        false
-      );
-      addPart(
-        g,
-        new THREE.ConeGeometry(0.14, 0.38, 10),
-        makeStandard('#f97316', 0.2, 0, { emissive: '#fb923c', emissiveIntensity: 1.55 }),
-        -0.12,
-        0.4,
-        0.13,
-        false
-      );
-      addPart(
-        g,
-        new THREE.ConeGeometry(0.11, 0.32, 10),
-        makeStandard('#facc15', 0.2, 0, { emissive: '#fde047', emissiveIntensity: 1.65 }),
-        0.09,
-        0.37,
-        0.15,
-        false
-      );
+      // Grey ash; embers and flames only while the fire burns
+      addPart(g, new THREE.BoxGeometry(0.7, 0.03, 0.24), makeStandard('#57534e', 0.95, 0), 0, 0.15, 0.13, false);
+      const fire = addFire(g, [
+        ['#f97316', '#fb923c', 1.55, 0.14, 0.38, -0.12, 0.21, 0.13],
+        ['#facc15', '#fde047', 1.65, 0.11, 0.32, 0.09, 0.21, 0.15],
+      ]);
+      addPart(fire, new THREE.BoxGeometry(0.7, 0.04, 0.24), makeStandard('#ea580c', 0.3, 0, { emissive: '#f97316', emissiveIntensity: 1.5 }), 0, 0.16, 0.13, false);
       // Mantlepiece decor (vase + framed art)
       addPart(g, new THREE.CylinderGeometry(0.06, 0.085, 0.22, 16), whiteCeramic, -0.58, 1.5, 0.02);
       addPart(g, new THREE.CylinderGeometry(0.035, 0.035, 0.14, 12), brassMat, 0.56, 1.46, 0.06);

@@ -67,14 +67,14 @@ import { seasonOf } from '../engine/seasons';
 import { cellsOf, isPoolThing, isWater, LAKE_ID, POOL_CELL_PRICE, POOL_ID, poolOf, shapeOf, snapToPool, strokeCells, waterCells, type PoolStroke } from '../engine/pool';
 import { buildMattress, flatGeometry, outlineOf, Splashes, tickPool, WATER_Y, type PoolCorner } from '../three/poolModel';
 import { kidSlidePlace } from '../three/venueModels';
-import { buildRoofSection, chimneySection } from '../three/roofs';
+import { buildRoofSection, chimneySection, roofJoins } from '../three/roofs';
 import { roofCoversRoom } from '../engine/roofSupport';
 import { edgesTaken } from '../engine/placement';
 import { tickLake } from '../three/lakeModel';
 import { climbOut, POOL_KINDS, poolPlace, startTrip, type PoolPlace, type Trip } from '../three/poolMotion';
 import { getUiPrefs } from '../ui/uiPrefs';
 import { createRoomLightMask } from '../three/roomLightMask';
-import { ALWAYS_ON_AT_NIGHT_IDS, SWITCHABLE_LIGHT_IDS } from '../data/lighting';
+import { ALWAYS_ON_AT_NIGHT_IDS, FIREPLACE_IDS, SWITCHABLE_LIGHT_IDS } from '../data/lighting';
 import { CATALOG_MAP, FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
 import { faceAt, freeFaces, sortPictures, sourceArt } from '../engine/gallery';
 import type { PictureSource, WallFace } from '../engine/gallery';
@@ -3827,6 +3827,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               ridge: getOpeningMat(roofHex, 0.76, 0.66),
               fascia: sec.color ? getOpeningMat(roofHex, 0.76, 0.66) : fasciaMat,
               porch: !roofCoversRoom(p.house, sec),
+              joins: roofJoins(p.house, allRoofs, sec, sec.shape ?? globalRoofStyle),
               chimney: sec === largest ? chimneyMat : undefined,
               gable: (orient, atMin) => {
                 if (sec.gable) return { material: getWallFaceMat('wood_slats', sec.gable), faces: [] };
@@ -4170,6 +4171,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const activeDeskIds = new Set<string>();
       const rockingCribIds = new Set<string>();
       const busyFurniture = new Map<string, Kind>();
+      const warmedAt = new Set<string>();
       const riddenIds = new Set<string>();
       const easelTurn = new Map<string, number>();
       // Who is being talked to, hugged…: they answer with their own movement
@@ -4541,6 +4543,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const hd = (turned ? fp.w : fp.d) / 2;
           const isBedLike = cid.startsWith('bed_');
           busyFurniture.set(activeFurn.instanceId, kind);
+          if (/^(warm_|roast_|comfort_)/.test(sim.currentAction?.id ?? '')) warmedAt.add(activeFurn.instanceId);
 
           // The first place nobody else has taken
           const takeSlot = (id: string, count: number) => {
@@ -5251,11 +5254,25 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           fEntry.group.rotation.z += (targetRockZ - fEntry.group.rotation.z) * limbDamp;
         }
         const busy = busyFurniture.get(fid);
+        // A fire burns when the player lit it, or while somebody warms up or roasts something at it
+        let burning = 0;
+        if (furnObj && FIREPLACE_IDS.has(furnObj.catalogId)) {
+          const target = furnObj.lightMode === 'on' || warmedAt.has(fid) ? 1 : 0;
+          const cur = (ud.burning as number | undefined) ?? target;
+          burning = Math.abs(target - cur) < 0.01 ? target : cur + (target - cur) * lightFade * 0.5;
+          ud.burning = burning;
+          const fire = ud.fire as THREE.Group;
+          fire.visible = burning > 0.02;
+          if (fire.visible)
+            fire.children.forEach((m, i) => {
+              if (m.userData.flame) m.scale.set(burning, burning * (1 + 0.16 * Math.sin(elapsed * (7 + i * 2.3) + i * 2)), burning);
+            });
+        }
         if (furnObj) {
           const { x, z } = fEntry.group.position;
           const c = furnObj.catalogId;
           if (c === 'garden_fountain') sceneSound.loop(`thing ${fid}`, 'fountain', 0.6, { x, z });
-          else if (c === 'fireplace_hygge' || c === 'living_fireplace' || c === 'camp_fire') sceneSound.loop(`thing ${fid}`, 'fire', 0.7, { x, z });
+          else if (burning > 0.3 || c === 'camp_fire') sceneSound.loop(`thing ${fid}`, 'fire', 0.7, { x, z });
           else if (c === 'bbq_grill' && busy) sceneSound.loop(`thing ${fid}`, 'fire', 0.5, { x, z });
           else if (activeTvIds.has(fid)) sceneSound.tv(fid, { x, z });
           if (p.fire?.furnitureId === fid) sceneSound.fire({ x, z }, p.house.furniture.some((f) => f.catalogId === 'smoke_detector'));
@@ -5351,14 +5368,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           pushFixtureLight(fx, 0.94, fz, 0xffd18c, 2.8 * lp, 4.8, 1.85, 9);
         } else if (cid === 'table_lamp') {
           pushFixtureLight(fx, 0.62, fz, 0xffdc9e, 2.6 * lp, 4.6, 1.85, 9);
-        } else if (cid === 'fireplace_hygge' || cid === 'living_fireplace') {
+        } else if (FIREPLACE_IDS.has(cid)) {
+          if (burning < 0.02) continue;
           const flicker = Math.sin(elapsed * 7.3 + fx) * 0.28 + Math.sin(elapsed * 13.7 + fz) * 0.14;
           pushFixtureLight(
             fx + sinR * 0.36,
             0.58,
             fz + cosR * 0.36,
             0xff9436,
-            (3.1 + flicker) * (0.25 + lampPower * 0.88),
+            (3.1 + flicker) * (0.25 + lampPower * 0.88) * burning,
             5.8,
             1.8,
             10
