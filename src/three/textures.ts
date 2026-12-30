@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { drawFloor, drawWall } from './coverings';
+import { drawFloor, drawWall, keepsTrim } from './coverings';
 import { drawPainting, PaintingLook, PaintingStage, paintingKey } from './paintings';
 import { FloorStyle, ProgrammingProjectTypeId, WallStyle } from '../types/game';
 
@@ -406,7 +406,8 @@ export function getWallTextureSet(
     };
   }
 
-  const own = drawWall(style.pattern, { base: baseColor, accent: style.pattern === 'wainscot' ? style.trimColor : trimColor, rand: seededRand(style.id.length * 977 + 5) }, style.pattern === 'wainscot' ? style.trimColor : trimColor);
+  const trim = keepsTrim(style.pattern) ? style.trimColor : trimColor;
+  const own = drawWall(style.pattern, { base: baseColor, accent: trim, rand: seededRand(style.id.length * 977 + 5) }, trim);
   if (own) {
     const map = finalizeColorTexture(own.map, maxAniso);
     const bumpMap = textureCache.get(keyBump) ?? finalizeDataTexture(own.bump, maxAniso);

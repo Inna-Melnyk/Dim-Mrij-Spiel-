@@ -1011,7 +1011,17 @@ export type FloorPattern =
   | 'terrazzo'
   | 'cement'
   | 'ethnotile'
-  | 'rush';
+  | 'rush'
+  | 'chevron'
+  | 'diagonal'
+  | 'claytile'
+  | 'folktile'
+  | 'medallion'
+  | 'hemp'
+  | 'linen'
+  | 'cork'
+  | 'inlay'
+  | 'pebble';
 
 export interface FloorStyle {
   id: string;
@@ -1038,7 +1048,34 @@ export type WallPattern =
   | 'flutes'
   | 'relief'
   | 'wainscot'
-  | 'claybrick';
+  | 'claybrick'
+  | 'h_carved'
+  | 'h_stitch'
+  | 'h_two'
+  | 'h_ceramic'
+  | 'h_three'
+  | 'h_inlay'
+  | 'h_vytynanka'
+  | 'h_terra'
+  | 'h_frames'
+  | 'v_carved'
+  | 'v_stitch'
+  | 'v_two'
+  | 'v_ceramic'
+  | 'v_three'
+  | 'v_inlay'
+  | 'v_vytynanka'
+  | 'v_terra'
+  | 'carvedslats'
+  | 'lozenges'
+  | 'linenpanel'
+  | 'whitebrick'
+  | 'rosettes'
+  | 'painted'
+  | 'reed'
+  | 'mural'
+  | 'shingles'
+  | 'stitchpaper';
 
 export interface WallStyle {
   id: string;
