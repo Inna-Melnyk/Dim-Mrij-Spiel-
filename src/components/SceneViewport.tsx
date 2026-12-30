@@ -9,6 +9,7 @@ import { TwoFingers } from '../three/twoFingers';
 import { WeatherFx, type WeatherFrame } from '../three/weatherFx';
 import { hasUmbrella, isFrosty, isHot, puddlesLeft, puddleSpots } from '../engine/weather';
 import { FindsLayer } from '../three/finds';
+import { Fireworks } from '../three/fireworks';
 import { Garlands } from '../three/garlands';
 import { Confetti } from '../three/partyModels';
 import { musicAt } from '../engine/party';
@@ -216,6 +217,12 @@ interface SceneViewportProps {
   party?: GameState['party'];
   /** Garlands hang in the rooms today */
   garlands?: boolean;
+  /** A celebration away from home: music from the loudspeaker there */
+  festive?: boolean;
+  /** Fireworks in the sky */
+  salute?: boolean;
+  /** One of the town's holidays: people on the street are dressed up */
+  holiday?: boolean;
   /** The camera glides here whenever `n` changes */
   lookHere?: { x: number; z: number; n: number };
   /** Unpaid bill: no lamp shines */
@@ -1187,6 +1194,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const confetti = new Confetti();
     const garlands = new Garlands();
     scene.add(garlands.group);
+    const fireworks = new Fireworks();
+    scene.add(fireworks.points);
     const glide = { n: 0, until: 0 };
     scene.add(confetti.mesh);
     const snowfall = new Snowfall();
@@ -2987,7 +2996,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       gateVehicles.update(p.sims, p.speed, nightFactor);
       const weather = p.weather ?? 'sunny';
       const sky = { day: p.day ?? 1, timeOfDay: p.timeOfDay, weather, puddlesUntil: p.puddlesUntil };
-      street.update(p.mode === 'live' ? dt : 0, elapsed, { people: p.passers ?? NOBODY, night: nightFactor, hour: h, weather, frost: isFrosty(sky), speed: p.speed });
+      street.update(p.mode === 'live' ? dt : 0, elapsed, { people: p.passers ?? NOBODY, night: nightFactor, hour: h, weather, frost: isFrosty(sky), speed: p.speed, holiday: Boolean(p.holiday) });
       petActors.upstairs = upper.visible;
       petActors.climb = (x, z) => climbedTo(p.house, x, z);
       petActors.update(p.pets, p.speed === 0 ? 0 : dt, elapsed);
@@ -3005,10 +3014,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const at = p.party?.altar && !(p.party.done.ceremony ?? 0) ? p.party.altar : p.party?.floor;
         confetti.update(p.party?.confetti, at?.x ?? 0, at?.z ?? 0, elapsed);
         // Music plays the whole evening, and falls silent for the vows
-        const music = p.party && !/^(ceremony|toast)$/.test(p.party.scene?.id ?? '') ? musicAt(p.house) : null;
+        const music = p.festive || (p.party && !/^(ceremony|toast)$/.test(p.party.scene?.id ?? '')) ? musicAt(p.house) : null;
         if (music) sceneSound.radio('party', music);
       }
       garlands.update(Boolean(p.garlands), p.house.walls, p.house.floorTiles, tallWalls, so.wallSig);
+      fireworks.update(Boolean(p.salute) && p.speed > 0, elapsed, camera, controls.target);
       homeEffects.setSnowman(p.house.snowman);
       findsLayer.update(p.finds ?? NO_FINDS, elapsed, camera);
       homeEffects.update(p.house.mess, p.fire, elapsed, upper.visible);
@@ -5650,6 +5660,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         } else if (cid === 'camp_fire') {
           if (burning < 0.02) continue;
           pushFixtureLight(fx, 0.7, fz, 0xff9a3d, burning * (0.5 + lampPower * 3.4) * (1 + 0.12 * Math.sin(elapsed * 11) + 0.08 * Math.sin(elapsed * 23)), 6, 1.6, 9);
+        } else if (cid === 'venue_flags') {
+          // A whole rope of little lights: wide and soft
+          pushFixtureLight(fx, 2.5, fz, 0xffcf8a, 7 * lp, 8.5, 1.3, 12);
         } else if (cid === 'festive_tree') {
           pushFixtureLight(fx, 1.15, fz, 0xfde68a, 1.9 * lampPower, 4.2, 1.85, 7);
         } else if (cid === 'sconce_brass') {

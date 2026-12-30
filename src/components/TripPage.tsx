@@ -99,8 +99,10 @@ export const TripPage: React.FC<Props> = ({ state, activeSim, onGo }) => {
           </span>
         </span>
       </button>
-      {holidayOn(state.day)?.id === 'lake' && (place.id === 'park' || place.id === 'lake') && (
-        <p className="px-1 text-[12px] text-amber-300">Свято озера: сьогодні тут особливо весело</p>
+      {holidayOn(state.day) && place.live && (
+        <p className="px-1 text-[12px] text-amber-300">
+          {holidayOn(state.day)!.icon} {holidayOn(state.day)!.name}: музика, частування й танці, о 20:30 салют
+        </p>
       )}
       <div>
         <h3 className="mb-1.5 px-0.5 text-xs font-bold text-slate-400">Хто йде</h3>

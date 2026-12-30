@@ -320,7 +320,7 @@ export function holidaysStep(prev: GameState, res: SimulationStepResult, dt: num
       for (const id of fest.traditions) if (TRADITION_MAP[id].does?.test(a.id.replace(/_\d{6,}.*$/, ''))) add(id, s);
     }
     for (let i = prev.stats.mealsCooked; i < state.stats.mealsCooked; i++) add('bake', state.sims[0]);
-    if (state.venue && !(done.trip ?? 0)) add('trip', state.sims[0]);
+    if ((state.venue || state.visitingFriendId) && !(done.trip ?? 0)) add('trip', state.sims[0]);
     if (decor !== fest.decor || JSON.stringify([done, who]) !== old) {
       const people = festPeople(state);
       const was = fest;

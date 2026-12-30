@@ -3,12 +3,13 @@
  * end, together with what was earned (or without what was spent beyond the budget).
  */
 import { GameScenario, GameState } from '../types/game';
+import { leaveFriend } from './neighbours';
 import { leaveVenue } from './venue';
 
 export const SCENARIO_BONUS = 1000;
 
 export function startScenario(state: GameState, scenario: GameScenario): GameState {
-  const home = leaveVenue(state);
+  const home = leaveFriend(leaveVenue(state));
   const ready = home.activeScenarioId ? endScenario(home) : home;
   return {
     ...ready,

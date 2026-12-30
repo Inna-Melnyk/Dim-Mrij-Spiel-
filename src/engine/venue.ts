@@ -13,12 +13,15 @@ import { LOT_GATE_CELL } from './lot';
 import { createNewSim, randomLook } from './newSim';
 import { findWalkableInteractionSpot } from './pathfinding';
 import { LAKE_ID } from './pool';
-import { seasonOf } from './seasons';
+import { amuse } from './party';
+import { holidayOn, seasonOf } from './seasons';
 import { FRIEND_STAGE, GUEST, isGuest } from './social';
 
 const GATE = { x: LOT_GATE_CELL.x + 0.5, z: LOT_GATE_CELL.z + 0.5 };
 const FOLK = 11;
 export const MAX_FRIENDS = 12;
+/** So many more come on a holiday */
+const FEAST_CROWD = 3;
 const BOND_AFTER_MIN = 40;
 
 const first = (s: { name: string }) => s.name.split(' ')[0];
@@ -414,12 +417,12 @@ function whoComes(state: GameState, here: SimCharacter[]): { state: GameState; s
   if (!sim) return null;
   return {
     state: folk === state.townsfolk ? state : { ...state, townsfolk: folk },
-    sim: { ...sim, venueRole: 'patron', visitUntil: nowOf(state) + 0.7 + Math.random() * 1.5 },
+    sim: { ...sim, venueRole: 'patron', wears: holidayOn(state.day) && Math.random() < 0.6 ? 'party' : undefined, visitUntil: nowOf(state) + 0.7 + Math.random() * 1.5 },
   };
 }
 
 /** Nobody starts as a friend: strangers know nothing of each other */
-function introduce(state: GameState): GameState {
+export function introduce(state: GameState): GameState {
   const known = new Set(state.relationships.map((r) => r.pairKey));
   const fresh = family(state.sims).flatMap((s) =>
     state.sims
@@ -457,17 +460,18 @@ export function enterVenue(state: GameState, id: VenueId, simIds: string[], frie
   const friend = state.friends.find((f) => f.id === friendId);
   const company = friend ? [{ ...place(neighbourSim(friend), go.length), venueRole: 'company' as const }] : [];
   const def = VENUES[id];
+  const holiday = holidayOn(state.day);
   let next: GameState = {
     ...state,
     visitingFriendId: venueKey(id),
     invitedFriendId: null,
     venue: { id, since: nowOf(state), home, friendId: friend?.id },
     selectedSimId: go.some((s) => s.id === state.selectedSimId) ? state.selectedSimId : go[0].id,
-    sims: [...go.map(place), ...company, ...def.staff.map(staffSim)],
+    sims: [...go.map(place).map((s) => (holiday ? withMood(s, 'excited', 'Свято в місті', nowOf(state), 6) : s)), ...company, ...def.staff.map(staffSim)],
   };
   // Some people are there already
-  const house = venueHouse(id);
-  for (let i = 0; i < Math.ceil(def.crowd * 0.6); i++) {
+  const house = venueHouse(id, Boolean(holiday));
+  for (let i = 0; i < Math.ceil((def.crowd + (holiday ? FEAST_CROWD : 0)) * (holiday ? 0.8 : 0.6)); i++) {
     const come = whoComes(next, next.sims);
     if (!come) break;
     next = come.state;
@@ -561,7 +565,7 @@ export function exchangeNumbers(state: GameState, events: SimulationStepResult['
     const friend = asFriend(
       townie,
       next.friends.length,
-      next.venue ? `Знайомство: ${OUTING_MAP[next.venue.id].name}` : 'Знайомство на вулиці'
+      next.venue ? `Знайомство: ${OUTING_MAP[next.venue.id].name}` : next.visitingFriendId ? 'Знайомство на святі в сусідів' : 'Знайомство на вулиці'
     );
     next = {
       ...next,
@@ -629,7 +633,8 @@ export function onlineFriends(before: GameState, state: GameState, dt: number, e
 function venueLife(state: GameState, dt: number): GameState {
   const venue = state.venue!;
   const def = VENUES[venue.id];
-  const house = venueHouse(venue.id);
+  const feast = holidayOn(state.day) ? def.feast : null;
+  const house = venueHouse(venue.id, Boolean(feast));
   const now = nowOf(state);
   let next = state;
   const set = (sim: SimCharacter) => (next = { ...next, sims: next.sims.map((s) => (s.id === sim.id ? sim : s)) });
@@ -714,6 +719,10 @@ function venueLife(state: GameState, dt: number): GameState {
     }
     // A pause between two things leaves room for a chat
     if (Math.random() > dt * 0.14) continue;
+    if (feast && Math.random() < 0.45) {
+      set(amuse({ ...next, house }, feast.floor, s));
+      continue;
+    }
     const treat = Math.random() < (venue.id === 'cafe' ? 0.55 : 0.18) ? pick(def.orders) : undefined;
     const act = treat
       ? orderActions(venue.id, treat, s, house, next.sims)
@@ -722,8 +731,15 @@ function venueLife(state: GameState, dt: number): GameState {
   }
 
   const open = OUTING_MAP[venue.id];
+  if (feast)
+    // Those who came along feel like dancing too
+    for (const s of next.sims) {
+      if (s.isVisitor || s.currentAction || s.actionQueue?.length || s.path?.length || ['newborn', 'infant', 'toddler'].includes(getSimAgeGroup(s))) continue;
+      if (Math.min(s.needs.energy, s.needs.bladder ?? 80, s.needs.hunger + 15) < 25 || Math.random() >= dt * (s.id === next.selectedSimId ? 0.02 : 0.05)) continue;
+      set(amuse({ ...next, house }, feast.floor, s));
+    }
   const crowd = next.sims.filter((s) => s.venueRole === 'patron').length;
-  if (crowd < def.crowd && state.timeOfDay < open.close - 1 && Math.random() < dt * 0.06) {
+  if (crowd < def.crowd + (feast ? FEAST_CROWD : 0) && state.timeOfDay < open.close - 1 && Math.random() < dt * (feast ? 0.12 : 0.06)) {
     const come = whoComes(next, next.sims);
     if (come) next = introduce({ ...come.state, sims: [...come.state.sims, come.sim] });
   }

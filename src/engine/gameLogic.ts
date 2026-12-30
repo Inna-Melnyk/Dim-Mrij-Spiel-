@@ -15,6 +15,7 @@ import { renewVilla } from './villa';
 import { bathroomTaken, privacyStep, undisturbed } from './privacy';
 import { businessStep } from './business';
 import { bedFits, bedFull, bedStep, bestBeds } from './beds';
+import { neighboursStep, visitedHouse } from './neighbours';
 import { exchangeNumbers, leaveVenue, onlineFriends, venueStep } from './venue';
 import { partyStep } from './party';
 import { holidaysStep } from './holidays';
@@ -26,7 +27,7 @@ import { endScenario, SCENARIO_BONUS, scenarioExpired } from './scenarios';
 import { genderSim, moodWord } from './wording';
 import { petsStep } from './pets';
 import { teenStep } from './teen';
-import { townLifeStep } from './outings';
+import { townFeastStep, townLifeStep } from './outings';
 import { SKILL_GUIDE } from '../data/skills';
 import { comfortOf, copySkills, learningPace, musicPay, QUALITY_PAY, rollQuality, skillsStep, studyPace, tiredness } from './skills';
 import { addTally, dailyLifeStep, hasPerk, leavesWithin, perkDecay, pressingNeed } from './dailyLife';
@@ -810,7 +811,7 @@ export function hydrateGameState(saved: GameState): GameState {
     weather: parsed.weather ?? 'sunny',
     selectedSimId: validSelectedSimId,
     visitingFriendId: validVisitingFriendId,
-    sims: migratedSims,
+    sims: validVisitingFriendId ? migratedSims : migratedSims.filter((s) => !s.venueRole),
     relationships: migratedRels,
     house: withDecor(renewVilla(mendHouse(openStarterCorner(migratedHouse)), town.households.find((h) => h.id === town.activeId)?.lotId)),
     friends: friendsList.map((f) => ({ ...f, house: mendHouse(renewNeighbourHome(migrateLotYard(f.house), f.id)) })),
@@ -885,10 +886,10 @@ export function saveGameState(state: GameState, options?: { force?: boolean }): 
 
 export function getActiveHouse(state: GameState): HouseLayout {
   const venue = venueOf(state.visitingFriendId);
-  if (venue) return venueHouse(venue);
+  if (venue) return venueHouse(venue, Boolean(holidayOn(state.day)));
   if (state.visitingFriendId) {
     const friend = state.friends.find((f) => f.id === state.visitingFriendId);
-    if (friend) return friend.house;
+    if (friend) return visitedHouse(state, friend);
   }
   return state.house;
 }
@@ -1944,8 +1945,8 @@ function awardSkillXp(
 
 export function stepSimulation(prev: GameState, realDtSec: number): SimulationStepResult {
   const minutes = gameMinutesFor(realDtSec, prev.speed);
-  if (prev.venue) return holidaysStep(prev, venueStep(prev, minutes, (s) => stepPlace(s, realDtSec)), minutes);
-  const res = holidaysStep(prev, stepPlace(prev, realDtSec), minutes);
+  if (prev.venue) return townFeastStep(prev, neighboursStep(prev, holidaysStep(prev, venueStep(prev, minutes, (s) => stepPlace(s, realDtSec)), minutes), minutes));
+  const res = townFeastStep(prev, neighboursStep(prev, holidaysStep(prev, stepPlace(prev, realDtSec), minutes), minutes));
   // Somebody from the street may have become an acquaintance
   const events = [...res.events];
   const met = onlineFriends(prev, res.state, gameMinutesFor(realDtSec, prev.speed), events);

@@ -77,7 +77,7 @@ interface Setup {
 }
 
 /** Finds the best place for the evening and carries the hired things there */
-function setUp(state: GameState, kind: LiveParty['kind'], id: string): Setup {
+export function setUp(state: GameState, kind: LiveParty['kind'], id: string): Setup {
   let house: HouseLayout = { ...state.house, furniture: state.house.furniture.filter((f) => !isPartyThing(f.catalogId)) };
   const rooms = computeRoomIds(house.walls, house.floorTiles);
   const zone = (p: Spot) => roomIdAt(rooms, p.x, p.z);
@@ -221,7 +221,7 @@ const thing = (house: HouseLayout, id: string): Spot | null => {
 export const musicAt = (house: HouseLayout): Spot | null => thing(house, 'music_speaker') ?? thing(house, 'party_speaker');
 
 /** What somebody without a plan does at a party */
-function amuse(state: GameState, party: LiveParty, s: SimCharacter): SimCharacter {
+export function amuse(state: GameState, floor: Spot, s: SimCharacter): SimCharacter {
   const taken = state.sims.filter((o) => o.id !== s.id && !isLeavingOrAway(o)).map((o) => ({ x: o.targetX, z: o.targetZ }));
   const buffet = thing(state.house, 'party_buffet');
   if (buffet && Math.random() < 0.42) {
@@ -235,11 +235,11 @@ function amuse(state: GameState, party: LiveParty, s: SimCharacter): SimCharacte
       }));
     }
   }
-  const at = spotsAround(state.house, party.floor, taken)[Math.floor(Math.random() * 4)];
-  if (!at || away(at, party.floor) > 3.4) return s;
+  const at = spotsAround(state.house, floor, taken)[Math.floor(Math.random() * 4)];
+  if (!at || away(at, floor) > 3.4) return s;
   return send(state, s, act('dance', 'Танцює', at, 18 + Math.random() * 12, 'dance', {
     needEffects: { fun: 34, energy: -4, social: 14 },
-    lookAt: party.floor,
+    lookAt: floor,
     auto: true,
   }));
 }
@@ -637,7 +637,7 @@ export function partyStep(prev: GameState, res: SimulationStepResult, dt: number
         const low = Math.min(s.needs.energy, s.needs.bladder ?? 80, s.needs.hunger + 15);
         if (!s.isVisitor && low < 25) continue;
         const rate = s.isVisitor ? 0.08 : s.id === state.selectedSimId ? 0.03 : 0.06;
-        if (Math.random() < dt * rate) state = { ...state, sims: state.sims.map((o) => (o.id === s.id ? amuse(state, party, s) : o)) };
+        if (Math.random() < dt * rate) state = { ...state, sims: state.sims.map((o) => (o.id === s.id ? amuse(state, party.floor, s) : o)) };
       }
     }
   }

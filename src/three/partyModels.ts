@@ -79,6 +79,37 @@ export function buildPartyThing(g: THREE.Group, id: string): [number, number, nu
       }
       return [1.9, 2.3, 0.6];
     }
+    case 'venue_flags': {
+      // Two poles with a rope of flags and little lights in between, high enough to walk under
+      const pole = makeStandard('#8a6a48', 0.8, 0);
+      const rope = makeStandard('#d8c7a4', 1, 0);
+      const bulb = makeStandard('#fff0cf', 0.4, 0, { emissive: '#ffd58a', emissiveIntensity: 0 });
+      const flags = ['#f0616d', '#f7b538', '#4fb3a5', '#5b8fd9', '#f7f3ea'].map((c) => makeStandard(c, 0.9, 0, { side: THREE.DoubleSide, emissive: c, emissiveIntensity: 0.16 }));
+      const top = 2.55;
+      for (const s of [-1, 1]) {
+        addPart(g, cyl(0.035, 0.045, top + 0.1, 10), pole, s * 1.93, (top + 0.1) / 2, 0);
+        addPart(g, ball(0.06, 12), flags[1], s * 1.93, top + 0.13, 0);
+      }
+      const tri = new THREE.Shape();
+      tri.moveTo(-0.12, 0);
+      tri.lineTo(0.12, 0);
+      tri.lineTo(0, -0.26);
+      tri.closePath();
+      const flag = new THREE.ShapeGeometry(tri);
+      const n = 11;
+      const at = (i: number) => new THREE.Vector3(-1.93 + (3.86 * i) / n, top - 0.36 * (1 - ((2 * i) / n - 1) ** 2), 0);
+      for (let i = 0; i < n; i++) {
+        const [a, b] = [at(i), at(i + 1)];
+        const mid = a.clone().add(b).multiplyScalar(0.5);
+        const line = addPart(g, cyl(0.008, 0.008, a.distanceTo(b), 5), rope, mid.x, mid.y, 0, false);
+        line.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+        addPart(g, flag, flags[i % flags.length], mid.x, mid.y, 0, false);
+        if (i) addPart(g, ball(0.035, 10), bulb, a.x, a.y - 0.03, 0, false);
+      }
+      g.userData.lampGlowMat = bulb;
+      g.userData.lampGlowNight = 2.6;
+      return [4, 2.7, 0.3];
+    }
     case 'party_balloons': {
       addContactShadow(g, 0.5, 0.5);
       addPart(g, cyl(0.07, 0.1, 0.09, 16), makeStandard('#e6b84c', 0.35, 0.5), 0, 0.045, 0);
