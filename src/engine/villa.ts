@@ -124,7 +124,7 @@ function rebuild(house: HouseLayout): HouseLayout {
   };
   const homeless: PlacedFurniture[] = [];
   for (const f of mine) {
-    if (inside(f) === rooms.has(`${f.gridX},${f.gridZ}`) && canPlaceFurniture(next, f.catalogId, f.gridX, f.gridZ, f.rotation)) next = { ...next, furniture: [...next.furniture, f] };
+    if (f.on || (inside(f) === rooms.has(`${f.gridX},${f.gridZ}`) && canPlaceFurniture(next, f.catalogId, f.gridX, f.gridZ, f.rotation))) next = { ...next, furniture: [...next.furniture, f] };
     else homeless.push(f);
   }
   for (const f of homeless) {

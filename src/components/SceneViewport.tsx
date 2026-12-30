@@ -65,6 +65,8 @@ import { sceneSound } from '../audio/sceneSound';
 import { soundEngine } from '../audio/soundEngine';
 import { seasonOf } from '../engine/seasons';
 import { tuckOf } from '../engine/tables';
+import { carrierOf, isSmallDecor, placeOn, ridersOf, standsAt, surfaceOf } from '../engine/surfaces';
+import { clearTop } from '../three/modelsDecor';
 import { cellsOf, isPoolThing, isWater, LAKE_ID, POOL_CELL_PRICE, POOL_ID, poolOf, shapeOf, snapToPool, strokeCells, waterCells, type PoolStroke } from '../engine/pool';
 import { buildMattress, flatGeometry, outlineOf, Splashes, tickPool, WATER_Y, type PoolCorner } from '../three/poolModel';
 import { kidSlidePlace } from '../three/venueModels';
@@ -101,6 +103,7 @@ import {
   canPlaceDoorOnWall,
   canDig,
   canPlaceFurniture,
+  getFurnitureCenterWorld,
   canPlaceWindowOnWall,
   computeAutoRoofRects,
   coveredRects,
@@ -132,6 +135,7 @@ import {
 } from '../three/textures';
 import { fitWallPattern } from '../three/wallUv';
 import {
+  PlacedFurniture,
   CameraPreset,
   Find,
   FloatingFeedback,
@@ -217,13 +221,15 @@ interface SceneViewportProps {
   onPictureClick?: (id: string, screenX: number, screenY: number) => void;
   /** Round signs over things that need the player */
   pins?: ScenePin[];
-  onFloorClick: (gridX: number, gridZ: number, worldX: number, worldZ: number) => void;
+  onFloorClick: (gridX: number, gridZ: number, worldX: number, worldZ: number, on?: PlacedFurniture['on']) => void;
   onFloorPaintCells: (cells: Array<{ x: number; z: number }>, isStrokeStart: boolean) => void;
   /** Tap or swipe along walls, strictly bounded to the touched room or exterior faces. */
   onWallPaintFaces?: (targets: Array<{ wallId: string; side: 'A' | 'B' }>, isStrokeStart: boolean) => void;
   /** Long-press drag-to-move start & drop handlers for placed furniture. */
   onBeginDragMove?: (instanceId: string) => void;
-  onFinishDragMove?: (instanceId: string, gridX: number, gridZ: number) => void;
+  /** The table is full */
+  onNoRoom?: () => void;
+  onFinishDragMove?: (instanceId: string, gridX: number, gridZ: number, on?: PlacedFurniture['on']) => void;
   /** Hammer/Delete mode one-tap handlers for furniture and floor tiles. */
   onDeleteFurnitureAt?: (instanceId: string) => void;
   onDeleteFloorAt?: (gridX: number, gridZ: number) => void;
@@ -649,6 +655,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     /** Inputs of the last wall signature: rebuild the string only when one of them changes */
     wallSigInputs: { house: unknown; key: string } | null;
     ghostSig: string;
+    /** Where the decor in hand would stand on a table */
+    hoveredOn?: PlacedFurniture['on'];
     camSignX: 1 | -1;
     camSignZ: 1 | -1;
     camTargetPos: THREE.Vector3 | null;
@@ -1640,10 +1648,53 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         // A ceiling light hidden with the walls lowered can't be tapped
         if (cur?.userData.isCeiling && cur.userData.ceilingShown === false) continue;
         if (cur?.userData.furnitureId) {
-          return cur.userData.furnitureId as string;
+          const id = cur.userData.furnitureId as string;
+          // The generous touch area of a table reaches over the vase on it
+          const riders = ridersOf(propsRef.current.house.furniture, id);
+          if (riders.length)
+            for (const h of hits) {
+              let on: THREE.Object3D | null = h.object;
+              while (on && !on.userData.furnitureId) on = on.parent;
+              if (on && riders.some((f) => f.instanceId === on!.userData.furnitureId)) return on.userData.furnitureId as string;
+            }
+          return id;
         }
       }
       return null;
+    };
+
+    /** Small decor in hand and a table under the finger: where on its top it goes. 'full': no room left there */
+    const _onRay = new THREE.Ray();
+    const _onInv = new THREE.Matrix4();
+    const decorSpot = (movingId?: string): PlacedFurniture['on'] | 'full' => {
+      const p = propsRef.current;
+      const id = p.buildTool.catalogId;
+      if (p.mode !== 'build' || (p.buildTool.kind !== 'furniture' && p.buildTool.kind !== 'move') || !id || !isSmallDecor(id)) return undefined;
+      const list = p.house.furniture;
+      const lifted = movingId ?? p.buildTool.movingInstanceId;
+      const hits = raycaster.intersectObjects(shown(furnitureGroup, furnitureUp), true);
+      const blockAt = hits.length > 0 ? nearestHouseBlocker() : Infinity;
+      for (const hit of hits) {
+        if (hit.distance > blockAt + 0.02) return undefined;
+        let cur: THREE.Object3D | null = hit.object;
+        while (cur && !cur.userData.furnitureId) cur = cur.parent;
+        const f = cur && furnLookup(list).byId.get(cur.userData.furnitureId as string);
+        if (!f || f.instanceId === lifted || CATALOG_MAP[f.catalogId]?.isCeiling || CATALOG_MAP[f.catalogId]?.isWalkable) continue;
+        const carrier = carrierOf(list, f) ?? f;
+        const top = surfaceOf(carrier);
+        const group = sceneObjectsRef.current.furnitureMap.get(carrier.instanceId)?.group;
+        if (!top || !group) return undefined;
+        // In the frame of the table, on either floor
+        _onRay.copy(raycaster.ray).applyMatrix4(_onInv.copy(group.matrixWorld).invert());
+        const t = (top.y - _onRay.origin.y) / _onRay.direction.y;
+        if (!(t > 0)) return undefined;
+        return placeOn(list, carrier, id, _onRay.origin.x + _onRay.direction.x * t, _onRay.origin.z + _onRay.direction.z * t, lifted) ?? 'full';
+      }
+      return undefined;
+    };
+    const aimDecor = () => {
+      const on = decorSpot();
+      sceneObjectsRef.current.hoveredOn = on === 'full' ? undefined : on;
     };
 
     const findPictureHit = (): string | null => {
@@ -1896,6 +1947,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
             sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
+            aimDecor();
 
             // Single-finger / left-mouse swipe floor painting strictly within one room!
             if (p.buildTool.kind === 'floor' && ev.button === 0) {
@@ -2035,6 +2087,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
           }
         }
+        aimDecor();
         return;
       }
 
@@ -2333,6 +2386,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       } else if (pick(buildPlane())) {
         const gx = Math.floor(_vec3A.x);
         const gz = Math.floor(_vec3A.z);
+        aimDecor();
         if (isCellInLot(gx, gz)) {
           sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
         } else {
@@ -2395,11 +2449,18 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
         releaseTouchPointer(ev);
         if (touchPoints.size === 0) controls.enabled = true;
-        if (dropCell) {
-          propsRef.current.onFinishDragMove?.(dm.instanceId, dropCell.x, dropCell.z);
+        const on = decorSpot(dm.instanceId);
+        sceneObjectsRef.current.hoveredOn = undefined;
+        if (dropCell || on) {
+          if (on === 'full') propsRef.current.onNoRoom?.();
+          const orig = propsRef.current.house.furniture.find((f) => f.instanceId === dm.instanceId);
+          const at = dropCell ?? { x: orig?.gridX ?? 0, z: orig?.gridZ ?? 0 };
+          // Nowhere to put it: it stays where it was
+          if (on === 'full' && orig) propsRef.current.onFinishDragMove?.(dm.instanceId, orig.gridX, orig.gridZ, orig.on);
+          else propsRef.current.onFinishDragMove?.(dm.instanceId, at.x, at.z, on === 'full' ? undefined : on);
         } else {
           const orig = propsRef.current.house.furniture.find((f) => f.instanceId === dm.instanceId);
-          if (orig) propsRef.current.onFinishDragMove?.(dm.instanceId, orig.gridX, orig.gridZ);
+          if (orig) propsRef.current.onFinishDragMove?.(dm.instanceId, orig.gridX, orig.gridZ, orig.on);
         }
         return;
       }
@@ -2632,6 +2693,21 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
         }
         return;
+      }
+
+      // Small decor goes onto the table that was tapped
+      if (p.mode === 'build' && (p.buildTool.kind === 'move' || p.buildTool.kind === 'furniture')) {
+        const on = decorSpot();
+        if (on === 'full') {
+          p.onNoRoom?.();
+          return;
+        }
+        if (on) {
+          const carrier = furnLookup(p.house.furniture).byId.get(on.id)!;
+          sceneObjectsRef.current.hoveredOn = undefined;
+          p.onFloorClick(carrier.gridX, carrier.gridZ, carrier.gridX + 0.5, carrier.gridZ + 0.5, on);
+          return;
+        }
       }
 
       // 3. Build Mode: Moving a selected furniture item -> drop onto tapped grid cell
@@ -3953,7 +4029,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const hasMail =
           pf.catalogId === 'mailbox' && hasMailWaiting(pf.lastMailDay, p.day ?? 1, p.timeOfDay);
         const frozen = pf.catalogId === LAKE_ID && seasonOf(p.day ?? 1) === 'winter';
-        const sig = `${frozen ? 'ice|' : ''}${pf.variant ?? pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}${pf.catalogId === 'find_case' ? p.treasures?.join() : ''}${pf.pool ? `|${Object.entries(pf.pool).join(';')}` : ''}`;
+        const riders = ridersOf(p.house.furniture, pf.instanceId);
+        const topSig = riders.length ? `|top${riders.map((o) => `${o.catalogId}${o.on!.x},${o.on!.z}`).join(';')}` : '';
+        const sig = `${frozen ? 'ice|' : ''}${pf.variant ?? pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}${pf.catalogId === 'find_case' ? p.treasures?.join() : ''}${pf.pool ? `|${Object.entries(pf.pool).join(';')}` : ''}${topSig}`;
         const tuck = tuckOf(p.house.furniture, pf);
         let existing = so.furnitureMap.get(pf.instanceId);
         if (!existing || existing.sig !== sig) {
@@ -3979,6 +4057,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             },
             pf.materialFinish
           );
+          if (riders.length) clearTop(model, pf, riders);
           const fp = getFurnitureFootprint(pf.catalogId, pf.gridX, pf.gridZ, pf.rotation, pf.pool);
           model.position.set(pf.gridX + fp.w / 2, 0.032, pf.gridZ + fp.d / 2);
           model.rotation.y = isWater(pf.catalogId) ? 0 : (pf.rotation * Math.PI) / 2;
@@ -3986,6 +4065,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           (isUp(pf.gridX) ? furnitureUp : furnitureGroup).add(model);
           existing = { sig, group: model };
           so.furnitureMap.set(pf.instanceId, existing);
+        }
+        const carrier = carrierOf(p.house.furniture, pf);
+        const on = carrier && standsAt(p.house.furniture, pf, getFurnitureCenterWorld(carrier));
+        if (on) {
+          existing.group.position.set(on.x, 0.032 + on.y, on.z);
+          existing.group.rotation.y = on.rot;
         }
         if (CHAIR_LIKE.test(pf.catalogId)) {
           existing.group.position.x = pf.gridX + 0.5 + (tuck?.x ?? 0);
@@ -3998,7 +4083,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           : undefined;
         const ghostCell =
           so.hoveredCell ?? (movingOrig ? { x: movingOrig.gridX, z: movingOrig.gridZ } : null);
-        existing.group.visible = pf.instanceId !== movingId || !ghostCell;
+        existing.group.visible = pf.instanceId !== movingId || !(ghostCell || so.hoveredOn);
       }
 
       // Crisp illuminated selection pad beneath selected furniture
@@ -4008,6 +4093,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const fp = getFurnitureFootprint(sel.catalogId, sel.gridX, sel.gridZ, sel.rotation, sel.pool);
           liftPoint(selectionBox.position.set(sel.gridX + fp.w / 2, 0.056, sel.gridZ + fp.d / 2));
           selectionBox.scale.set(fp.w + 0.08, 1, fp.d + 0.08);
+          const top = sel.on && so.furnitureMap.get(sel.instanceId)?.group.position;
+          if (top) {
+            liftPoint(selectionBox.position.set(top.x, top.y + 0.012, top.z));
+            selectionBox.scale.set(0.34, 1, 0.34);
+          }
           (selectionBox.material as THREE.MeshBasicMaterial).opacity =
             movingId ? 0.22 : 0.36 + Math.sin(elapsed * 4.5) * 0.1;
           selectionBox.visible = true;
@@ -4035,7 +4125,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       if (isGhostActive && p.buildTool.catalogId && effectiveGhostCell) {
         const ghostId = baseOf(p.buildTool.catalogId);
-        const fits = (x: number, z: number, r: 0 | 1 | 2 | 3) => canPlaceFurniture(p.house, ghostId, x, z, r, p.buildTool.movingInstanceId);
+        const onTop = isSmallDecor(ghostId) ? so.hoveredOn ?? (so.hoveredCell ? undefined : movingTargetObj?.on) : undefined;
+        const fits = (x: number, z: number, r: 0 | 1 | 2 | 3) => Boolean(onTop) || canPlaceFurniture(p.house, ghostId, x, z, r, p.buildTool.movingInstanceId);
         const spot = snapToPool(p.house, ghostId, effectiveGhostCell.x, effectiveGhostCell.z, p.buildTool.rotation, fits);
         const ghostPool = ghostId === POOL_ID && movingTargetObj ? shapeOf(movingTargetObj) : undefined;
         const valid = fits(spot.x, spot.z, spot.rotation);
@@ -4078,6 +4169,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const liftY = p.buildTool.kind === 'move' ? 0.12 : 0.045;
         liftPoint(ghostGroup.position.set(spot.x + fp.w / 2, liftY, spot.z + fp.d / 2));
         ghostGroup.rotation.y = ghostPool ? 0 : (spot.rotation * Math.PI) / 2;
+        const under = onTop && furnLookup(p.house.furniture).byId.get(onTop.id);
+        if (under) {
+          const ghost = { instanceId: '', catalogId: ghostId, gridX: 0, gridZ: 0, rotation: p.buildTool.rotation, color: '', on: onTop };
+          const at = standsAt(p.house.furniture, ghost, getFurnitureCenterWorld(under));
+          if (at) {
+            liftPoint(ghostGroup.position.set(at.x, 0.045 + at.y, at.z));
+            ghostGroup.rotation.y = at.rot;
+          }
+        }
         // Not left behind on the other floor
         ghostGroup.visible = isUp(spot.x) === up2;
       } else {
@@ -5381,6 +5481,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (!furnObj || !fEntry.group.visible) continue;
         const fx = fEntry.group.position.x;
         const fz = fEntry.group.position.z;
+        // A lamp on a table shines from up there
+        const up = furnObj.on ? fEntry.group.position.y - 0.032 : 0;
         const fRot = (furnObj.rotation * Math.PI) / 2;
         const sinR = Math.sin(fRot);
         const cosR = Math.cos(fRot);
@@ -5391,7 +5493,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         } else if (cid === 'nightstand_lamp') {
           pushFixtureLight(fx, 0.94, fz, 0xffd18c, 2.8 * lp, 4.8, 1.85, 9);
         } else if (cid === 'table_lamp') {
-          pushFixtureLight(fx, 0.62, fz, 0xffdc9e, 2.6 * lp, 4.6, 1.85, 9);
+          pushFixtureLight(fx, 0.62 + up, fz, 0xffdc9e, 2.6 * lp, 4.6, 1.85, 9);
         } else if (FIREPLACE_IDS.has(cid)) {
           if (burning < 0.02) continue;
           const flicker = Math.sin(elapsed * 7.3 + fx) * 0.28 + Math.sin(elapsed * 13.7 + fz) * 0.14;
@@ -5452,7 +5554,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         } else if (cid === 'lamp_globe') {
           pushFixtureLight(fx, 0.4, fz, 0xffe2b0, 2.8 * lp, 4.8, 1.85, 8);
         } else if (cid === 'lamp_mushroom') {
-          pushFixtureLight(fx, 0.3, fz, 0xffc9a8, 1.6 * lp, 3.2, 1.9, 7);
+          pushFixtureLight(fx, 0.3 + up, fz, 0xffc9a8, 1.6 * lp, 3.2, 1.9, 7);
+        } else if (cid === 'decor_candles') {
+          pushFixtureLight(fx, 0.3 + up, fz, 0xffb45e, lp * (1 + 0.1 * Math.sin(elapsed * 9.5 + fx)), 2.4, 2, 5);
         } else if (cid === 'garden_lamp') {
           // Tight warm outdoor lantern pool — illuminates only the immediate yard area around the lantern!
           pushFixtureLight(fx, 1.44, fz, 0xffc870, 3.3 * lp, 4.4, 2.0, 8);

@@ -312,6 +312,43 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('party_cake', 'Торт зі свічками', 'garden', 0, ['#f9a8d4'], 'Загадай бажання!', [], [1, 1], TOWN_ONLY),
   item('wedding_cake', 'Весільний торт', 'garden', 0, ['#fdf6ec'], 'Чотири яруси й живі квіти.', [], [1, 1], TOWN_ONLY),
   item('wedding_arch', 'Весільна арка', 'garden', 0, ['#f8fafc'], 'Тут кажуть «так».', [], [2, 1], TOWN_ONLY),
+  // Small things for tables, nightstands and the mantelpiece (engine/surfaces.ts)
+  item('decor_candles', 'Три свічки', 'living', 28, ['#fdf6ec', '#fda4af', '#7f2f39', '#5eead4'], 'Свічки різної висоти на тарілочці. Увечері горять.', [
+    act('admire_candles', 'Помилуватися', 2, { comfort: 14, fun: 4 }, 'idle'),
+  ]),
+  item('decor_frame', 'Фото в рамці', 'living', 24, ['#d4a94e', '#1f2937', '#f8fafc', '#b8844c'], 'Найкращий день сім’ї, завжди перед очима.', [
+    act('admire_photo', 'Згадати той день', 2, { social: 8, comfort: 6 }, 'idle'),
+  ]),
+  item('decor_clock', 'Настільний годинник', 'living', 55, ['#2f6f5e', '#b5654d', '#d4a94e', '#334155'], 'Два дзвіночки й тихе цокання.', [
+    act('admire_clock', 'Завести годинник', 2, { comfort: 6, fun: 4 }, 'idle'),
+  ]),
+  item('decor_books', 'Стосик книжок', 'living', 30, ['#2f6f5e', '#7f2f39', '#1d3557', '#d4a373'], 'Улюблені романи й закладка.', [
+    act('read_stack', 'Погортати', 4, { fun: 12, comfort: 6 }, 'idle', { skillGain: { skill: 'logic', xp: 8 } }),
+  ]),
+  item('decor_cactus', 'Кактус', 'living', 18, ['#b5654d', '#f8fafc', '#fda4af', '#5b8db8'], 'Маленький, колючий, із квіткою.', [
+    act('admire_cactus', 'Обережно торкнутися', 2, { fun: 7 }, 'idle'),
+  ]),
+  item('decor_ivy', 'Плющ у горщику', 'living', 32, ['#f8fafc', '#d4a373', '#334155', '#2f6f5e'], 'Зелені пагони звисають через край.', [
+    act('admire_ivy', 'Помилуватися', 2, { comfort: 10, fun: 3 }, 'idle'),
+  ]),
+  item('decor_cat', 'Фарфоровий кіт', 'living', 48, ['#f8fafc', '#1f2937', '#d4a94e', '#93c5fd'], 'Сидить рівно й усе бачить.', [
+    act('admire_cat', 'Помилуватися', 2, { fun: 8 }, 'idle'),
+  ]),
+  item('decor_jewels', 'Скринька з прикрасами', 'bedroom', 95, ['#7f2f39', '#2f6f5e', '#1d3557', '#f1f5f9'], 'Оксамит усередині й нитка перлів.', [
+    act('admire_jewels', 'Приміряти прикраси', 3, { fun: 12, comfort: 6 }, 'idle'),
+  ]),
+  item('decor_radio', 'Ретро-радіо', 'living', 85, ['#2f6f5e', '#b5654d', '#f3ead8', '#5b8db8'], 'Теплий дерев’яний корпус і дві ручки.', [
+    act('listen_radio', 'Послухати', 4, { fun: 18, comfort: 6 }, 'idle'),
+  ]),
+  item('decor_tea', 'Чайний набір', 'kitchen', 60, ['#f8fafc', '#5b8db8', '#fda4af', '#2f6f5e'], 'Чайник і дві чашки на таці.', [
+    act('sip_tea', 'Випити чаю', 3, { comfort: 12, hunger: 4, energy: 4 }, 'eat'),
+  ]),
+  item('decor_fish', 'Акваріум-куля', 'living', 110, ['#f97316', '#facc15', '#e11d48'], 'Одна рибка й багато води.', [
+    act('admire_fish', 'Поспостерігати за рибкою', 3, { fun: 14, comfort: 10 }, 'idle'),
+  ]),
+  item('decor_ship', 'Модель вітрильника', 'living', 140, ['#f8fafc', '#e2553d', '#1d3557'], 'Три вітрила й справжні канати.', [
+    act('admire_ship', 'Роздивитися', 2, { fun: 10 }, 'idle'),
+  ]),
   item('memorial_urn', 'Пам’ятна урна', 'garden', 90, ['#cbd5e1', '#d4a94e', '#64748b'], 'Світла пам’ять про близьких попередніх поколінь.', [
     act('mourn_memorial', 'Вшанувати пам’ять', 6, { comfort: 8, social: 6 }, 'idle'),
     act('recall_memories', 'Згадати теплі миті', 5, { comfort: 14, fun: 4 }, 'idle'),
