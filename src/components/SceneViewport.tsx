@@ -90,8 +90,9 @@ import {
 import { buildNavGrid, canCrossOrthogonal, getRoomCells, getWallZoneCells, isCellWalkable, type NavGrid } from '../engine/pathfinding';
 import { getPregnancyProgress } from '../engine/lifecycle';
 import { LOT, LOT_GATE_CELL, hasMailWaiting, isCellInLot } from '../engine/lot';
-import { flat, hasUpper, isUp, lotAt, stairsOf, UP_DX, UP_Y, upperFloor } from '../engine/levels';
-import { buildRailings, buildSlabs, climbedTo, liftPoint } from '../three/upperFloor';
+import { seatsUnder, wallsBeside } from '../engine/byStairs';
+import { flat, hasUpper, isStairs, isUp, lotAt, stairsOf, UP_DX, UP_Y, upperFloor } from '../engine/levels';
+import { buildRailings, buildSlabs, climbedTo, hideRails, liftPoint } from '../three/upperFloor';
 import {
   buildFurnitureModel,
   buildStylizedTree,
@@ -4175,6 +4176,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const topSig = riders.length ? `|top${riders.map((o) => `${o.catalogId}${o.on!.x},${o.on!.z}`).join(';')}` : '';
         const sig = `${pf.catalogId.startsWith('biz_') ? `${p.shop}|` : ''}${frozen ? 'ice|' : ''}${pf.variant ?? pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.off ? `${pf.off.x},${pf.off.z}` : ''}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}${pf.on ? 'on' : ''}${pf.catalogId === 'find_case' ? p.treasures?.join() : ''}${pf.pool ? `|${Object.entries(pf.pool).join(';')}` : ''}${topSig}`;
         const tuck = tuckOf(p.house.furniture, pf);
+        const railless = isStairs(pf.catalogId) ? wallsBeside(p.house, pf) : null;
         let existing = so.furnitureMap.get(pf.instanceId);
         if (!existing || existing.sig !== sig) {
           if (existing) {
@@ -4209,6 +4211,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           existing = { sig, group: model };
           so.furnitureMap.set(pf.instanceId, existing);
         }
+        if (railless) hideRails(existing.group, railless);
         const carrier = carrierOf(p.house.furniture, pf);
         const on = carrier && standsAt(p.house.furniture, pf, getFurnitureCenterWorld(carrier));
         if (on) {
@@ -4230,7 +4233,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             existing.group.scale.setScalar(inBed ? Math.max(0.001, 1 - existing.pressed) : 1);
           }
         }
-        if (pf.catalogId === 'tv_wall') existing.group.position.y = 0.032 + hangsHigher(p.house.furniture, pf);
+        if (isWallThing(pf.catalogId)) existing.group.position.y = 0.032 + hangsHigher(p.house.furniture, pf);
         if (CHAIR_LIKE.test(pf.catalogId)) {
           existing.group.position.x = pf.gridX + 0.5 + (tuck?.x ?? 0);
           existing.group.position.z = pf.gridZ + 0.5 + (tuck?.z ?? 0);
@@ -4944,7 +4947,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             const own = SEATS[cid];
             if (sitsDown(kind, cid)) {
               const n = own ? takeSlot(activeFurn.instanceId, own.length) : 0;
-              if (own?.[n]) sitAt(activeFurn, own[n]);
+              if (own?.[n]) sitAt(activeFurn, seatsUnder(p.house.furniture, activeFurn, own)[n]);
               else if (isBedLike) sitAt(activeFurn, bedEdge());
               else if (cid.includes('table') || cid === 'kitchen_counter') {
                 // A table without a seat of its own: a chair that stands next to it

@@ -5,6 +5,7 @@
  */
 import { CATALOG_MAP, baseOf } from '../data/catalog';
 import { EXTENT, type Extent } from '../data/extents';
+import { SIZE } from '../data/sizes';
 import type { HouseLayout, PlacedFurniture } from '../types/game';
 import { snapToPool } from './pool';
 import { aimed, facesTaken, hasWall, layerOf } from './layers';
@@ -38,7 +39,7 @@ const middle = (f: PlacedFurniture) => {
   return { x: f.gridX + w / 2 + (f.off?.x ?? 0), z: f.gridZ + d / 2 + (f.off?.z ?? 0) };
 };
 
-interface Rect {
+export interface Rect {
   x0: number;
   x1: number;
   z0: number;
@@ -50,7 +51,9 @@ const turned = ([x0, x1, z0, z1]: Extent, r: Turn): Rect =>
 /** The place it really takes on the plan */
 function rectOf(f: FineSpot): Rect | undefined {
   const e = extentOf(f);
-  if (!e) return undefined;
+  return e && rectWith(f, e);
+}
+export function rectWith(f: FineSpot, e: Extent): Rect {
   const [w, d] = sizeOf(f.catalogId, f.rotation);
   const [cx, cz] = [f.gridX + w / 2 + (f.off?.x ?? 0), f.gridZ + d / 2 + (f.off?.z ?? 0)];
   const t = turned(e, f.rotation);
@@ -70,6 +73,25 @@ export function shiftedCells(f: FineSpot): Array<{ x: number; z: number }> | und
   const out: Array<{ x: number; z: number }> = [];
   for (let x = Math.floor(r.x0 + SLACK); x < r.x1 - SLACK; x++) for (let z = Math.floor(r.z0 + SLACK); z < r.z1 - SLACK; z++) out.push({ x, z });
   return out;
+}
+
+/** Doors and drawers need some room in front of furniture that is used */
+const FRONT = 0.25;
+/**
+ * A plant or a basket beside a narrow cupboard, in the part of its cell that it leaves free. Not at seats (legs go
+ * there), nor at anything that reaches over its own cells.
+ */
+export function fillsGap(a: FineSpot, b: FineSpot): boolean {
+  const [small, big] = isFloorFine(a.variant ?? a.catalogId) ? [a, b] : [b, a];
+  const e = extentOf(small);
+  const s = SIZE[big.variant ?? big.catalogId];
+  const it = CATALOG_MAP[big.catalogId];
+  if (!e || !s || !it || layerOf(small.catalogId) !== 'floor') return false;
+  const [w, d] = [it.width / 2, it.depth / 2];
+  if (s[0] < -w - SLACK || s[1] > w + SLACK || s[2] < -d - SLACK || s[3] > d + SLACK) return false;
+  if (it.interactions.some((i) => i.animation === 'sit' || i.animation === 'sleep')) return false;
+  const [r, q] = [rectWith(small, e), rectWith(big, it.interactions.length ? [s[0], s[1], s[2], s[3] + FRONT, s[4], s[5]] : s)];
+  return r.x0 >= q.x1 - 0.01 || q.x0 >= r.x1 - 0.01 || r.z0 >= q.z1 - 0.01 || q.z0 >= r.z1 - 0.01;
 }
 
 /** Two things of one kind (two pictures, two rugs, two plants), at least one of them shifted: do they really meet? */
@@ -133,8 +155,13 @@ export function aimFine(house: HouseLayout, id: string, wx: number, wz: number, 
   if (layer === 'floor') {
     const at = inCell(id, Math.floor(wx), Math.floor(wz), rotation, wx, wz);
     if (ok(at)) return at;
-    const plain = { x: at.x, z: at.z, rotation };
-    return ok(plain) ? plain : at;
+    // Wherever else in this cell there is room, as near to the finger as possible
+    const [fx, fz] = [Math.floor(wx) + 0.5, Math.floor(wz) + 0.5];
+    const seen = [-2, -1, 0, 1, 2]
+      .flatMap((i) => [-2, -1, 0, 1, 2].map((j) => inCell(id, at.x, at.z, rotation, fx + i * STEP, fz + j * STEP)))
+      .map((a) => ({ a, d: Math.hypot(fx + (a.off?.x ?? 0) - wx, fz + (a.off?.z ?? 0) - wz) }))
+      .sort((p, q) => p.d - q.d);
+    return seen.find(({ a }) => ok(a))?.a ?? at;
   }
   if (layer === 'wall') return onWall(house, base, id, wx, wz, rotation, fits) ?? { x: Math.floor(wx), z: Math.floor(wz), rotation };
   const [w, d] = sizeOf(base, rotation);

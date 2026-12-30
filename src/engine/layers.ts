@@ -4,7 +4,9 @@
  */
 import { CATALOG_MAP } from '../data/catalog';
 import type { HouseLayout, PlacedFurniture } from '../types/game';
-import { realClash } from './finePlace';
+import { clearOfStairs, stairsShift } from './byStairs';
+import { fillsGap, realClash } from './finePlace';
+import { isStairs } from './levels';
 import { cellsOf, isPoolThing, isWater } from './pool';
 
 type Turn = 0 | 1 | 2 | 3;
@@ -19,15 +21,16 @@ export const isWallThing = (id: string) => layerOf(id) === 'wall';
 
 export const isTv = (id: string) => id.startsWith('tv_');
 const HIGH = /fireplace|piano_grand|wall_shelf_books/;
-/** A TV on the wall hangs at the eyes of somebody on a sofa, and higher above a mantelpiece */
+/** How far off its usual height something hangs: a TV on the wall hangs at the eyes of somebody on a sofa, and higher above a mantelpiece */
 export function hangsHigher(furniture: PlacedFurniture[], f: Spot): number {
-  if (f.catalogId !== 'tv_wall') return 0;
+  const byStairs = stairsShift(furniture, f);
+  if (byStairs || f.catalogId !== 'tv_wall') return byStairs;
   const own = new Set(cellsOf({ ...f, instanceId: '', color: '' }).map((c) => `${c.x},${c.z}`));
   return furniture.some((o) => HIGH.test(o.catalogId) && cellsOf(o).some((c) => own.has(`${c.x},${c.z}`))) ? 0.42 : 0;
 }
 
 /** Too tall to hang something above */
-const TALL = /wardrobe|fridge|bookshelf|office_shelf|shower|bath_mirror|mirror_floor|vanity_sink|double_sink|dresser_vanity|tall_cabinet|fireplace_round|coffee_bar|biz_shelf|find_case|stairs_|cat_tree|column_|festive_tree|desk_shelves|shelf_kids/;
+const TALL = /wardrobe|fridge|bookshelf|office_shelf|shower|bath_mirror|mirror_floor|vanity_sink|double_sink|dresser_vanity|tall_cabinet|fireplace_round|coffee_bar|biz_shelf|find_case|cat_tree|column_|festive_tree|desk_shelves|shelf_kids/;
 /** Reach far into the room: two of them cannot meet in a corner */
 const DEEP = /^(cab_|shelf_wall)/;
 /** Hang on two walls at once: the one behind them and the one on their left */
@@ -35,9 +38,15 @@ const CORNER = /^cab_corner/;
 
 /** May these two stand in the same cell? */
 export function shareCell(a: Spot, b: Spot): boolean {
+  if (isStairs(a.catalogId) !== isStairs(b.catalogId)) {
+    const [stairs, f] = isStairs(a.catalogId) ? [a, b] : [b, a];
+    const layer = layerOf(f.catalogId);
+    return layer === 'ceiling' || layer === 'rug' || (!isWater(f.catalogId) && !isPoolThing(f.catalogId) && clearOfStairs(stairs, f) !== null);
+  }
   const real = realClash(a, b);
   if (real !== undefined) return !real;
   const [la, lb] = [layerOf(a.catalogId), layerOf(b.catalogId)];
+  if (la === 'floor' && lb === 'floor') return fillsGap(a, b);
   if (la === lb) return la === 'wall' && a.rotation !== b.rotation && !CORNER.test(a.catalogId) && !CORNER.test(b.catalogId) && !(DEEP.test(a.catalogId) && DEEP.test(b.catalogId));
   if (la === 'ceiling' || lb === 'ceiling') return true;
   const piece = la === 'rug' || la === 'wall' ? b : a;
@@ -45,7 +54,7 @@ export function shareCell(a: Spot, b: Spot): boolean {
   // One screen in front of another
   if (isTv(a.catalogId) && isTv(b.catalogId)) return false;
   if (la === 'wall' || lb === 'wall') return !TALL.test(other) && !TALL.test(piece.variant ?? '');
-  return !isWater(other) && !isPoolThing(other) && !other.startsWith('stairs_');
+  return !isWater(other) && !isPoolThing(other);
 }
 
 const BACK: Array<(x: number, z: number) => string> = [

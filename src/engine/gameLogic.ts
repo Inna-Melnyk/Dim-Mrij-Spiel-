@@ -15,7 +15,7 @@ import { isFine, turnedFine } from './finePlace';
 import { facesTaken, hasWall, isTv, isWallThing, shareCell } from './layers';
 import { meetsWall, mendHouse } from './placement';
 import { renewVilla } from './villa';
-import { bathroomTaken, privacyStep, undisturbed } from './privacy';
+import { bathroomTaken, inTheWay, privacyStep, undisturbed } from './privacy';
 import { businessStep } from './business';
 import { bedFits, bedFull, bedStep, bestBeds } from './beds';
 import { neighboursStep, visitedHouse } from './neighbours';
@@ -1018,7 +1018,8 @@ export function canPlaceFurniture(
     const floor = upperFloor(house);
     if (!cells.every((c) => floor.has(`${c.x},${c.z}`))) return false;
   }
-  if (!CATALOG_MAP[catalogId]?.isCeiling && !CATALOG_MAP[catalogId]?.isWalkable && cells.some((c) => isLanding(house, c.x, c.z, ignoreInstanceId))) return false;
+  // Pictures do not stand in the way at the ends of the stairs
+  if (!CATALOG_MAP[catalogId]?.isCeiling && !CATALOG_MAP[catalogId]?.isWalkable && !isWallThing(catalogId) && cells.some((c) => isLanding(house, c.x, c.z, ignoreInstanceId))) return false;
   if (isStairs(catalogId)) {
     // Room to get on and off, and nothing in the opening above
     const s = stairsFrom({ instanceId: '', gridX, gridZ, rotation });
@@ -1030,7 +1031,7 @@ export function canPlaceFurniture(
       const it = CATALOG_MAP[f.catalogId];
       for (const c of cellsOf(f)) {
         const k = `${c.x},${c.z}`;
-        if (hole.has(k) || (ends.has(k) && !it?.isCeiling && !it?.isWalkable)) return false;
+        if (hole.has(k) || (ends.has(k) && !it?.isCeiling && !it?.isWalkable && !isWallThing(f.catalogId))) return false;
       }
     }
   }
@@ -2181,7 +2182,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
     // Track moving target Sim if socializing
     if (currentAction?.socialPayload) {
       const partner = prev.sims.find((other) => other.id === currentAction!.socialPayload!.targetSimId);
-      if (!partner) {
+      if (!partner || (currentAction.elapsedSec === 0 && inTheWay(prev, navHouse, { ...sim, x, z }, partner))) {
         advanceToNextQueued();
       } else {
         // Somebody on the way is met where they are going

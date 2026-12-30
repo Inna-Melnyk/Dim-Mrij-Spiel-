@@ -65,6 +65,13 @@ export function buildRailings(house: HouseLayout): THREE.Group {
 
 const STEPS = 12;
 
+/** No railing where the stairs run along a wall: pictures hang there */
+export function hideRails(stairs: THREE.Object3D, at: string[]) {
+  stairs.traverse((o) => {
+    if (o.userData.rail) o.visible = !at.includes(o.userData.rail);
+  });
+}
+
 /** Straight stairs: entered from the front (+z), their head is at the back */
 export function buildStairs(g: THREE.Group, id: string, color: string, maxAniso: number): [number, number, number] {
   const modern = id === 'stairs_modern';
@@ -84,13 +91,19 @@ export function buildStairs(g: THREE.Group, id: string, color: string, maxAniso:
   for (const x of [-0.44, 0.44]) {
     const beam = addPart(g, new THREE.BoxGeometry(0.05, modern ? 0.16 : 0.3, length - 0.08), side, x, UP_Y / 2 - (modern ? 0.05 : 0.02), 0);
     beam.rotation.x = slope;
-    const rail = addPart(g, new THREE.BoxGeometry(0.055, 0.05, length - 0.1), modern ? side : wood, x, UP_Y / 2 + 0.86, 0);
-    rail.rotation.x = slope;
+    // The railing in one piece per cell: at a wall there is none (see `hideRails`)
+    const at = (part: THREE.Object3D, t: number) => (part.userData.rail = `${Math.sign(x)}:${Math.min(2, Math.floor(t * 3))}`);
+    for (let i = 0; i < 3; i++) {
+      const t = (i + 0.5) / 3;
+      const rail = addPart(g, new THREE.BoxGeometry(0.055, 0.05, length / 3), modern ? side : wood, x, UP_Y * t + 0.86, 1.5 - 3 * t);
+      rail.rotation.x = slope;
+      at(rail, t);
+    }
     for (let i = 0; i < STEPS; i += modern ? 3 : 1) {
       const t = (i + 0.5) / STEPS;
-      addPart(g, new THREE.BoxGeometry(0.028, 0.86, 0.028), side, x, UP_Y * t + 0.44, 1.5 - 3 * t);
+      at(addPart(g, new THREE.BoxGeometry(0.028, 0.86, 0.028), side, x, UP_Y * t + 0.44, 1.5 - 3 * t), t);
     }
-    addPart(g, new THREE.BoxGeometry(0.075, 1.02, 0.075), modern ? side : wood, x, 0.51, 1.44);
+    at(addPart(g, new THREE.BoxGeometry(0.075, 1.02, 0.075), modern ? side : wood, x, 0.51, 1.44), 0);
   }
   return [1, 2.2, 3];
 }
