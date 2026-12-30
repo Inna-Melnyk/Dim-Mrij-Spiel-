@@ -32,6 +32,10 @@ export const ItemCard: React.FC<{ item: FurnitureCatalogItem; color: string; mon
         ) : (
           <div className="text-[11px] leading-snug text-slate-300 line-clamp-3">{item.description}</div>
         )}
+        {item.layer === 'wall' && (
+          <div className="text-[11px] leading-snug text-sky-200">{item.id.startsWith('curtain') ? 'Торкніться вікна або стіни' : 'Торкніться стіни'}</div>
+        )}
+        {item.layer === 'rug' && <div className="text-[11px] leading-snug text-sky-200">Стелиться під меблі</div>}
         {isSmallDecor(item.id) && <div className="text-[11px] leading-snug text-sky-200">Торкніться столу, тумбочки, комода чи каміна</div>}
       </div>
     </div>

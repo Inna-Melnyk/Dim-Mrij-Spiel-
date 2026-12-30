@@ -1036,6 +1036,14 @@ export const FLOOR_STYLES: FloorStyle[] = [
   { id: 'terracotta', name: 'Теракотова плитка', color: '#c47b5c', accentColor: '#a35e43', pattern: 'terracotta', price: 35 },
   { id: 'patio_stone', name: 'Кам’яна тераса', color: '#9ca3af', accentColor: '#7b828e', pattern: 'stone', price: 30 },
   { id: 'garden_deck', name: 'Садовий настил', color: '#9e6f47', accentColor: '#734d2e', pattern: 'deck', price: 35 },
+  // Natural materials (three/coverings.ts)
+  { id: 'oak_parquet', name: 'Дубова паркетна ялинка', color: '#c39254', accentColor: '#94652f', pattern: 'parquet', price: 48 },
+  { id: 'oak_plank', name: 'Широка дубова дошка', color: '#c79a60', accentColor: '#966b38', pattern: 'plank', price: 42 },
+  { id: 'clay_hex', name: 'Глиняна плитка', color: '#bf6c48', accentColor: '#9a4f31', pattern: 'hexclay', price: 38 },
+  { id: 'terrazzo', name: 'Тераццо', color: '#ece5d8', accentColor: '#cfc4b2', pattern: 'terrazzo', price: 52 },
+  { id: 'microcement', name: 'Мікроцемент', color: '#aba59c', accentColor: '#8d877e', pattern: 'cement', price: 36 },
+  { id: 'ethno_tile', name: 'Плитка з етномотивами', color: '#f1e8d8', accentColor: '#c4673f', pattern: 'ethnotile', price: 58 },
+  { id: 'woven_rush', name: 'Плетений рогіз', color: '#c49a58', accentColor: '#99723a', pattern: 'rush', price: 28 },
   { id: 'birch', name: 'Світла береза', color: '#e2d1b5', accentColor: '#cbb694', pattern: 'wood', price: 40, packId: 'nordic_cozy' },
   { id: 'walnut', name: 'Темний горіх', color: '#6b4932', accentColor: '#523624', pattern: 'wood', price: 50, packId: 'creator_studio' },
 ];
@@ -1050,6 +1058,13 @@ export const WALL_STYLES: WallStyle[] = [
   { id: 'subway_tile', name: 'Плитка «Кабанчик»', color: '#dde4ec', trimColor: '#b7c4d3', pattern: 'subway', price: 150 },
   { id: 'loft_stone', name: 'Декоративний камінь', color: '#9f9994', trimColor: '#726b66', pattern: 'stonewall', price: 175 },
   { id: 'wood_slats', name: 'Дерев’яні рейки', color: '#be8e5b', trimColor: '#94673a', pattern: 'wood', price: 155 },
+  { id: 'clay_plaster', name: 'Глиняна штукатурка', color: '#e6dacb', trimColor: '#bfa88f', pattern: 'clay', price: 120 },
+  { id: 'oak_slats', name: 'Дубові рейки', color: '#b98146', trimColor: '#855626', pattern: 'slats', price: 185 },
+  { id: 'arches_paper', name: 'Шпалери «Арки»', color: '#f5e9da', trimColor: '#e0c6a9', pattern: 'arches', price: 170 },
+  { id: 'fluted_panel', name: 'Рифлена панель', color: '#e6d8c5', trimColor: '#cbb79c', pattern: 'flutes', price: 175 },
+  { id: 'relief_tile', name: 'Сучасні кахлі', color: '#ebe1d1', trimColor: '#cdbea6', pattern: 'relief', price: 190 },
+  { id: 'half_wood', name: 'Панель із дуба й штукатурка', color: '#efe5d5', trimColor: '#b98549', pattern: 'wainscot', price: 180 },
+  { id: 'clay_brick', name: 'Глиняна цегла', color: '#ad5c3e', trimColor: '#7f3f29', pattern: 'claybrick', price: 165 },
   { id: 'nordic_white', name: 'Скандинавський льон', color: '#e4e8ee', trimColor: '#bec8d4', pattern: 'wood', price: 160, packId: 'nordic_cozy' },
   { id: 'navy_panel', name: 'Глибокий індиго', color: '#334c6b', trimColor: '#23364f', pattern: 'panel', price: 190, packId: 'creator_studio' },
 ];
@@ -1160,14 +1175,14 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
   },
   {
     id: 'rug_woven',
-    name: 'Тканий килим',
-    category: 'living',
+    name: 'Килимки для йоги на двох',
+    category: 'skills',
     price: 180,
     width: 2,
     depth: 2,
     defaultColor: '#c26d53',
     swatches: ['#c26d53', '#3b7a6c', '#4f7cac', '#d4a359', '#64748b', '#8b5cf6'],
-    description: 'М’який дизайнерський килим із геометричним візерунком.',
+    description: 'Два килимки поруч: розтяжка, віджимання, йога й медитація.',
     isWalkable: true,
     interactions: [
       {

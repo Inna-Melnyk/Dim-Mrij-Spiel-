@@ -32,7 +32,11 @@ export const MORE_INTERACTIONS: Record<string, FurnitureInteraction[]> = {
     act('watch_news', 'Новини', { fun: 8, comfort: 4 }, 'sit', { skillGain: { skill: 'logic', xp: 10 } }),
   ],
   coffee_table: [act('play_solitaire', 'Пасьянс', { fun: 18 }, 'sit', { skillGain: { skill: 'logic', xp: 10 } })],
-  rug_woven: [act('pushups_rug', 'Віджимання', { fun: 6, energy: -8, hygiene: -6 }, 'workout', { skillGain: { skill: 'fitness', xp: 12 }, statKey: 'workoutsDone' })],
+  rug_woven: [
+    act('do_yoga', 'Йога', { comfort: 30, fun: 22, energy: 8 }, 'workout', { skillGain: { skill: 'fitness', xp: 42 }, statKey: 'workoutsDone' }),
+    act('meditate_mat', 'Медитувати', { comfort: 26, energy: 14 }, 'meditate'),
+    act('pushups_rug', 'Віджимання', { fun: 6, energy: -8, hygiene: -6 }, 'workout', { skillGain: { skill: 'fitness', xp: 12 }, statKey: 'workoutsDone' }),
+  ],
   coffee_bar: [act('espresso', 'Еспресо', { energy: 14, fun: 4 }, 'cook')],
   fireplace_hygge: [act('roast_marsh', 'Підсмажити маршмелоу', { hunger: 10, fun: 18, comfort: 8 }, 'idle')],
   living_fireplace: [act('roast_marsh', 'Підсмажити маршмелоу', { hunger: 10, fun: 18, comfort: 8 }, 'idle')],

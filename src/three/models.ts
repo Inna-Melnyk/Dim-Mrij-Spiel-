@@ -141,7 +141,7 @@ export function addContactShadow(parent: THREE.Group, w: number, d: number) {
   parent.add(shadow);
 }
 
-export function addHitBox(parent: THREE.Group, w: number, h: number, d: number, baseY = 0) {
+export function addHitBox(parent: THREE.Group, w: number, h: number, d: number, baseY = 0, z = 0) {
   const hit = new THREE.Mesh(
     new THREE.BoxGeometry(w, h, d),
     new THREE.MeshBasicMaterial({
@@ -150,7 +150,7 @@ export function addHitBox(parent: THREE.Group, w: number, h: number, d: number, 
       depthWrite: false,
     })
   );
-  hit.position.set(0, baseY + h / 2, 0);
+  hit.position.set(0, baseY + h / 2, z);
   hit.userData.isHitBox = true;
   parent.add(hit);
 }
@@ -570,9 +570,18 @@ export function buildFurnitureModel(
       hitW = 1.92;
       hitH = 0.25;
       hitD = 1.92;
-      addPart(g, new RoundedBoxGeometry(1.86, 0.03, 1.86, 2, 0.01), fabricMain, 0, 0.018, 0, false);
-      addPart(g, new RoundedBoxGeometry(1.52, 0.034, 1.52, 2, 0.01), makeFabricMat('#f3ead8', maxAniso), 0, 0.021, 0, false);
-      addPart(g, new RoundedBoxGeometry(1.06, 0.036, 1.06, 2, 0.01), fabricMain, 0, 0.023, 0, false);
+      // Two yoga mats side by side, each with a curled end
+      const line = makeStandard('#f3ead8', 0.9);
+      [-0.47, 0.47].forEach((mx, i) => {
+        const mat = i ? makeStandard(new THREE.Color(primaryColor).offsetHSL(0, -0.08, 0.14).getStyle(), 0.92) : makeStandard(primaryColor, 0.92);
+        addPart(g, new RoundedBoxGeometry(0.68, 0.014, 1.72, 2, 0.006), mat, mx, 0.012, 0.03, false);
+        const roll = addPart(g, new THREE.CylinderGeometry(0.032, 0.032, 0.68, 14), mat, mx, 0.034, -0.85);
+        roll.rotation.z = Math.PI / 2;
+        [-0.62, 0.68].forEach((z) => addPart(g, new THREE.BoxGeometry(0.5, 0.002, 0.012), line, mx, 0.02, z, false));
+        const ring = addPart(g, new THREE.TorusGeometry(0.1, 0.005, 6, 28), line, mx, 0.019, 0.03, false);
+        ring.rotation.x = Math.PI / 2;
+        ring.scale.z = 0.3;
+      });
       break;
     }
 

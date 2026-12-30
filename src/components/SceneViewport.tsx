@@ -134,6 +134,8 @@ import {
   getGrassTextureSet,
   getWallTextureSet,
 } from '../three/textures';
+import { aimed, isWallThing, wallBehind } from '../engine/layers';
+import { isGlazed } from '../three/coverings';
 import { fitWallPattern } from '../three/wallUv';
 import {
   PlacedFurniture,
@@ -1217,6 +1219,19 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const levelPlane = new THREE.Plane();
     /** Where the finger meets a plane of the floor on view, as a place on the grid (into _vec3A) */
     const pick = (plane: THREE.Plane, exact = false): boolean => {
+      if (!exact) {
+        // With a shelf or a mirror in hand the finger points at the wall, not at the floor behind it
+        aimed.face = '';
+        const { mode: m, buildTool: t } = propsRef.current;
+        const face = m === 'build' && (t.kind === 'furniture' || t.kind === 'move') && t.catalogId && isWallThing(t.catalogId) ? findWallFaceHit() : null;
+        const seg = face && !face.gableFaces && propsRef.current.house.walls.find((w) => w.id === face.wallId);
+        if (seg) {
+          const c = getAdjCellForWallSide(seg, face.side);
+          aimed.face = `${seg.orientation}_${seg.x}_${seg.z}|${face.side}`;
+          _vec3A.set(c.x + 0.5, 0, c.z + 0.5);
+          return true;
+        }
+      }
       const up = viewUp();
       levelPlane.copy(plane);
       if (up && !exact) levelPlane.constant -= UP_Y;
@@ -1651,7 +1666,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         let cur: THREE.Object3D | null = hit.object;
         while (cur && !cur.userData.furnitureId) cur = cur.parent;
         // A ceiling light hidden with the walls lowered can't be tapped
-        if (cur?.userData.isCeiling && cur.userData.ceilingShown === false) continue;
+        if (cur?.userData.ceilingShown === false) continue;
         if (cur?.userData.furnitureId) {
           const id = cur.userData.furnitureId as string;
           // The generous touch area of a table reaches over the vase on it
@@ -3140,8 +3155,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             const parsed = parseFloorTileValue(tileVal);
             const st = FLOOR_STYLES.find((f) => f.id === parsed.styleId) ?? FLOOR_STYLES[0];
             const texSet = getFloorTextureSet(st, so.maxAniso, parsed.colorOverride);
-            const isGlossyTile = st.pattern === 'tile' || st.pattern === 'checker';
-            const isWood = st.pattern === 'wood' || st.pattern === 'herringbone';
+            const isGlossyTile = st.pattern === 'tile' || st.pattern === 'checker' || isGlazed(st.pattern);
+            const isWood = st.pattern === 'wood' || st.pattern === 'herringbone' || st.pattern === 'parquet' || st.pattern === 'plank';
             const isCarpet = st.pattern === 'carpet';
             mat = new THREE.MeshPhysicalMaterial({
               map: texSet.map,
@@ -3306,12 +3321,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             map: wallTexSet.map,
             bumpMap: wallTexSet.bumpMap,
             bumpScale:
-              style.pattern === 'brick' || style.pattern === 'stonewall'
+              /brick|stonewall|slats|flutes/.test(style.pattern)
                 ? 0.032
                 : style.pattern === 'subway'
                 ? 0.02
                 : 0.015,
-            roughness: style.pattern === 'subway' ? 0.38 : 0.86,
+            roughness: style.pattern === 'subway' ? 0.38 : isGlazed(style.pattern) ? 0.55 : 0.86,
             metalness: style.pattern === 'subway' ? 0.04 : 0.01,
             envMapIntensity: 0.42,
           });
@@ -4766,12 +4781,17 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             // See below: the way into the water
           } else if (cid === 'treadmill_pro') {
             mountLocal(0, 0.135, 0.02, Math.PI);
-          } else if (kind === 'pushups' && CATALOG_MAP[cid]?.isWalkable) {
-            pushDown = 0.5 - 0.5 * Math.cos(elapsed * 2.6);
-            mountLocal(0, 0.08 * simHeightScale, -0.62 * simHeightScale, 0);
-            liePitch = Math.PI / 2 - (0.34 - 0.22 * pushDown);
           } else if (CATALOG_MAP[cid]?.isWalkable) {
-            mountLocal(0, 0.03, 0, 0);
+            // Two yoga mats side by side: everybody on the one they walked to
+            const turn = (activeFurn.rotation * Math.PI) / 2;
+            const side = (sim.x - activeFurn.gridX - fp.w / 2) * Math.cos(turn) - (sim.z - activeFurn.gridZ - fp.d / 2) * Math.sin(turn);
+            const matX = cid === 'rug_woven' ? (side < 0 ? -0.47 : 0.47) : 0;
+            if (kind !== 'pushups') mountLocal(matX, 0.03, 0, 0);
+            else {
+              pushDown = 0.5 - 0.5 * Math.cos(elapsed * 2.6);
+              mountLocal(matX, 0.08 * simHeightScale, -0.62 * simHeightScale, 0);
+              liePitch = Math.PI / 2 - (0.34 - 0.22 * pushDown);
+            }
           } else {
             const work = workSpot(cid);
             const own = SEATS[cid];
@@ -5499,9 +5519,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
         }
 
-        if (ud.isCeiling) {
-          // Like walls, ceiling lights get out of the way when the walls are lowered (the light stays on)
-          const show = p.mode === 'build' || p.wallMode === 'full' || p.wallMode === 'roof';
+        if (ud.isCeiling || (furnObj && isWallThing(furnObj.catalogId))) {
+          // Like walls, ceiling lights get out of the way when the walls are lowered (the light stays on),
+          // and what hangs on a wall goes with that wall
+          const show = p.mode === 'build' || (ud.isCeiling ? p.wallMode === 'full' || p.wallMode === 'roof' : tallWalls.has(wallBehind(furnObj!)));
           if (ud.ceilingShown !== show) {
             ud.ceilingShown = show;
             for (const child of fEntry.group.children) child.visible = show;
@@ -5569,6 +5590,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           pushFixtureLight(fx, 0.7, fz, 0xff9a3d, burning * (0.5 + lampPower * 3.4) * (1 + 0.12 * Math.sin(elapsed * 11) + 0.08 * Math.sin(elapsed * 23)), 6, 1.6, 9);
         } else if (cid === 'festive_tree') {
           pushFixtureLight(fx, 1.15, fz, 0xfde68a, 1.9 * lampPower, 4.2, 1.85, 7);
+        } else if (cid === 'sconce_brass') {
+          // Hangs on the wall behind its cell
+          pushFixtureLight(fx - sinR * 0.2, 1.72, fz - cosR * 0.2, 0xffd9a0, 2.6 * lp, 4.8, 1.7, 9);
         } else if (cid === 'ceiling_pendant') {
           pushFixtureLight(fx, CEILING_LIGHT_Y, fz, 0xffd9a0, 4.2 * lp, 8, 1, 10);
         } else if (cid === 'ceiling_chandelier') {
@@ -5585,7 +5609,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           pushFixtureLight(fx, 0.4, fz, 0xffe2b0, 2.8 * lp, 4.8, 1.85, 8);
         } else if (cid === 'lamp_mushroom') {
           pushFixtureLight(fx, 0.3 + up, fz, 0xffc9a8, 1.6 * lp, 3.2, 1.9, 7);
-        } else if (cid === 'decor_candles') {
+        } else if (cid === 'decor_candles' || cid === 'decor_candle_clay') {
           pushFixtureLight(fx, 0.3 + up, fz, 0xffb45e, lp * (1 + 0.1 * Math.sin(elapsed * 9.5 + fx)), 2.4, 2, 5);
         } else if (cid === 'garden_lamp') {
           // Tight warm outdoor lantern pool — illuminates only the immediate yard area around the lantern!

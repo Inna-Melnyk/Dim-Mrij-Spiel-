@@ -13,6 +13,8 @@ export const SWITCHABLE_LIGHT_IDS: ReadonlySet<string> = new Set([
   'lamp_globe',
   'lamp_mushroom',
   'decor_candles',
+  'decor_candle_clay',
+  'sconce_brass',
   'ceiling_pendant',
   'ceiling_chandelier',
   'ceiling_flush',

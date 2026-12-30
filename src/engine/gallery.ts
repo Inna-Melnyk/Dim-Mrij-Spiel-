@@ -1,6 +1,7 @@
 import { getPaintingQualityLabel } from './gameLogic';
 import type { EaselPaintingState, HouseLayout, HungPicture, SimAction, SimCharacter, WallSegment } from '../types/game';
 import { getEnclosedIndoorCells, getFurnitureFootprint } from './gameLogic';
+import { facesTaken } from './layers';
 import { buildNavGrid, findNearestWalkableCell } from './pathfinding';
 
 export type WallSide = 'A' | 'B';
@@ -55,6 +56,7 @@ const TALL = /wardrobe|fridge|bookshelf|office_shelf|shower|bath_mirror|mirror_f
 /** Indoor wall faces with room for a picture; `moving` may stay where it is */
 export function freeFaces(house: HouseLayout, moving?: string): WallFace[] {
   const taken = new Set(sortPictures(house).hung.filter((p) => p.id !== moving).map((p) => faceKey(p.wallId, p.side)));
+  for (const k of facesTaken(house.furniture)) taken.add(k);
   const indoor = getEnclosedIndoorCells(house);
   const hidden = new Set<string>();
   for (const f of house.furniture) {

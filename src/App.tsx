@@ -4,6 +4,7 @@ import { COMPAT, FRIEND_STAGE, getCompatibility, getPersonality, GUEST, isGuest,
 import { bookDayOff, cancelDayOff, careerLevelDef, hasActiveJob, isDayOff, isWorkDay, parentalLeave, PARTNER_BIRTH_DAYS, vacationLeft, MISSED_AFTER_H, pad2, PERF, REMIND_BEFORE_H, VACATION } from './engine/career';
 import { formatDays, getWeekday, nextDayPhrase, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName } from './engine/weekdays';
 import { digPool, fillPool, isPoolThing, POOL_CELL_PRICE, POOL_ID, refundOf, settlePools, shapeOf, snapToPool, turnShape, waterCells, type PoolStroke } from './engine/pool';
+import { fallen, isWallThing } from './engine/layers';
 import { ridersOf, settleDecor } from './engine/surfaces';
 import { isRoofRectSupported, postHoldsRoof } from './engine/roofSupport';
 import { Flag, Home, Settings } from 'lucide-react';
@@ -463,8 +464,9 @@ export default function App() {
         return prev;
       }
       // Decor follows the table it stands on; without the table it is paid back
-      const decor = settleDecor(house, getFurnitureCenterWorld);
-      const money = next.money + decor.lost.reduce((n, f) => n + refundOf(f), 0);
+      const down = fallen(house);
+      const decor = settleDecor(down.length ? { ...house, furniture: house.furniture.filter((f) => !down.includes(f)) } : house, getFurnitureCenterWorld);
+      const money = next.money + [...down, ...decor.lost].reduce((n, f) => n + refundOf(f), 0);
       return decor.house === next.house ? next : { ...next, house: decor.house, money };
     };
     const now = settle();
@@ -1974,7 +1976,10 @@ export default function App() {
           const sel = cur.house.furniture.find((f) => f.instanceId === curSelId);
           if (sel) {
             if (!sel.on && sel.gridX === gridX && sel.gridZ === gridZ) return;
-            if (!canPlaceFurniture(cur.house, sel.catalogId, gridX, gridZ, sel.rotation, sel.instanceId)) {
+            const to = isWallThing(sel.catalogId)
+              ? snapToPool(cur.house, sel.catalogId, gridX, gridZ, sel.rotation, (x, z, r) => canPlaceFurniture(cur.house, sel.catalogId, x, z, r, sel.instanceId))
+              : { x: gridX, z: gridZ, rotation: sel.rotation };
+            if (!canPlaceFurniture(cur.house, sel.catalogId, to.x, to.z, to.rotation, sel.instanceId)) {
               pushToast('Сюди не можна поставити', 'Заважає стіна або інші меблі — оберіть вільне місце', 'warning');
               return;
             }
@@ -1985,7 +1990,7 @@ export default function App() {
               house: {
                 ...prev.house,
                 furniture: settle(prev.house.furniture, prev.house.furniture.map((f) =>
-                  f.instanceId === curSelId ? { ...f, gridX, gridZ, on: undefined } : f
+                  f.instanceId === curSelId ? { ...f, gridX: to.x, gridZ: to.z, rotation: to.rotation, on: undefined } : f
                 )),
               },
             }));
@@ -2006,7 +2011,7 @@ export default function App() {
         gridZ = spot.z;
         const turned = movedCat === POOL_ID ? 0 : spot.rotation;
         if (!on && !canPlaceFurniture(cur.house, movedCat, gridX, gridZ, turned, movingInstanceId)) {
-          pushToast('Сюди не можна поставити', 'Заважає стіна або інші меблі — оберіть вільне місце', 'warning');
+          pushToast('Сюди не можна поставити', isWallThing(movedCat) ? 'Потрібна вільна стіна: без дверей, високих шаф і картин' : 'Заважає стіна або інші меблі — оберіть вільне місце', 'warning');
           return;
         }
         if (postHoldsRoof(cur.house, buildTool.movingInstanceId, { gridX, gridZ })) {
@@ -2053,6 +2058,8 @@ export default function App() {
               (isStairs(item.id) && stairsProblem(cur.house, gridX, gridZ, spot.rotation)) ||
                 (isStairs(item.id)
                   ? 'Сходам треба вільне місце внизу і вгорі — поверніть або оберіть інше місце'
+                  : isWallThing(item.id)
+                  ? 'Потрібна вільна стіна: без дверей, високих шаф і картин'
                   : 'Заважає стіна або інші меблі — поверніть (R) або оберіть іншу клітинку'),
               'warning'
             );

@@ -1,3 +1,4 @@
+import { isWallThing, snapToWall } from './layers';
 import { faceTable } from './tables';
 import { CATALOG_MAP, itemOf } from '../data/catalog';
 import { HouseLayout, PlacedFurniture, PoolShape } from '../types/game';
@@ -119,6 +120,7 @@ export function snapToPool(
   rotation: Rot,
   fits: (x: number, z: number, r: Rot) => boolean
 ): { x: number; z: number; rotation: Rot } {
+  if (isWallThing(catalogId)) return snapToWall(house, catalogId, gridX, gridZ, rotation, fits) ?? { x: gridX, z: gridZ, rotation };
   const asked = { x: gridX, z: gridZ, rotation: faceTable(house, catalogId, gridX, gridZ, rotation) };
   if (!POOL_EDGE_IDS.has(catalogId)) return asked.rotation !== rotation && !fits(gridX, gridZ, asked.rotation) ? { ...asked, rotation } : asked;
   const water = waterCells(house);
@@ -292,7 +294,7 @@ export function settlePools(
   const water = waterCells({ furniture: moved });
   const taken = new Set<string>();
   for (const f of moved)
-    if (!isPoolThing(f.catalogId) && !CATALOG_MAP[f.catalogId]?.isCeiling)
+    if (!isPoolThing(f.catalogId) && !CATALOG_MAP[f.catalogId]?.isCeiling && CATALOG_MAP[f.catalogId]?.layer !== 'wall')
       for (const c of cellsOf(f)) if (f.catalogId !== POOL_ID) taken.add(cellKey(c.x, c.z));
   for (const f of moved) {
     if (!isPoolThing(f.catalogId)) continue;

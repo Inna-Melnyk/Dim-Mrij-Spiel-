@@ -15,6 +15,15 @@ const act = (
 
 /** Not in the build panel: no pack with this name is ever installed */
 const TOWN_ONLY: Partial<FurnitureCatalogItem> = { packId: 'town_only' };
+/** Lies under the furniture, for looks only */
+const RUG: Partial<FurnitureCatalogItem> = { layer: 'rug', isWalkable: true };
+const ON_WALL: Partial<FurnitureCatalogItem> = { layer: 'wall', isWalkable: true };
+const HANGING: Partial<FurnitureCatalogItem> = { isCeiling: true, isWalkable: true };
+const OAKS = ['#b98549', '#8a5a34', '#d6b48a', '#5c3a21', '#ece2d0'];
+/** The main colour of the pattern */
+const ETHNO = ['#b5532f', '#7f2f39', '#2f6f5e', '#3b5a80', '#8a5a34'];
+const LINEN = ['#ece2d0', '#d9b99a', '#b5654d', '#8f9a86', '#7d94a8'];
+const CLAYS = ['#b3603c', '#d9a78f', '#ece2d0', '#8f9a86'];
 
 const item = (
   id: string,
@@ -357,6 +366,87 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   ]),
   item('decor_ship', 'Модель вітрильника', 'living', 140, ['#f8fafc', '#e2553d', '#1d3557'], 'Три вітрила й справжні канати.', [
     act('admire_ship', 'Роздивитися', 2, { fun: 10 }, 'idle'),
+  ]),
+  // ---- Oak, clay and woven cloth (three/modelsEthno.ts): for the floor, the walls, the ceiling and the tables ----
+  item('rug_cozy', 'Тканий килим', 'living', 180, ['#c26d53', '#3b7a6c', '#4f7cac', '#d4a359', '#64748b', '#8b5cf6'], 'М’який дизайнерський килим. Меблі можна ставити просто на нього.', [], [2, 2], RUG),
+  item('rug_ethno', 'Великий килим з орнаментом', 'living', 420, ETHNO, 'Ромби, меандр і китиці: під диван або під стіл.', [], [3, 2], RUG),
+  item('rug_runner', 'Килимова доріжка', 'living', 190, ETHNO, 'Довга й вузька: для коридору чи біля ліжка.', [], [1, 3], RUG),
+  item('console_ethno', 'Різьблена консоль', 'living', 320, OAKS, 'Дві шухляди з меандром і плетена полиця внизу. Зверху є місце для декору.', [], [2, 1]),
+  item('basket_wicker', 'Плетені кошики', 'living', 60, ['#c99a5b', '#8a5a34', '#ece2d0'], 'Два кошики: для пледів, іграшок чи дров.', []),
+  item('cushions_ethno', 'Подушки з орнаментом', 'living', 85, ETHNO, 'Три ткані подушки просто на підлозі.', []),
+  item('plant_hang_ivy', 'Підвісний плющ', 'living', 70, CLAYS, 'Глиняне кашпо в макраме під стелею.', [], [1, 1], HANGING),
+  item('plant_hang_white', 'Підвісна рослина в макраме', 'living', 65, ['#ece2d0'], 'Біле кашпо на плетених мотузках.', [], [1, 1], HANGING),
+  item('cab_doors', 'Верхня шафка', 'kitchen', 140, OAKS, 'Висить над стільницею. Дві дверцята.', [], [1, 1], ON_WALL),
+  item('cab_open', 'Верхня шафка з полицями', 'kitchen', 170, OAKS, 'Глиняні горщики й миски завжди під рукою.', [], [1, 1], ON_WALL),
+  item('cab_jugs', 'Полиці з глечиками', 'kitchen', 190, OAKS, 'Дві полиці й ціла колекція глечиків.', [], [1, 1], ON_WALL),
+  item('cab_glass', 'Верхня шафка зі склом', 'kitchen', 220, OAKS, 'Гарний посуд видно крізь скло.', [], [1, 1], ON_WALL),
+  item('sconce_brass', 'Латунне бра', 'living', 110, ['#c9a14e', '#1f2937', '#cbd5e1'], 'Скляний плафон на тонкій ніжці. Вішається на стіну.', [], [1, 1], ON_WALL),
+  item('wall_kilim', 'Тканий килим на стіну', 'living', 260, ETHNO, 'Великий ромб і довгі китиці.', [], [1, 1], ON_WALL),
+  item('wall_kilim_small', 'Маленьке ткане панно', 'living', 120, ETHNO, 'Невеликий візерунок на дерев’яній паличці.', [], [1, 1], ON_WALL),
+  item('wall_kilim_tri', 'Панно з трикутниками', 'living', 150, ETHNO, 'Трикутники тепла й землі.', [], [1, 1], ON_WALL),
+  item('wall_mirror_sun', 'Дзеркало-сонце', 'living', 180, ['#d3ab66', '#8a5a34', '#ece2d0'], 'Солом’яні промені довкола круглого дзеркала.', [], [1, 1], ON_WALL),
+  item('wall_mirror_arch', 'Дзеркало в різьбленій рамі', 'bedroom', 240, OAKS, 'Аркою вгорі, з різьбленими намистинами.', [], [1, 1], ON_WALL),
+  item('wall_clock_clay', 'Настінний годинник', 'living', 90, OAKS, 'Теракотовий циферблат у дубовій рамі.', [], [1, 1], ON_WALL),
+  item('wall_plates', 'Розписні тарілки', 'kitchen', 130, ['#b5532f'], 'Чотири тарілки, кожна зі своїм візерунком.', [], [1, 1], ON_WALL),
+  item('wall_wreath', 'Вінок із сухоцвіту', 'living', 70, ['#b5532f', '#d9a78f', '#7a83c9'], 'Колоски й сухі квіти.', [], [1, 1], ON_WALL),
+  item('wall_wreath_small', 'Маленький вінок', 'living', 45, ['#8a5a34', '#b5532f'], 'Скромний, із самих колосків.', [], [1, 1], ON_WALL),
+  item('wall_wheat', 'Пучок пшениці на стіну', 'living', 35, ['#b5532f', '#8a5a34', '#2f6f5e'], 'Перев’язаний стрічкою, на щастя в домі.', [], [1, 1], ON_WALL),
+  item('shelf_wall_vases', 'Поличка з вазами', 'living', 150, OAKS, 'Чотири глиняні вази й суха гілка.', [], [1, 1], ON_WALL),
+  item('shelf_wall_candles', 'Поличка зі свічниками', 'living', 130, OAKS, 'Свічники, чашка й глиняна пташка.', [], [1, 1], ON_WALL),
+  item('shelf_wall_books', 'Поличка з книжками', 'living', 140, OAKS, 'Книжки, ваза й кілька дрібничок.', [], [1, 1], ON_WALL),
+  item('curtain_linen', 'Лляні штори', 'living', 95, LINEN, 'Вішаються на вікно або просто на стіну.', [], [1, 1], ON_WALL),
+  item('decor_jug_tall', 'Розписаний глек', 'kitchen', 45, CLAYS, 'Високий, із орнаментом на боках.', []),
+  item('decor_jug_small', 'Глиняний глечик', 'kitchen', 22, CLAYS, 'Для молока або просто для краси.', []),
+  item('decor_pot_wide', 'Глиняний горщик', 'kitchen', 38, CLAYS, 'Широкий, із ручкою та візерунком.', []),
+  item('decor_bowl_clay', 'Глиняна миска', 'kitchen', 26, CLAYS, 'Глибока, з візерунком по краю.', []),
+  item('decor_bowls', 'Стосик мисок', 'kitchen', 34, CLAYS, 'Три миски, одна в одній.', []),
+  item('decor_boards', 'Дощечки для нарізання', 'kitchen', 28, OAKS, 'Дві дубові дощечки на підставці.', []),
+  item('decor_spoons', 'Горщик із ложками', 'kitchen', 36, CLAYS, 'Дерев’яні ложки й кілька колосків.', []),
+  item('decor_pot_lid', 'Горщик із кришкою', 'kitchen', 32, CLAYS, 'Для борошна або печива.', []),
+  item('decor_pot_white', 'Білий горщик із кришкою', 'kitchen', 34, CLAYS, 'Білий, із тонким візерунком.', []),
+  item('decor_cup', 'Чашка з візерунком', 'kitchen', 12, CLAYS, 'Улюблена чашка.', [
+    act('sip_tea', 'Випити чаю', 3, { comfort: 12, hunger: 4, energy: 4 }, 'eat'),
+  ]),
+  item('decor_mugs', 'Три кухлики', 'kitchen', 30, ['#3f7f97'], 'Синій, жовтий і теракотовий.', [
+    act('sip_tea', 'Випити чаю', 3, { comfort: 12, hunger: 4, energy: 4 }, 'eat'),
+  ]),
+  item('decor_fruit_basket', 'Кошик із фруктами', 'kitchen', 42, ['#c99a5b', '#8a5a34', '#ece2d0'], 'Груші, яблука й апельсини в плетеному кошику.', [
+    act('snack_fruit', 'З’їсти фрукт', 3, { hunger: 14, fun: 4 }, 'eat'),
+  ]),
+  item('decor_blender', 'Блендер', 'kitchen', 75, ['#cbd5e1', '#1f2937', '#b3603c'], 'Ягідний смузі за хвилину.', [
+    act('make_smoothie', 'Смузі', 3, { hunger: 12, energy: 8, fun: 4 }, 'cook'),
+  ]),
+  item('decor_kettle', 'Електрочайник', 'kitchen', 60, ['#f4f1ea', '#1f2937', '#d9a78f'], 'Білий, із дерев’яною ручкою.', [
+    act('sip_tea', 'Випити чаю', 3, { comfort: 12, hunger: 4, energy: 4 }, 'eat'),
+  ]),
+  item('decor_espresso', 'Еспресо-машина', 'kitchen', 240, ['#cbd5e1', '#1f2937', '#b3603c'], 'Справжня кава на вашій стільниці.', [
+    act('espresso', 'Еспресо', 3, { energy: 14, fun: 4 }, 'cook'),
+  ]),
+  item('decor_toaster', 'Тостер', 'kitchen', 55, ['#f4f1ea', '#cbd5e1', '#b3603c', '#7fb7a6'], 'Два хрусткі тости щоранку.', [
+    act('make_toast', 'Хрусткий тост', 3, { hunger: 14, comfort: 3 }, 'cook'),
+  ]),
+  item('decor_microwave', 'Мікрохвильовка', 'kitchen', 130, ['#f4f1ea', '#1f2937', '#cbd5e1'], 'Компактна, стає на будь-яку стільницю.', [
+    act('heat_snack', 'Розігріти перекус', 3, { hunger: 22 }, 'cook'),
+  ]),
+  item('decor_laptop', 'Ноутбук', 'skills', 420, ['#cbd5e1', '#475569', '#d9a78f'], 'Фільми, новини та листи — на будь-якому столі.', [
+    act('laptop_browse', 'Подивитися новини', 4, { fun: 20, social: 4 }, 'idle', { skillGain: { skill: 'logic', xp: 6 } }),
+  ]),
+  item('decor_wheat', 'Глечик із колосками', 'living', 40, CLAYS, 'Пшениця й польові квіти.', [
+    act('smell_flowers', 'Понюхати', 2, { comfort: 10, fun: 8 }, 'idle'),
+  ]),
+  item('decor_geranium', 'Рожева герань', 'living', 34, CLAYS, 'Цвіте все літо.', [
+    act('smell_flowers', 'Понюхати', 2, { comfort: 10, fun: 8 }, 'idle'),
+  ]),
+  item('decor_trailing', 'Витка рослина', 'living', 32, CLAYS, 'Пагони звисають через край горщика.', [
+    act('admire_ivy', 'Помилуватися', 2, { comfort: 10, fun: 3 }, 'idle'),
+  ]),
+  item('decor_sansevieria', 'Сансевієрія', 'living', 36, CLAYS, 'Невибаглива: пробачить усе.', [
+    act('admire_ivy', 'Помилуватися', 2, { comfort: 10, fun: 3 }, 'idle'),
+  ]),
+  item('decor_vases_clay', 'Дві глиняні вазочки', 'living', 38, CLAYS, 'Маленькі, різні й дружні.', []),
+  item('decor_sheaf', 'Сніп пшениці', 'living', 30, ['#8a5a34', '#b5532f', '#ece2d0'], 'Перев’язаний мотузкою.', []),
+  item('decor_candle_clay', 'Глиняні свічники', 'living', 46, CLAYS, 'Три свічки. Увечері горять.', [
+    act('admire_candles', 'Помилуватися', 2, { comfort: 14, fun: 4 }, 'idle'),
   ]),
   item('memorial_urn', 'Пам’ятна урна', 'garden', 90, ['#cbd5e1', '#d4a94e', '#64748b'], 'Світла пам’ять про близьких попередніх поколінь.', [
     act('mourn_memorial', 'Вшанувати пам’ять', 6, { comfort: 8, social: 6 }, 'idle'),
