@@ -745,9 +745,10 @@ export function getSoftShadowTexture(): THREE.CanvasTexture {
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createRadialGradient(64, 64, 12, 64, 64, 62);
-  grad.addColorStop(0, 'rgba(12, 18, 16, 0.58)');
-  grad.addColorStop(0.55, 'rgba(12, 18, 16, 0.28)');
-  grad.addColorStop(1, 'rgba(12, 18, 16, 0)');
+  // Black: any other colour is not dimmed at night and would shine on a dark floor
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.58)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.28)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
 

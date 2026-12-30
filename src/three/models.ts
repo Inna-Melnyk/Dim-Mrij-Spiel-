@@ -133,7 +133,7 @@ export function addContactShadow(parent: THREE.Group, w: number, d: number) {
       map: getSoftShadowTexture(),
       transparent: true,
       depthWrite: false,
-      opacity: 0.72,
+      opacity: 0.6,
     })
   );
   shadow.rotation.x = -Math.PI / 2;
