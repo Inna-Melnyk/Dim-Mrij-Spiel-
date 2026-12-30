@@ -721,6 +721,10 @@ export interface SimCharacter {
   targetZ: number;
   path?: Array<{ x: number; z: number }>;
   currentAction: SimAction | null;
+  /** Stands at the door of a bathroom somebody is using: the action that has to wait, the room and since when */
+  waitsFor?: string;
+  waitsRoom?: number;
+  waitsSince?: number;
   actionQueue?: SimAction[];
   carryingProp?: 'ingredients' | 'plate' | null;
   carryingColor?: string;

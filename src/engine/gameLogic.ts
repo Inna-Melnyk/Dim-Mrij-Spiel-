@@ -11,6 +11,7 @@ import { weatherStep } from './weather';
 import { lakeStep, offeredNow } from './lake';
 import { meetsWall, mendHouse } from './placement';
 import { renewVilla } from './villa';
+import { bathroomTaken, privacyStep, undisturbed } from './privacy';
 import { bedFits, bedFull, bedStep, bestBeds } from './beds';
 import { exchangeNumbers, leaveVenue, onlineFriends, venueStep } from './venue';
 import { partyStep } from './party';
@@ -1457,7 +1458,7 @@ export function getInteractionSpot(
 /**
  * Resolves a fresh target point and collision-free A* path when starting an action.
  */
-function prepareActionStart(
+export function prepareActionStart(
   sim: SimCharacter,
   action: SimAction,
   house: HouseLayout,
@@ -1941,7 +1942,7 @@ function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   const res = toddlersSpeak(prev, stepWorld(prev, realDtSec));
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  const out = bedStep(prev, weatherStep(prev, lakeStep(prev, findsStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt), dt), dt), dt),);
+  const out = privacyStep(prev, bedStep(prev, weatherStep(prev, lakeStep(prev, findsStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt), dt), dt), dt)));
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   return { ...out, state: { ...out.state, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }
@@ -2245,7 +2246,9 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
 
     if (!isWalkingNow && currentAction) {
       // Walk-only queued command finishes immediately upon arrival!
-      if (currentAction.isWalkOnly) {
+      if (sim.waitsFor === currentAction.id) {
+        // engine/privacy.ts lets them go on
+      } else if (currentAction.isWalkOnly) {
         advanceToNextQueued();
       } else if (waitsForOther(sim, currentAction, prev.sims)) {
         if (currentAction.lookAt) rotationY = Math.atan2(currentAction.lookAt.x - x, currentAction.lookAt.z - z);
@@ -3478,7 +3481,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       const evening = timeOfDay >= 16 && timeOfDay < 22;
       const pressing = pressingNeed(needs, { night, evening, leavesSoon, awake: has(sim, 'owl') && (timeOfDay >= 21 || timeOfDay < 1.5) });
       const approachSomebody = () => {
-        const act = chooseSocial({ ...sim, x, z, needs, moodlets }, prev.sims, {
+        const act = chooseSocial({ ...sim, x, z, needs, moodlets }, prev.sims.filter((o) => !undisturbed(navHouse, o)), {
           day,
           dayTime: currentDayTime,
           moodOf: (s) => getSimEmotion(s, currentDayTime).id,
@@ -3644,6 +3647,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
                 entry.item.interactions.some((ia) => suits(entry.pf.catalogId, ia)) &&
                 fitsAge(entry.pf.catalogId, simStage) &&
                 !(pressing === 'energy' && bedFull(sim, entry.pf, navHouse, prev.sims)) &&
+                !bathroomTaken(prev, navHouse, sim, entry.pf) &&
                 (SHARED_SEATS.test(entry.pf.catalogId) ||
                   !prev.sims.some((o) => o.id !== sim.id && o.currentAction?.furnitureId === entry.pf.instanceId))
             );

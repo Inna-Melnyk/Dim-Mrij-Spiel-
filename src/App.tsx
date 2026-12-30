@@ -62,7 +62,7 @@ import {
 } from './components/NotificationCenter';
 import { ScenariosDrawer } from './components/ScenariosDrawer';
 import { CloudSyncStatus, SettingsDrawer } from './components/SettingsDrawer';
-import { ALWAYS_ON_AT_NIGHT_IDS, FIREPLACE_IDS, LightMode, SWITCHABLE_LIGHT_IDS } from './data/lighting';
+import { ALWAYS_ON_AT_NIGHT_IDS, FIREPLACE_IDS, LightMode, POOL_LIGHT_IDS, SWITCHABLE_LIGHT_IDS } from './data/lighting';
 import { LiveHud } from './ui/hud/LiveHud';
 import { TopViewControls } from './ui/hud/TopViewControls';
 import { WorldRail } from './ui/hud/WorldRail';
@@ -5905,15 +5905,18 @@ export default function App() {
             });
 
           // Lamps: switch by hand, or leave them automatic (on while an awake Sim is in the room)
-          if (SWITCHABLE_LIGHT_IDS.has(liveFurn.catalogId) && !visiting) {
+          const isPool = POOL_LIGHT_IDS.has(liveFurn.catalogId);
+          if ((SWITCHABLE_LIGHT_IDS.has(liveFurn.catalogId) || isPool) && !visiting) {
             const mode = liveFurn.lightMode ?? 'auto';
             const lightNodes: PieNode[] = [];
-            if (mode !== 'on') lightNodes.push({ id: 'light_on', label: 'Увімкнути', title: 'Світло горітиме, доки не вимкнете', icon: '💡', onSelect: () => handleSetLightMode(fid, 'on') });
-            if (mode !== 'off') lightNodes.push({ id: 'light_off', label: 'Вимкнути', title: 'Світло не вмикатиметься саме', icon: '🌑', onSelect: () => handleSetLightMode(fid, 'off') });
+            if (mode !== 'on') lightNodes.push({ id: 'light_on', label: isPool ? 'Увімкнути світло' : 'Увімкнути', title: 'Світло горітиме, доки не вимкнете', icon: '💡', onSelect: () => handleSetLightMode(fid, 'on') });
+            if (mode !== 'off') lightNodes.push({ id: 'light_off', label: isPool ? 'Вимкнути світло' : 'Вимкнути', title: 'Світло не вмикатиметься саме', icon: '🌑', onSelect: () => handleSetLightMode(fid, 'off') });
             if (mode !== 'auto') lightNodes.push({
               id: 'light_auto',
-              label: 'Автоматично',
-              title: ALWAYS_ON_AT_NIGHT_IDS.has(liveFurn.catalogId)
+              label: isPool ? 'Світло автоматично' : 'Автоматично',
+              title: isPool
+                ? 'Вмикається ввечері, коли хтось плаває'
+                : ALWAYS_ON_AT_NIGHT_IDS.has(liveFurn.catalogId)
                 ? 'Горить уночі'
                 : 'Вмикається ввечері, коли в кімнаті є хтось, хто не спить',
               icon: '🔄',

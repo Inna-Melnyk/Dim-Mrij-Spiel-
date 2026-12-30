@@ -74,7 +74,7 @@ import { tickLake } from '../three/lakeModel';
 import { climbOut, POOL_KINDS, poolPlace, startTrip, type PoolPlace, type Trip } from '../three/poolMotion';
 import { getUiPrefs } from '../ui/uiPrefs';
 import { createRoomLightMask } from '../three/roomLightMask';
-import { ALWAYS_ON_AT_NIGHT_IDS, FIREPLACE_IDS, SWITCHABLE_LIGHT_IDS } from '../data/lighting';
+import { ALWAYS_ON_AT_NIGHT_IDS, FIREPLACE_IDS, POOL_LIGHT_IDS, SWITCHABLE_LIGHT_IDS } from '../data/lighting';
 import { CATALOG_MAP, FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
 import { faceAt, freeFaces, sortPictures, sourceArt } from '../engine/gallery';
 import type { PictureSource, WallFace } from '../engine/gallery';
@@ -4172,6 +4172,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const rockingCribIds = new Set<string>();
       const busyFurniture = new Map<string, Kind>();
       const warmedAt = new Set<string>();
+      const swumIn = new Set<string>();
       const riddenIds = new Set<string>();
       const easelTurn = new Map<string, number>();
       // Who is being talked to, hugged…: they answer with their own movement
@@ -4544,6 +4545,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const isBedLike = cid.startsWith('bed_');
           busyFurniture.set(activeFurn.instanceId, kind);
           if (/^(warm_|roast_|comfort_)/.test(sim.currentAction?.id ?? '')) warmedAt.add(activeFurn.instanceId);
+          if ((isWater(cid) || isPoolThing(cid)) && !sim.currentAction?.id.startsWith('craft_')) {
+            const pool = poolOf(p.house, activeFurn);
+            if (pool) swumIn.add(pool.instanceId);
+          }
 
           // The first place nobody else has taken
           const takeSlot = (id: string, count: number) => {
@@ -5233,14 +5238,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const furnObj = furnLookup(p.house.furniture).byId.get(fid ?? '');
         // How bright this fixture is: the night's lamp power, times its switch (auto, on or off)
         let lp = lampPower;
-        if (furnObj && SWITCHABLE_LIGHT_IDS.has(furnObj.catalogId)) {
+        if (furnObj && (SWITCHABLE_LIGHT_IDS.has(furnObj.catalogId) || POOL_LIGHT_IDS.has(furnObj.catalogId))) {
           const mode = furnObj.lightMode ?? 'auto';
           const target =
             mode === 'off'
               ? 0
               : mode === 'on' ||
                 ALWAYS_ON_AT_NIGHT_IDS.has(furnObj.catalogId) ||
-                awakeRooms.has(roomLightMask.roomAt(fEntry.group.position.x, fEntry.group.position.z))
+                (POOL_LIGHT_IDS.has(furnObj.catalogId)
+                  ? swumIn.has(fid)
+                  : awakeRooms.has(roomLightMask.roomAt(fEntry.group.position.x, fEntry.group.position.z)))
               ? 1
               : 0;
           const cur = (ud.lightOn as number | undefined) ?? target;
@@ -5289,10 +5296,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         // The bear itself is in somebody's arms
         if (furnObj?.catalogId === 'teddy_bear') fEntry.group.scale.setScalar(busy === 'teddy' ? 0.001 : 1);
         if (ud.pool) {
-          tickPool(ud.pool, elapsed, 1 - Math.min(1, lampPower));
+          tickPool(ud.pool, elapsed, 1 - Math.min(1, lampPower), Math.min(1, lp));
           // Lamps under water light up whoever swims at night
           const { x, z } = fEntry.group.position;
-          pushFixtureLight(x, -0.75, z, 0x9fe8ff, lampPower * 7, 7, 1.3, 1);
+          if (lp > 0.01) pushFixtureLight(x, -0.75, z, 0x9fe8ff, lp * 7, 7, 1.3, 1);
         }
         if (ud.floats) {
           // Bobs and turns a little, unless somebody lies on it
