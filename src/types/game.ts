@@ -1390,6 +1390,11 @@ export interface GameState {
   phone?: PhoneState;
   plannedEvent?: PlannedEvent | null;
   party?: LiveParty;
+  /** Holidays the family made up itself */
+  ownHolidays?: import('../data/holidays').OwnHoliday[];
+  fest?: import('../data/holidays').Festival;
+  /** Stars of the last celebration, by holiday */
+  festStars?: Record<string, number>;
   /** The doctor is on the way or here, for whom */
   doctor?: { simId: string; at: number };
   /** A child who moves in on this day-time */

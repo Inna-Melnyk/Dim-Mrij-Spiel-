@@ -25,6 +25,7 @@ import { addMess } from './homeCare';
 import { areBloodRelatives, canSimsRomance, getSimAgeGroup } from './lifecycle';
 import { petAction } from './pets';
 import { computeRoomIds, roomIdAt } from './rooms';
+import { festiveNow } from './holidays';
 import { offeredNow } from './lake';
 import { seasonOf } from './seasons';
 import { getPersonality, isCouple } from './social';
@@ -169,7 +170,7 @@ export type Pastime = { f: PlacedFurniture; it: FurnitureInteraction } | { act: 
 /** Something this Sim likes to do when nothing is urgent */
 export function pastime(
   s: SimCharacter,
-  g: Pick<GameState, 'sims' | 'day' | 'timeOfDay' | 'weather' | 'pets'>,
+  g: Pick<GameState, 'sims' | 'day' | 'timeOfDay' | 'weather' | 'pets' | 'fest'>,
   house: HouseLayout,
   fits: (catalogId: string) => boolean,
   random: () => number = Math.random
@@ -194,6 +195,7 @@ export function pastime(
       },
     };
   const likes = getPersonality(s).likes;
+  const festive = festiveNow(g, s.id);
   const options: Array<{ f: PlacedFurniture; it: FurnitureInteraction; w: number }> = [];
   for (const f of house.furniture) {
     const item = CATALOG_MAP[f.catalogId];
@@ -210,7 +212,8 @@ export function pastime(
       if ((it.needEffects.hunger ?? 0) > 20 && s.needs.hunger > 75) continue;
       const own = s.traits.filter((t) => TRAITS[t]?.habits?.test(it.id)).length;
       const topic = likes.some((t) => TOPIC_HABITS[t].test(it.id)) ? 1 : 0;
-      if (own + topic) options.push({ f, it, w: own * 4 + topic });
+      const today = festive.some((re) => re.test(it.id)) ? 12 : 0;
+      if (own + topic + today) options.push({ f, it, w: own * 4 + topic + today });
     }
   }
   let roll = random() * options.reduce((n, o) => n + o.w, 0);

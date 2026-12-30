@@ -1,4 +1,5 @@
 import { WeatherType } from '../types/game';
+import type { OwnHoliday, TraditionId } from '../data/holidays';
 import { getWeekday } from './weekdays';
 
 /** The year in Mriievo: four seasons, a week each, and one holiday in every season */
@@ -18,13 +19,14 @@ export interface HolidayDef {
   dayOff: boolean;
   about: string;
   icon: string;
+  traditions: TraditionId[];
 }
 
 export const HOLIDAYS: HolidayDef[] = [
-  { id: 'bloom', season: 'spring', name: 'День цвітіння', nameEn: 'Blossom Day', weekday: 6, dayOff: false, icon: '🌸', about: 'Уся родина стає трохи ближчою' },
-  { id: 'lake', season: 'summer', name: 'Свято озера', nameEn: 'Lake Day', weekday: 3, dayOff: true, icon: '🎆', about: 'Вихідний для всіх, парк і озеро приносять більше радості' },
-  { id: 'harvest', season: 'autumn', name: 'Свято врожаю', nameEn: 'Harvest Day', weekday: 6, dayOff: false, icon: '🌾', about: 'Урожай купують удвічі дорожче' },
-  { id: 'lights', season: 'winter', name: 'Ніч вогників', nameEn: 'Night of Lights', weekday: 3, dayOff: true, icon: '✨', about: 'Вихідний для всіх і подарунки зранку' },
+  { id: 'bloom', season: 'spring', name: 'День цвітіння', nameEn: 'Blossom Day', weekday: 6, dayOff: false, icon: '🌸', about: 'Уся родина стає трохи ближчою', traditions: ['garden', 'dinner', 'talk'] },
+  { id: 'lake', season: 'summer', name: 'Свято озера', nameEn: 'Lake Day', weekday: 3, dayOff: true, icon: '🎆', about: 'Вихідний для всіх, парк і озеро приносять більше радості', traditions: ['trip', 'music', 'fire'] },
+  { id: 'harvest', season: 'autumn', name: 'Свято врожаю', nameEn: 'Harvest Day', weekday: 6, dayOff: false, icon: '🌾', about: 'Урожай купують удвічі дорожче', traditions: ['decor', 'bake', 'dinner'] },
+  { id: 'lights', season: 'winter', name: 'Ніч вогників', nameEn: 'Night of Lights', weekday: 3, dayOff: true, icon: '✨', about: 'Вихідний для всіх і подарунки зранку', traditions: ['decor', 'gifts', 'dinner'] },
 ];
 
 export const SEASON_META: Record<SeasonId, { name: string; nameEn: string; icon: string; color: string }> = {
@@ -44,13 +46,19 @@ export function holidayOn(day: number): HolidayDef | null {
   return HOLIDAYS.find((h) => h.season === season && h.weekday === wd) ?? null;
 }
 
+/** The town's holiday or the family's own one */
+export function familyHolidayOn(day: number, own: OwnHoliday[] = []): HolidayDef | OwnHoliday | null {
+  const [season, weekday] = [seasonOf(day), getWeekday(day)];
+  return holidayOn(day) ?? own.find((h) => h.season === season && h.weekday === weekday) ?? null;
+}
+
 /** Everybody stays at home today */
 export const isPublicHoliday = (day: number): boolean => holidayOn(day)?.dayOff ?? false;
 
 /** The next holiday, today's included */
-export function nextHoliday(day: number): { holiday: HolidayDef; day: number } {
+export function nextHoliday(day: number, own?: OwnHoliday[]): { holiday: HolidayDef | OwnHoliday; day: number } {
   for (let d = day; ; d++) {
-    const holiday = holidayOn(d);
+    const holiday = familyHolidayOn(d, own);
     if (holiday) return { holiday, day: d };
   }
 }

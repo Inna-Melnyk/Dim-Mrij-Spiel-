@@ -589,6 +589,8 @@ export function splitFamily(state: GameState, householdId: string, leaving: stri
     phone: undefined,
     plannedEvent: null,
     party: undefined,
+    fest: undefined,
+    festStars: undefined,
     doctor: undefined,
     adoption: undefined,
     finds: undefined,

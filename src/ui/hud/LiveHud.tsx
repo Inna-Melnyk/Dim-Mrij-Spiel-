@@ -30,6 +30,7 @@ interface Props {
   onGoToPartTimeJob?: (simId: string) => void;
   onCelebrateBirthday: (simId: string) => void;
   onDeliverBaby?: (simId: string) => void;
+  onHolidays?: () => void;
   onTogglePause: () => void;
   onSetSpeed: (speed: 1 | 2 | 3) => void;
   onTap?: () => void;
@@ -76,6 +77,7 @@ export const LiveHud: React.FC<Props> = ({
   onGoToPartTimeJob,
   onCelebrateBirthday,
   onDeliverBaby,
+  onHolidays,
   onTogglePause,
   onSetSpeed,
   onTap,
@@ -183,6 +185,8 @@ export const LiveHud: React.FC<Props> = ({
             money={state.money}
             weather={state.weather ?? 'sunny'}
             weatherNext={state.weatherNext}
+            holidays={state.ownHolidays}
+            onHolidays={onHolidays}
             variant="mobile"
             onTogglePause={onTogglePause}
             onSetSpeed={onSetSpeed}
@@ -223,6 +227,8 @@ export const LiveHud: React.FC<Props> = ({
       money={state.money}
       weather={state.weather ?? 'sunny'}
       weatherNext={state.weatherNext}
+      holidays={state.ownHolidays}
+      onHolidays={onHolidays}
       variant={useCompactClock ? 'compact' : 'default'}
       onTogglePause={onTogglePause}
       onSetSpeed={onSetSpeed}
