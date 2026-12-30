@@ -26,14 +26,16 @@ export function hangsHigher(furniture: PlacedFurniture[], f: Spot): number {
 }
 
 /** Too tall to hang something above */
-const TALL = /wardrobe|fridge|bookshelf|office_shelf|shower|bath_mirror|mirror_floor|vanity_sink|double_sink|dresser_vanity|tall_cabinet|coffee_bar|biz_shelf|find_case|stairs_|cat_tree|column_|festive_tree/;
+const TALL = /wardrobe|fridge|bookshelf|office_shelf|shower|bath_mirror|mirror_floor|vanity_sink|double_sink|dresser_vanity|tall_cabinet|fireplace_round|coffee_bar|biz_shelf|find_case|stairs_|cat_tree|column_|festive_tree/;
 /** Reach far into the room: two of them cannot meet in a corner */
 const DEEP = /^(cab_|shelf_wall)/;
+/** Hang on two walls at once: the one behind them and the one on their left */
+const CORNER = /^cab_corner/;
 
 /** May these two stand in the same cell? */
 export function shareCell(a: Spot, b: Spot): boolean {
   const [la, lb] = [layerOf(a.catalogId), layerOf(b.catalogId)];
-  if (la === lb) return la === 'wall' && a.rotation !== b.rotation && !(DEEP.test(a.catalogId) && DEEP.test(b.catalogId));
+  if (la === lb) return la === 'wall' && a.rotation !== b.rotation && !CORNER.test(a.catalogId) && !CORNER.test(b.catalogId) && !(DEEP.test(a.catalogId) && DEEP.test(b.catalogId));
   if (la === 'ceiling' || lb === 'ceiling') return true;
   const other = la === 'rug' || la === 'wall' ? b.catalogId : a.catalogId;
   // One screen in front of another
@@ -49,7 +51,11 @@ const BACK: Array<(x: number, z: number) => string> = [
   (x, z) => `v_${x + 1}_${z}`,
 ];
 /** The wall behind each cell of a piece, by the id a wall there would have */
-const backs = (f: Spot) => cellsOf({ ...f, instanceId: '', color: '' }).map((c) => BACK[f.rotation](c.x, c.z));
+const faces = (f: Spot): Array<{ id: string; turn: number }> =>
+  cellsOf({ ...f, instanceId: '', color: '' }).flatMap((c) =>
+    (CORNER.test(f.catalogId) ? [f.rotation, (f.rotation + 1) % 4] : [f.rotation]).map((turn) => ({ id: BACK[turn](c.x, c.z), turn }))
+  );
+const backs = (f: Spot) => faces(f).map((x) => x.id);
 export const wallBehind = (f: Spot) => backs(f)[0];
 
 const known = new WeakMap<HouseLayout['walls'], Map<string, string>>();
@@ -74,7 +80,7 @@ export function hasWall(house: Pick<HouseLayout, 'walls'>, f: Spot): boolean {
 /** Faces of walls that are taken, named like the ones pictures hang on */
 export function facesTaken(furniture: PlacedFurniture[]): Set<string> {
   const out = new Set<string>();
-  for (const f of furniture) if (isWallThing(f.catalogId)) for (const id of backs(f)) out.add(`${id}|${f.rotation < 2 ? 'B' : 'A'}`);
+  for (const f of furniture) if (isWallThing(f.catalogId)) for (const { id, turn } of faces(f)) out.add(`${id}|${turn < 2 ? 'B' : 'A'}`);
   return out;
 }
 

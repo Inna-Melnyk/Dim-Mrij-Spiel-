@@ -66,12 +66,26 @@ export function cellsOf(pf: PlacedFurniture): Cell[] {
   return boxCells(pf.catalogId, pf.gridX, pf.gridZ, pf.rotation);
 }
 
-function boxCells(catalogId: string, gridX: number, gridZ: number, rotation: Rot): Cell[] {
+/** The free cells of a corner unit where it stands */
+export function gapsOf(catalogId: string, gridX: number, gridZ: number, rotation: Rot): Cell[] {
+  const item = CATALOG_MAP[catalogId];
+  if (!item?.gaps) return [];
+  const [w, d] = rotation % 2 ? [item.depth, item.width] : [item.width, item.depth];
+  return item.gaps.map(([gx, gz]) => {
+    let [x, z] = [gx + 0.5 - item.width / 2, gz + 0.5 - item.depth / 2];
+    for (let i = 0; i < rotation; i++) [x, z] = [z, -x];
+    return { x: gridX + Math.floor(x + w / 2), z: gridZ + Math.floor(z + d / 2) };
+  });
+}
+
+export function boxCells(catalogId: string, gridX: number, gridZ: number, rotation: Rot): Cell[] {
   const item = CATALOG_MAP[catalogId];
   const [w, d] = rotation % 2 ? [item?.depth ?? 1, item?.width ?? 1] : [item?.width ?? 1, item?.depth ?? 1];
   const out: Cell[] = [];
   for (let x = 0; x < w; x++) for (let z = 0; z < d; z++) out.push({ x: gridX + x, z: gridZ + z });
-  return out;
+  if (!item?.gaps) return out;
+  const free = gapsOf(catalogId, gridX, gridZ, rotation);
+  return out.filter((c) => !free.some((g) => g.x === c.x && g.z === c.z));
 }
 
 /** Every water cell of the lot and the pool it belongs to */

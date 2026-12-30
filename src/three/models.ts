@@ -440,7 +440,7 @@ export function applyMaterialFinish(
  * Builds high-realism beveled PBR 3-12 part procedural 3D furniture models grounded at y = 0.
  */
 /** Flames of a fireplace: colour, glow, brightness, radius, height and where they stand. Out of sight until it is lit */
-function addFire(g: THREE.Group, flames: Array<[string, string, number, number, number, number, number, number]>): THREE.Group {
+export function addFire(g: THREE.Group, flames: Array<[string, string, number, number, number, number, number, number]>): THREE.Group {
   const fire = new THREE.Group();
   for (const [color, emissive, emissiveIntensity, r, h, x, y, z] of flames) {
     // Flames grow from their foot

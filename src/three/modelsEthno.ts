@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addContactShadow, addServedMealDisplay, addSizzle, addTvScreen, makeStandard, makeWoodMat, type FurnitureDynamicState } from './models';
 import { ball, cyl, rb, type Kit } from './modelsVariants';
+import { FOLK, folkBed } from './modelsFolk';
 import { ornament } from './textiles';
 
 /**
@@ -11,32 +12,32 @@ import { ornament } from './textiles';
 type V3 = [number, number, number];
 /** Width, height, depth of the touch area; its foot and its middle in depth when it does not stand on the floor */
 export type EthnoHit = [number, number, number, number?, number?];
-type Build = (g: THREE.Group, k: Kit, dyn?: FurnitureDynamicState) => EthnoHit;
+export type Build = (g: THREE.Group, k: Kit, dyn?: FurnitureDynamicState) => EthnoHit;
 
-const OAK = '#b98549';
-const CREAM = '#ece2d0';
-const RUST = '#b5532f';
-const CLAY = '#b3603c';
+export const OAK = '#b98549';
+export const CREAM = '#ece2d0';
+export const RUST = '#b5532f';
+export const CLAY = '#b3603c';
 const TAU = Math.PI * 2;
-const DBL = { side: THREE.DoubleSide };
+export const DBL = { side: THREE.DoubleSide };
 /** The face of a wall, seen from the middle of the cell in front of it */
-const WALL = -0.4;
-const CEIL = 2.4;
+export const WALL = -0.4;
+export const CEIL = 2.4;
 
-const flat = (color: string, map: THREE.Texture, rough = 0.9, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => makeStandard(color, rough, 0, { map, ...extra });
-const cloth = (kind: string, main = RUST) => flat('#ffffff', ornament(kind, main));
-const carved = (k: Kit, kind = 'carve', repeat: [number, number] = [1, 1]) => {
+export const flat = (color: string, map: THREE.Texture, rough = 0.9, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => makeStandard(color, rough, 0, { map, ...extra });
+export const cloth = (kind: string, main = RUST) => flat('#ffffff', ornament(kind, main));
+export const carved = (k: Kit, kind = 'carve', repeat: [number, number] = [1, 1]) => {
   const map = ornament(kind, RUST, 4, repeat);
   return flat(k.shade(0.06), map, 0.62, { bumpMap: map, bumpScale: 0.6 });
 };
-const cane = (repeat: [number, number], color = '#c99a5b') => {
+export const cane = (repeat: [number, number], color = '#c99a5b') => {
   const map = ornament('weave', RUST, 4, repeat);
   return flat(color, map, 0.85, { bumpMap: map, bumpScale: 0.8, ...DBL });
 };
-const lathe = (pts: Array<[number, number]>, seg = 28) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
-const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
-const clay = (c = CLAY) => makeStandard(c, 0.78, 0, DBL);
-const painted = (c: string, kind = 'pot') => flat('#ffffff', ornament(kind, c), 0.72, DBL);
+export const lathe = (pts: Array<[number, number]>, seg = 28) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+export const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
+export const clay = (c = CLAY) => makeStandard(c, 0.78, 0, DBL);
+export const painted = (c: string, kind = 'pot') => flat('#ffffff', ornament(kind, c), 0.72, DBL);
 
 /** A leaf along +z, folded along its middle */
 function leafShape(len: number, wide: number, sag = 0.12): THREE.BufferGeometry {
@@ -49,17 +50,17 @@ function leafShape(len: number, wide: number, sag = 0.12): THREE.BufferGeometry 
   return g;
 }
 const greens = () => ['#3f8a4a', '#5aa354', '#2f7040'].map((c) => makeStandard(c, 0.65, 0, DBL));
-const rnd = (i: number, k = 1) => {
+export const rnd = (i: number, k = 1) => {
   const v = Math.sin(i * 127.1 * k + 11.3) * 43758.5453;
   return v - Math.floor(v);
 };
 /** Puts a leaf at a point, turned by `yaw`, raised by `pitch` */
-function leaf(k: Kit, mat: THREE.Material, at: V3, yaw: number, pitch: number, len: number, wide: number, roll = 0) {
+export function leaf(k: Kit, mat: THREE.Material, at: V3, yaw: number, pitch: number, len: number, wide: number, roll = 0) {
   const m = k.put(leafShape(len, wide), mat, ...at);
   m.rotation.set(-pitch, yaw, roll, 'YXZ');
   return m;
 }
-function clayPot(k: Kit, r: number, h: number, mat: THREE.Material, y = 0, saucer = true) {
+export function clayPot(k: Kit, r: number, h: number, mat: THREE.Material, y = 0, saucer = true) {
   k.put(lathe([[r * 0.62, 0], [r * 0.68, h * 0.16], [r * 0.76, h * 0.34], [r * 0.83, h * 0.5], [r * 0.88, h * 0.64], [r * 0.92, h * 0.76], [r * 0.92, h * 0.8], [r * 1.04, h * 0.82], [r * 1.04, h], [r * 0.9, h]]), mat, 0, y, 0);
   k.put(cyl(r * 0.9, r * 0.9, 0.01, 22), makeStandard('#46301f', 0.96), 0, y + h * 0.92, 0);
   if (saucer) k.put(cyl(r * 0.95, r * 0.8, h * 0.07, 24), clay(), 0, y + h * 0.035, 0);
@@ -81,7 +82,7 @@ function trail(k: Kit, mats: THREE.Material[], r: number, y: number, drop: numbe
     leaf(k, mats[i % 3], [Math.cos(a) * d, y + 0.03 + rnd(i, 7) * 0.05, Math.sin(a) * d], -a + Math.PI / 2, 0.2 + rnd(i, 8) * 0.5, size * 1.2, size * 0.42);
   }
 }
-function wheat(k: Kit, x: number, y: number, z: number, h: number, n: number, spread: number, flowers = false) {
+export function wheat(k: Kit, x: number, y: number, z: number, h: number, n: number, spread: number, flowers = false) {
   const stem = makeStandard('#c8a052', 0.9);
   const ear = makeStandard('#d9b362', 0.85);
   for (let i = 0; i < n; i++) {
@@ -104,27 +105,27 @@ function wheat(k: Kit, x: number, y: number, z: number, h: number, n: number, sp
   }
 }
 /** A cushion that leans back */
-function cushion(k: Kit, kind: string, x: number, y: number, z: number, size = 0.34, ry = 0, main?: string) {
+export function cushion(k: Kit, kind: string, x: number, y: number, z: number, size = 0.34, ry = 0, main?: string) {
   const m = k.put(rb(size, size, size * 0.34, size * 0.15), cloth(kind, main), x, y, z);
   m.rotation.set(-0.28, ry, 0);
   return m;
 }
-const knob = (k: Kit, x: number, y: number, z: number, r = 0.018) => k.put(ball(r, 10), makeStandard(k.shade(-0.18), 0.5), x, y, z);
+export const knob = (k: Kit, x: number, y: number, z: number, r = 0.018) => k.put(ball(r, 10), makeStandard(k.shade(-0.18), 0.5), x, y, z);
 /** A door or drawer front with a frame, and carving in it when asked */
-function front(k: Kit, x: number, y: number, z: number, w: number, h: number, carve?: 'carve' | 'meander', frame = 0.045) {
+export function front(k: Kit, x: number, y: number, z: number, w: number, h: number, carve?: 'carve' | 'meander', frame = 0.045) {
   k.put(rb(w, h, 0.02, 0.005), k.wood, x, y, z);
   const inner = carve ? carved(k, carve, carve === 'meander' ? [Math.max(0.3, w / h / 5.3), 1] : [1, 1]) : makeWoodMat(k.shade(-0.035), 4, 0.25);
   k.put(box(w - frame * 2, h - frame * 2, 0.006), inner, x, y, z + 0.0115);
 }
-const fringe = (k: Kit, x0: number, x1: number, y: number, z: number, len: number, down: boolean, n = 22) => {
+export const fringe = (k: Kit, x0: number, x1: number, y: number, z: number, len: number, down: boolean, n = 22) => {
   const m = makeStandard('#e8dcc4', 0.95);
   for (let i = 0; i < n; i++) k.put(box(0.006, down ? len : 0.006, down ? 0.006 : len), m, x0 + ((x1 - x0) * (i + 0.5)) / n, y - (down ? len / 2 : 0), z, false);
 };
-const shadowed = (g: THREE.Group, w: number, d: number) => addContactShadow(g, w, d);
-const mealOn = (dyn?: FurnitureDynamicState) => (dyn?.servedMeal && dyn.servedMeal.servingsLeft > 0 ? dyn.servedMeal : undefined);
+export const shadowed = (g: THREE.Group, w: number, d: number) => addContactShadow(g, w, d);
+export const mealOn = (dyn?: FurnitureDynamicState) => (dyn?.servedMeal && dyn.servedMeal.servingsLeft > 0 ? dyn.servedMeal : undefined);
 
 /** Lower cupboard of the kitchen line with its tiled top at 0.914 */
-function cupboard(g: THREE.Group, k: Kit, doors: 'drawer' | 'carved' | 'none') {
+export function cupboard(g: THREE.Group, k: Kit, doors: 'drawer' | 'carved' | 'none') {
   shadowed(g, 1.02, 0.96);
   k.put(box(0.94, 0.08, 0.76), k.dark, 0, 0.04, -0.02);
   k.put(rb(0.96, 0.76, 0.82, 0.01), k.wood, 0, 0.46, -0.01);
@@ -142,7 +143,7 @@ function cupboard(g: THREE.Group, k: Kit, doors: 'drawer' | 'carved' | 'none') {
   }
 }
 /** Body of an upper cabinet */
-function cabinet(k: Kit, open: boolean, y0 = 1.42, h = 0.68, d = 0.33) {
+export function cabinet(k: Kit, open: boolean, y0 = 1.42, h = 0.68, d = 0.33) {
   const z = WALL + d / 2;
   k.put(box(0.98, h, 0.015), k.wood, 0, y0 + h / 2, WALL + 0.008);
   for (const s of [-1, 1]) k.put(box(0.022, h, d), k.wood, s * 0.479, y0 + h / 2, z);
@@ -150,16 +151,16 @@ function cabinet(k: Kit, open: boolean, y0 = 1.42, h = 0.68, d = 0.33) {
   if (open) k.put(box(0.94, 0.018, d - 0.02), k.wood, 0, y0 + h * 0.5, z);
   return { z, y0, h, mid: y0 + h * 0.5 + 0.01, low: y0 + 0.022, face: WALL + d };
 }
-const jug = (k: Kit, x: number, y: number, z: number, s: number, mat: THREE.Material, handle = true) => {
+export const jug = (k: Kit, x: number, y: number, z: number, s: number, mat: THREE.Material, handle = true) => {
   k.put(lathe([[0.05 * s, 0], [0.07 * s, 0.025 * s], [0.086 * s, 0.06 * s], [0.088 * s, 0.09 * s], [0.074 * s, 0.13 * s], [0.052 * s, 0.16 * s], [0.045 * s, 0.185 * s], [0.052 * s, 0.215 * s], [0.045 * s, 0.215 * s]], 22), mat, x, y, z);
   if (handle) {
     const h = k.put(new THREE.TorusGeometry(0.045 * s, 0.009 * s, 7, 16, Math.PI * 1.05), mat, x + 0.062 * s, y + 0.155 * s, z);
     h.rotation.z = -Math.PI / 2 - 0.25;
   }
 };
-const bowl = (k: Kit, x: number, y: number, z: number, r: number, mat: THREE.Material) =>
+export const bowl = (k: Kit, x: number, y: number, z: number, r: number, mat: THREE.Material) =>
   k.put(lathe([[r * 0.42, 0], [r * 0.5, r * 0.06], [r * 0.78, r * 0.26], [r * 0.95, r * 0.52], [r, r * 0.68], [r * 0.93, r * 0.68], [r * 0.74, r * 0.32], [0.001, r * 0.12]], 26), mat, x, y, z);
-const mug = (k: Kit, x: number, y: number, z: number, mat: THREE.Material, ry = 0) => {
+export const mug = (k: Kit, x: number, y: number, z: number, mat: THREE.Material, ry = 0) => {
   k.put(lathe([[0.03, 0], [0.036, 0.006], [0.037, 0.04], [0.038, 0.078], [0.033, 0.078], [0.031, 0.01], [0.001, 0.01]], 20), mat, x, y, z);
   const h = k.put(new THREE.TorusGeometry(0.021, 0.005, 6, 14), mat, x + Math.cos(ry) * 0.045, y + 0.042, z - Math.sin(ry) * 0.045);
   h.rotation.y = ry;
@@ -173,7 +174,7 @@ function wallShelf(k: Kit) {
   k.put(rb(0.92, 0.035, 0.22, 0.008), k.wood, 0, 1.5, WALL + 0.11);
   return { y: 1.518, z: WALL + 0.11 };
 }
-const books = (k: Kit, x: number, y: number, z: number, list: Array<[string, number, number]>, lean = 0) => {
+export const books = (k: Kit, x: number, y: number, z: number, list: Array<[string, number, number]>, lean = 0) => {
   let at = x;
   list.forEach(([c, w, h], i) => {
     const m = k.put(rb(w, h, 0.14, 0.004), makeStandard(c, 0.7), at + w / 2, y + h / 2, z);
@@ -182,7 +183,7 @@ const books = (k: Kit, x: number, y: number, z: number, list: Array<[string, num
   });
 };
 /** Tapestry on a stick, held by a cord */
-function tapestry(k: Kit, kind: string, w: number, h: number, top: number, tail: number): EthnoHit {
+export function tapestry(k: Kit, kind: string, w: number, h: number, top: number, tail: number): EthnoHit {
   const main = k.color;
   const z = WALL + 0.025;
   k.put(cyl(0.012, 0.012, w + 0.1, 12), k.oak, 0, top, z).rotation.z = Math.PI / 2;
@@ -194,17 +195,17 @@ function tapestry(k: Kit, kind: string, w: number, h: number, top: number, tail:
   fringe(k, -w / 2, w / 2, top - h, z, tail, true, Math.round(w / 0.02));
   return [w + 0.12, h + tail + w * 0.42, 0.12, top - h - tail, WALL + 0.06];
 }
-function glowing(g: THREE.Group, mat: THREE.MeshStandardMaterial, night: number) {
+export function glowing(g: THREE.Group, mat: THREE.MeshStandardMaterial, night: number) {
   g.userData.lampGlowMat = mat;
   g.userData.lampGlowNight = night;
 }
-const shade = (c: string, rough = 0.7) => makeStandard(c, rough, 0, { emissive: c, emissiveIntensity: 0.1, ...DBL });
-function hanging(g: THREE.Group, size: number, drop: number): EthnoHit {
+export const shade = (c: string, rough = 0.7) => makeStandard(c, rough, 0, { emissive: c, emissiveIntensity: 0.1, ...DBL });
+export function hanging(g: THREE.Group, size: number, drop: number): EthnoHit {
   g.userData.isCeiling = true;
   return [size, drop, size, CEIL - drop];
 }
 /** Rows of little pleats around a lamp shade */
-const pleats = (k: Kit, mat: THREE.Material, r0: number, r1: number, h: number, y: number, n = 26) => {
+export const pleats = (k: Kit, mat: THREE.Material, r0: number, r1: number, h: number, y: number, n = 26) => {
   for (let i = 0; i < n; i++) {
     const a = (i / n) * TAU;
     k.rod(mat, [Math.cos(a) * r1, y - h / 2, Math.sin(a) * r1], [Math.cos(a) * r0, y + h / 2, Math.sin(a) * r0], 0.011, 0.007);
@@ -1128,7 +1129,7 @@ export const ETHNO: Record<string, Build> = {
 };
 
 let lastKit: Kit | undefined;
-const small = (g: THREE.Group, build: () => EthnoHit): EthnoHit => {
+export const small = (g: THREE.Group, build: () => EthnoHit): EthnoHit => {
   addContactShadow(g, 0.28, 0.28);
   return build();
 };
@@ -1164,7 +1165,7 @@ function hangPlant(g: THREE.Group, k: Kit, drop: number, white: boolean): EthnoH
   trail(k, greens(), 0.115, y + 0.14, white ? 0.26 : 0.42, white ? 12 : 16, 0.055);
   return hanging(g, 0.5, drop + 0.55);
 }
-function wreath(k: Kit, r: number, n: number, blossoms: boolean): EthnoHit {
+export function wreath(k: Kit, r: number, n: number, blossoms: boolean): EthnoHit {
   const y = 1.66;
   const m = ['#b99b62', '#a5854c', '#cdb57f'].map((c) => makeStandard(c, 0.9, 0, DBL));
   k.put(new THREE.TorusGeometry(r, 0.016, 7, 40), makeStandard('#7d5b36', 0.95), 0, y, WALL + 0.03);
@@ -1184,6 +1185,7 @@ function wreath(k: Kit, r: number, n: number, blossoms: boolean): EthnoHit {
 
 /** Beds keep the mattress and the blankets of their base; these are the frame and the cloth over it */
 export function ethnoBed(id: string, g: THREE.Group, k: Kit): boolean {
+  if (folkBed(id, g, k)) return true;
   const { put } = k;
   const oak = makeWoodMat(OAK, 4, 0.3);
   const c = { ...k, wood: oak, shade: (l: number, s = 0) => `#${new THREE.Color(OAK).offsetHSL(0, s, l).getHexString()}` } as Kit;
@@ -1259,8 +1261,10 @@ export function bake(g: THREE.Group) {
   const groups = new Map<THREE.Material, THREE.Mesh[]>();
   const same = new Map<string, THREE.Material>();
   const inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
+  const moving = new Set<THREE.Object3D>((g.userData.fire as THREE.Group | undefined)?.children);
   g.traverse((o) => {
     const m = o as THREE.Mesh;
+    if (moving.has(o)) return;
     if (!m.isMesh || Array.isArray(m.material) || m.userData.isTvScreen || (m as unknown as THREE.InstancedMesh).isInstancedMesh || !m.visible) return;
     const mat = m.material as THREE.MeshStandardMaterial;
     if (mat.transparent) return;
@@ -1294,7 +1298,7 @@ export function bake(g: THREE.Group) {
 }
 
 export function buildEthno(id: string, g: THREE.Group, k: Kit, dyn?: FurnitureDynamicState): EthnoHit | null {
-  const build = ETHNO[id];
+  const build = ETHNO[id] ?? FOLK[id];
   if (!build) return null;
   lastKit = k;
   const hit = build(g, k, dyn);

@@ -4901,7 +4901,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               if (near && !keepsPlace(kind) && !isTv(cid)) {
                 const gap = work.gap + (kind === 'blocks' ? 0.12 : 0);
                 const along = (v: number, h: number) => (h <= 0.5 ? 0 : Math.max(-h + 0.4, Math.min(h - 0.4, v)));
-                if (sideOn) mountLocal(Math.sign(ax) * (hw + gap), 0, along(az, hd), face);
+                if (CATALOG_MAP[cid]?.gaps && ax > 0 && az > 0) mountLocal(0.24, 0, 0.24, (-3 * Math.PI) / 4);
+                else if (sideOn) mountLocal(Math.sign(ax) * (hw + gap), 0, along(az, hd), face);
                 else mountLocal(along(ax, hw), 0, (az >= 0 ? 1 : -1) * (hd + gap), face);
                 workAhead = { y: work.y / simHeightScale, z: work.reach / simHeightScale };
               } else {

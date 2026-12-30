@@ -224,7 +224,7 @@ import {
   reachesFurniture,
 } from './pathfinding';
 import { isSmallDecor, settleDecor } from './surfaces';
-import { cellsOf, isPoolThing, poolAt, POOL_FLOAT_IDS, POOL_ID, readShape, shapeSize, waterCells } from './pool';
+import { boxCells, cellsOf, isPoolThing, poolAt, POOL_FLOAT_IDS, POOL_ID, readShape, shapeSize, waterCells } from './pool';
 
 import {
   hasMeaningfulProgress,
@@ -982,13 +982,7 @@ export function getFurnitureFootprint(
   const baseD = item ? item.depth : 1;
   const w = rotation % 2 === 0 ? baseW : baseD;
   const d = rotation % 2 === 0 ? baseD : baseW;
-  const cells: Array<{ x: number; z: number }> = [];
-  for (let dx = 0; dx < w; dx++) {
-    for (let dz = 0; dz < d; dz++) {
-      cells.push({ x: gridX + dx, z: gridZ + dz });
-    }
-  }
-  return { cells, w, d };
+  return { cells: boxCells(catalogId, gridX, gridZ, rotation), w, d };
 }
 
 /** Yard things that make no sense on the second floor */
@@ -1661,9 +1655,9 @@ export function buildCookAndEatActions(
     (options?.preferredFridgeId
       ? house.furniture.find((f) => f.instanceId === options.preferredFridgeId)
       : undefined) ?? house.furniture.find((f) => CATALOG_MAP[f.catalogId]?.isFridge);
-  const counter = house.furniture.find(
-    (f) => f.catalogId === 'kitchen_counter' || f.catalogId === 'kitchen_island'
-  );
+  const counter =
+    house.furniture.find((f) => f.catalogId === 'kitchen_counter' || f.catalogId === 'kitchen_island') ??
+    house.furniture.find((f) => f.catalogId === 'kitchen_corner');
   const stove =
     (options?.preferredStoveId
       ? house.furniture.find((f) => f.instanceId === options.preferredStoveId)
