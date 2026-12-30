@@ -608,6 +608,8 @@ export interface SimAction {
   cropType?: CropTypeId;
   /** The harvest goes into the bag and is not sold */
   keepCrop?: boolean;
+  /** The snowman or the angel being made (engine/snow.ts) */
+  snow?: { x: number; z: number; rot?: number };
   /** Things from the bag that go into the dish */
   own?: string[];
   projectType?: ProgrammingProjectTypeId;
@@ -1143,11 +1145,31 @@ export interface HomeMess {
   z: number;
 }
 
+export interface Snowman {
+  id: string;
+  x: number;
+  z: number;
+  /** Which hat and scarf */
+  look: number;
+}
+/** The picture a body leaves in the snow */
+export interface SnowAngel {
+  x: number;
+  z: number;
+  rot: number;
+  size: number;
+  /** Hour of the game */
+  at: number;
+}
+
 export interface HouseLayout {
   /** Dirt waiting to be cleaned */
   mess?: HomeMess[];
-  /** Built in winter, melts in spring */
+  /** Saves from before there could be several */
   snowman?: { x: number; z: number };
+  /** Built in winter, melt in spring (engine/snow.ts) */
+  snowmen?: Snowman[];
+  snowAngels?: SnowAngel[];
   name: string;
   gridSize: number; // 12
   floorTiles: Record<string, string>; // "x,z" -> "styleId" or "styleId|#rrggbb"

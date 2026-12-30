@@ -7,8 +7,7 @@ import { isLeavingOrAway, isLittleOne } from './childcare';
 import { finishedAction, leavesWithin, withMood } from './dailyLife';
 import { isActionRunning } from './gameTime';
 import { getSimAgeGroup } from './lifecycle';
-import { buildNavGrid, findPathWorld, isCellWalkable } from './pathfinding';
-import { LOT, LOT_GATE_CELL } from './lot';
+import { LOT_GATE_CELL } from './lot';
 import { holidayOn, SEASON_META, seasonOf } from './seasons';
 
 const first = (s: SimCharacter) => s.name.split(' ')[0];
@@ -109,7 +108,6 @@ export function townLifeStep(prev: GameState, res: SimulationStepResult, dt: num
       subtitle: season === 'winter' ? 'Чекайте на сніг, грядки ростуть повільніше' : 'Дерева й лука змінили барви',
       kind: 'info',
     });
-    if (state.house.snowman && season !== 'winter') state = { ...state, house: { ...state.house, snowman: undefined } };
   }
   if (!elsewhere && state.day === prev.day && prev.timeOfDay < 7 && state.timeOfDay >= 7) state = celebrate(state, events, now);
 
@@ -122,10 +120,6 @@ export function townLifeStep(prev: GameState, res: SimulationStepResult, dt: num
       state = { ...state, money: Math.max(0, state.money - OUTING_MAP[act.outing.place].price) };
     }
     const done = finishedAction(old, sim, dt);
-    if (done?.id.startsWith('snowman_')) {
-      state = { ...state, house: { ...state.house, snowman: { x: sim.x + 0.8, z: sim.z } } };
-      state = { ...state, sims: state.sims.map((s) => (s.id === sim.id ? withMood(s, 'happy', 'Власний сніговик', now, 6) : s)) };
-    }
     if (!done?.outing) continue;
     const place = OUTING_MAP[done.outing.place];
     const { withIds, friendId } = done.outing;
@@ -168,23 +162,6 @@ export function townFeastStep(prev: GameState, res: SimulationStepResult): Simul
     state: { ...state, sims: state.sims.map(see), venue: state.venue && { ...state.venue, home: state.venue.home.map(see) } },
     events: [...res.events, { title: '🎆 Салют над Мрієвом!', subtitle: holidayOn(state.day)!.name, kind: 'reward' }],
   };
-}
-
-/** A free place on the lawn, away from floors and doors */
-export function snowmanSpot(house: HouseLayout, from: { x: number; z: number }): { x: number; z: number } | null {
-  const nav = buildNavGrid(house);
-  const lawn = (x: number, z: number) => isCellWalkable(nav, x, z) && !house.floorTiles[`${x},${z}`];
-  let best: { x: number; z: number; d: number } | null = null;
-  for (let x = LOT.minX + 1; x < LOT.maxX - 2; x++) {
-    for (let z = LOT.minZ + 1; z < LOT.maxZ - 1; z++) {
-      if (![0, 1].every((dx) => [-1, 0, 1].every((dz) => lawn(x + dx, z + dz)))) continue;
-      // Not on the path to the gate
-      if (Math.abs(x - LOT_GATE_CELL.x) < 3) continue;
-      const d = Math.hypot(x - from.x, z - from.z);
-      if ((!best || d < best.d) && findPathWorld(house, from.x, from.z, x + 0.5, z + 0.5).length > 0) best = { x: x + 0.5, z: z + 0.5, d };
-    }
-  }
-  return best;
 }
 
 export { OUTINGS };

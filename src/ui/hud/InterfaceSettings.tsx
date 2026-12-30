@@ -1,6 +1,7 @@
 import React from 'react';
-import { Languages, RotateCcw, ScanFace, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { Languages, Maximize, Minimize, RotateCcw, ScanFace, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { setUiPrefs, UiLang, useUiPrefs } from '../uiPrefs';
+import { useFullscreen } from '../../hooks/useFullscreen';
 import { useT } from '../i18n';
 
 const Slider: React.FC<{
@@ -35,6 +36,7 @@ const Slider: React.FC<{
 export const InterfaceSettings: React.FC = () => {
   const prefs = useUiPrefs();
   const { t } = useT();
+  const full = useFullscreen();
   const langs: Array<{ id: UiLang; label: string }> = [
     { id: 'uk', label: 'Українська' },
     { id: 'en', label: 'English' },
@@ -53,6 +55,17 @@ export const InterfaceSettings: React.FC = () => {
           <RotateCcw className="w-4 h-4" />
         </button>
       </div>
+      {full.can && (
+        <button
+          type="button"
+          onClick={full.toggle}
+          aria-pressed={full.on}
+          className="hud-press w-full min-h-[44px] rounded-xl bg-white/6 hover:bg-white/12 flex items-center justify-center gap-2 text-sm font-bold text-slate-100 cursor-pointer"
+        >
+          {full.on ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+          {t(full.on ? 'fullscreenOff' : 'fullscreenOn')}
+        </button>
+      )}
       <Slider
         icon={<SlidersHorizontal className="w-3.5 h-3.5 text-emerald-300" />}
         label={t('uiScale')}

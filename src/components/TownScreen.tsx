@@ -8,6 +8,8 @@ import {
   Lamp,
   Leaf,
   LucideIcon,
+  Maximize,
+  Minimize,
   Pencil,
   Play,
   Plus,
@@ -25,6 +27,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useFullscreen } from '../hooks/useFullscreen';
 import { isTownSpotFree, NEW_FAMILY_MONEY, TOWN_DECOR_KINDS, TOWN_DECOR_LIMIT, TOWN_LOTS, TownLotDef } from '../data/town';
 import { FEAST_FROM, feastRuns, invitationNow, visitProblem } from '../engine/neighbours';
 import { holidayOn } from '../engine/seasons';
@@ -210,6 +213,7 @@ export const TownScreen: React.FC<Props> = ({
   seeker,
   onOpenSettings,
 }) => {
+  const full = useFullscreen();
   const town = state.town!;
   const hostRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<TownMap | null>(null);
@@ -470,6 +474,7 @@ export const TownScreen: React.FC<Props> = ({
 
       <div className="absolute top-3 right-3 z-20 flex gap-2">
         {mode !== 'build' && !panelOpen && <RoundButton label="Мої сім’ї" icon={Users} onClick={() => setPanelOpen(true)} />}
+        {full.can && !narrow && <RoundButton label={full.on ? 'Вийти з повного екрана' : 'На весь екран'} icon={full.on ? Minimize : Maximize} onClick={full.toggle} />}
         <RoundButton label="Налаштування" icon={Settings} onClick={onOpenSettings} />
       </div>
 

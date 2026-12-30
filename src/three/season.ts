@@ -117,30 +117,3 @@ export class Snowfall {
     this.attr.needsUpdate = true;
   }
 }
-
-/** Three snowballs, a carrot nose and a scarf */
-export function buildSnowman(): THREE.Group {
-  const g = new THREE.Group();
-  const snow = new THREE.MeshStandardMaterial({ color: '#f5f9fc', roughness: 0.9 });
-  const coal = new THREE.MeshStandardMaterial({ color: '#23272e', roughness: 0.8 });
-  const carrot = new THREE.MeshStandardMaterial({ color: '#e8833a', roughness: 0.7 });
-  const wool = new THREE.MeshStandardMaterial({ color: '#b5455a', roughness: 0.95 });
-  const wood = new THREE.MeshStandardMaterial({ color: '#6b4a30', roughness: 0.9 });
-  const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
-    const o = new THREE.Mesh(geo, m);
-    o.position.set(x, y, z);
-    o.castShadow = true;
-    o.receiveShadow = true;
-    g.add(o);
-    return o;
-  };
-  add(new THREE.SphereGeometry(0.32, 20, 16), snow, 0, 0.27, 0);
-  add(new THREE.SphereGeometry(0.23, 20, 16), snow, 0, 0.7, 0);
-  add(new THREE.SphereGeometry(0.17, 20, 16), snow, 0, 1.03, 0);
-  add(new THREE.TorusGeometry(0.16, 0.045, 10, 22).rotateX(Math.PI / 2), wool, 0, 0.88, 0);
-  add(new THREE.ConeGeometry(0.03, 0.17, 8).rotateX(Math.PI / 2), carrot, 0, 1.02, 0.23);
-  for (const x of [-0.06, 0.06]) add(new THREE.SphereGeometry(0.02, 8, 8), coal, x, 1.08, 0.15);
-  for (const y of [0.62, 0.74]) add(new THREE.SphereGeometry(0.022, 8, 8), coal, 0, y, 0.225);
-  for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.012, 0.016, 0.42, 6), wood, s * 0.36, 0.8, 0).rotation.z = s * -1.0;
-  return g;
-}

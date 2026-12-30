@@ -34,6 +34,8 @@ import { cookNode, leftoversNode, servedNodes } from './ui/foodMenu';
 import { clearTableActions, cookLock, eatServedAction, isEdible, leftoverActions } from './engine/food';
 import { FIND_MAP } from './data/finds';
 import { comfortAction, comfortNeed, gameLock, puddleAction, puddlesLeft, startGame, YARD_GAMES, yardGame } from './engine/weather';
+import { MAX_SNOWMEN, onSnow, removeSnowman, snowLies, snowLock, snowmanAt, snowMates, startAngel, startSnowman, watchSnowman } from './engine/snow';
+import { snowmenOf } from './engine/snowmen';
 import { bagItems, findsHere, giveAction, giveLock, inBag, mayCollect, pickUpAction, sellFind, sellSpares } from './engine/finds';
 import { healthNode, type HealthMenuActions } from './ui/healthMenu';
 import { ContactCard } from './components/ContactCard';
@@ -139,7 +141,7 @@ import { FirstSteps, GUIDE_STEPS, guidePin, type PlayerOrder } from './ui/hud/Fi
 import { setUiPrefs, useUiPrefs } from './ui/uiPrefs';
 import { LevelSwitch } from './ui/hud/LevelSwitch';
 import { OUTING_MAP, OutingId } from './data/outings';
-import { outingAction, outingProblem, saluteNow, snowmanSpot, tripProblem } from './engine/outings';
+import { outingAction, outingProblem, saluteNow, tripProblem } from './engine/outings';
 import { holidayOn, seasonOf } from './engine/seasons';
 import {
   adoptPet,
@@ -319,7 +321,9 @@ import {
 } from './types/game';
 
 interface ContextMenuState {
-  kind: 'furniture' | 'sim' | 'self' | 'pet' | 'picture' | 'passer' | 'notebook';
+  kind: 'furniture' | 'sim' | 'self' | 'pet' | 'picture' | 'passer' | 'notebook' | 'snow';
+  /** Where the snow was tapped */
+  spot?: { x: number; z: number };
   /** The dish on the table was tapped, not the table */
   onMeal?: boolean;
   passerId?: string;
@@ -1930,7 +1934,7 @@ export default function App() {
   const settle = (before: PlacedFurniture[], after: PlacedFurniture[]) => settlePools(before, after).furniture;
 
   const handleFloorClick = useCallback(
-    (gridX: number, gridZ: number, worldX: number, worldZ: number, on?: PlacedFurniture['on']) => {
+    (gridX: number, gridZ: number, worldX: number, worldZ: number, on?: PlacedFurniture['on'], screen?: { x: number; y: number }) => {
       setContextMenu(null);
 
       if (mode === 'live') {
@@ -1960,6 +1964,11 @@ export default function App() {
             'Оберіть дорослого персонажа, щоб доглядати за ним',
             'info'
           );
+          return;
+        }
+        const man = snowmanAt(curState, { x: worldX, z: worldZ });
+        if (screen && activeWalker && (man || onSnow(curState, { x: worldX, z: worldZ })) && !['newborn', 'infant', 'toddler'].includes(getSimAgeGroup(activeWalker))) {
+          setContextMenu({ kind: 'snow', spot: { x: clampedX, z: clampedZ }, title: man ? 'Сніговик' : 'Сніг', subtitle: '', screenX: screen.x, screenY: screen.y });
           return;
         }
         enqueueForSim(
@@ -4850,18 +4859,33 @@ export default function App() {
     pushToast(`${place.icon} ${place.name}`, `Назад приблизно о ${pad2(Math.round((cur.timeOfDay + place.minutes / 60 + 0.3) * 4) / 4)}`, 'info');
   };
 
-  const handleSnowman = () => {
+  /** Something in the snow, or a word on why it does not work */
+  const runSnow = (go: (g: GameState) => GameState | null, title: string, text: string) => {
     setContextMenu(null);
-    setState((prev) => {
-      const sim = prev.sims.find((s) => s.id === prev.selectedSimId);
-      const spot = sim && snowmanSpot(prev.house, sim);
-      if (!spot) return prev;
-      const act: SimAction = {
-        id: `snowman_${Date.now()}`, label: 'Зліпити сніговика', targetX: spot.x, targetZ: spot.z, durationSec: 45, elapsedSec: 0,
-        needEffects: { fun: 45, social: 6, energy: -6 }, skillGain: { skill: 'creativity', xp: 10 }, animation: 'garden',
-      };
-      return { ...prev, sims: prev.sims.map((s) => (s.id === sim.id ? enqueueSimActions(s, [act], prev.house, prev.sims) : s)) };
-    });
+    if (!go(stateRef.current)) return pushToast(title, text, 'warning');
+    soundEngine.playTap();
+    setState((prev) => go(prev) ?? prev);
+  };
+
+  /** Alone or with somebody, where the finger was or nearby */
+  const snowmanNode = (sim: SimCharacter, at?: { x: number; z: number }): PieNode => {
+    const make = (mateId?: string) => runSnow((g) => startSnowman(g, sim.id, at, mateId), 'Немає місця для сніговика', 'Потрібен вільний сніг, не біля хвіртки');
+    const mates = snowMates(state, sim);
+    return {
+      id: 'snow_man',
+      label: mates.length ? 'Зліпити сніговика…' : 'Зліпити сніговика',
+      icon: '⛄',
+      hint: mates.length ? undefined : '45 хв',
+      locked: snowLock(sim) ?? (snowmenOf(state.house).length >= MAX_SNOWMEN ? `Уже ${MAX_SNOWMEN} у дворі` : undefined),
+      ...(mates.length
+        ? {
+            children: [
+              { id: 'alone', label: 'Самостійно', hint: '45 хв', onSelect: () => make() },
+              ...mates.map(({ sim: o, lock }) => ({ id: o.id, label: `Разом: ${o.name.split(' ')[0]}`, hint: '30 хв', locked: lock ?? undefined, onSelect: () => make(o.id) })),
+            ],
+          }
+        : { onSelect: () => make() }),
+    };
   };
 
   const handlePayBill = () => {
@@ -6227,8 +6251,7 @@ export default function App() {
                 setActiveDrawer('phone');
               },
             });
-            if (seasonOf(state.day) === 'winter' && !state.house.snowman)
-              nodes.push({ id: 'self_snowman', label: 'Зліпити сніговика', hint: '45 хв', icon: '⛄', onSelect: handleSnowman });
+            if (snowLies(state)) nodes.push(snowmanNode(activeSim));
           }
           const selfStage = getSimAgeGroup(activeSim);
           if (!['newborn', 'infant', 'toddler'].includes(selfStage)) {
@@ -6379,6 +6402,35 @@ export default function App() {
           nodes.push({ id: 'pic_move', label: 'Перевісити', icon: '🖼️', onSelect: () => handleStartHanging(from) });
           nodes.push({ id: 'pic_store', label: 'У комору', icon: '📦', onSelect: () => handleStorePicture(from) });
           nodes.push({ id: 'pic_sell', label: 'Продати', hint: `+§${picture.art.value}`, icon: '💰', tone: 'money', onSelect: () => handleSellPicture(picture.id) });
+        }
+
+        if (contextMenu.kind === 'snow' && contextMenu.spot && activeSim) {
+          const at = contextMenu.spot;
+          const man = snowmanAt(state, at);
+          if (man)
+            nodes.push(
+              { id: 'snow_look', label: 'Милуватися', icon: '😊', hint: '10 хв', onSelect: () => runSnow((g) => watchSnowman(g, activeSim.id, man), 'Не підійти', 'Навколо сніговика немає вільного місця') },
+              { id: 'snow_remove', label: 'Розібрати', icon: '🧹', tone: 'build', onSelect: () => runSnow((g) => removeSnowman(g, man.id), '', '') }
+            );
+          else {
+            nodes.push({ id: 'snow_walk', label: 'Іти сюди', icon: '👣', onSelect: () => { setContextMenu(null); enqueueForSim(activeSim.id, [{ id: `walk_${Date.now()}`, label: 'Підійти сюди', targetX: at.x, targetZ: at.z, durationSec: 0.25, elapsedSec: 0, needEffects: {}, animation: 'idle', isWalkOnly: true }], 'Підійти сюди'); } });
+            nodes.push(snowmanNode(activeSim, at));
+            nodes.push({ id: 'snow_angel', label: 'Сніговий ангел', icon: '👼', hint: '15 хв', locked: snowLock(activeSim) ?? undefined, onSelect: () => runSnow((g) => startAngel(g, activeSim.id, at), 'Немає де лягти', 'Потрібно дві вільні клітинки снігу') });
+            const mates = snowMates(state, activeSim);
+            nodes.push({
+              id: 'snow_fight',
+              label: 'Грати в сніжки…',
+              icon: '❄️',
+              locked: snowLock(activeSim) ?? (state.timeOfDay < 8 || state.timeOfDay >= 21 ? 'З 8 до 21' : !yardGame(state) ? 'Не в дощ' : mates.length ? undefined : 'Немає з ким'),
+              children: mates.map(({ sim, lock }) => ({
+                id: sim.id,
+                label: sim.name.split(' ')[0],
+                hint: '30 хв',
+                locked: lock ?? undefined,
+                onSelect: () => runSnow((g) => startGame(g, 'snowball', activeSim.id, sim.id, false, at), 'Немає де розвернутися', 'Потрібно більше вільного снігу'),
+              })),
+            });
+          }
         }
 
         const passer = contextMenu.kind === 'passer' ? passers.find((p) => p.id === contextMenu.passerId) : undefined;

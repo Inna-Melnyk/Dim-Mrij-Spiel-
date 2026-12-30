@@ -1,4 +1,5 @@
 import { isTv } from './layers';
+import { snowmenOf } from './snowmen';
 import { chairsAt, isTable, underDesk } from './tables';
 import { CATALOG_MAP } from '../data/catalog';
 import { HouseLayout, PlacedFurniture } from '../types/game';
@@ -66,6 +67,8 @@ export function buildNavGrid(house: HouseLayout, ignoreFurnitureId?: string): Na
       }
     }
   }
+
+  for (const m of snowmenOf(house)) blocked[(Math.floor(m.z) - minZ) * w + (Math.floor(m.x) - minX)] = true;
 
   const hWalls = new Set<string>();
   const vWalls = new Set<string>();

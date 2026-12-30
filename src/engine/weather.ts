@@ -8,6 +8,7 @@ import { LOT, LOT_GATE_CELL } from './lot';
 import { befriend } from './outings';
 import { buildNavGrid, findPathWorld, findWalkableInteractionSpot, isCellWalkable } from './pathfinding';
 import { rollWeather, seasonOf } from './seasons';
+import { playInSnow } from './snow';
 
 type Sky = Pick<GameState, 'day' | 'timeOfDay' | 'weather'>;
 
@@ -35,16 +36,16 @@ export const hasUmbrella = (s: SimCharacter): boolean =>
 
 // --- Puddles and free ground ---------------------------------------------------------------------------------
 
-const lawnMemo = new WeakMap<HouseLayout['furniture'], { tiles: HouseLayout['floorTiles']; list: Array<{ x: number; z: number }> }>();
-function lawn(house: HouseLayout) {
+const lawnMemo = new WeakMap<HouseLayout['furniture'], { tiles: HouseLayout['floorTiles']; men: HouseLayout['snowmen']; list: Array<{ x: number; z: number }> }>();
+export function lawn(house: HouseLayout) {
   const known = lawnMemo.get(house.furniture);
-  if (known?.tiles === house.floorTiles) return known.list;
+  if (known && known.tiles === house.floorTiles && known.men === house.snowmen) return known.list;
   const nav = buildNavGrid(house);
   const list: Array<{ x: number; z: number }> = [];
   for (let x = LOT.minX + 1; x < LOT.maxX - 1; x++)
     for (let z = LOT.minZ + 1; z < LOT.maxZ - 1; z++)
       if (isCellWalkable(nav, x, z) && !house.floorTiles[`${x},${z}`] && isOutdoors(house, { x, z })) list.push({ x: x + 0.5, z: z + 0.5 });
-  lawnMemo.set(house.furniture, { tiles: house.floorTiles, list });
+  lawnMemo.set(house.furniture, { tiles: house.floorTiles, men: house.snowmen, list });
   return list;
 }
 
@@ -73,14 +74,14 @@ export const puddlesLeft = (g: Sky & Pick<GameState, 'puddlesUntil'>): number =>
 const reaches = (house: HouseLayout, s: { x: number; z: number }, p: { x: number; z: number }) => findPathWorld(house, s.x, s.z, p.x, p.z).length > 0;
 
 /** Two places on the grass a throw apart, with nothing between them */
-function throwPair(house: HouseLayout, near: { x: number; z: number }) {
+function throwPair(house: HouseLayout, near: { x: number; z: number }, who = near) {
   const grass = lawn(house);
   const free = new Set(grass.map((p) => `${p.x},${p.z}`));
   const pairs = grass
     .flatMap((p) => [[3, 0], [0, 3]].map(([dx, dz]) => ({ a: p, b: { x: p.x + dx, z: p.z + dz } })))
     .filter(({ a, b }) => [1, 2, 3].every((i) => free.has(`${a.x + ((b.x - a.x) / 3) * i},${a.z + ((b.z - a.z) / 3) * i}`)) && Math.abs(a.x - LOT_GATE_CELL.x - 0.5) > 0.6)
     .sort((p, q) => Math.hypot(p.a.x - near.x, p.a.z - near.z) - Math.hypot(q.a.x - near.x, q.a.z - near.z));
-  return pairs.slice(0, 12).find(({ a }) => reaches(house, near, a)) ?? null;
+  return pairs.slice(0, 12).find(({ a }) => reaches(house, who, a)) ?? null;
 }
 
 // --- Things to do outside --------------------------------------------------------------------------------------
@@ -94,7 +95,7 @@ export const YARD_GAMES: Record<YardGame, { label: string; icon: string; mood: s
   waterball: { label: 'Водяні кульки', icon: '💦', mood: 'Водяний бій у спеку' },
 };
 
-const mayPlay = (s: SimCharacter) => !isSmall(s) && !s.ill && !awayPlace(s) && !s.isNanny && !s.isDoctor && !s.isBurglar && !s.customer && !s.isDaycareTeacher && !s.venueRole;
+export const mayPlay = (s: SimCharacter) => !isSmall(s) && !s.ill && !awayPlace(s) && !s.isNanny && !s.isDoctor && !s.isBurglar && !s.customer && !s.isDaycareTeacher && !s.venueRole;
 const isFree = (s: SimCharacter) => !s.currentAction && !s.actionQueue?.length && !s.path?.length;
 
 export function gameLock(a: SimCharacter, b: SimCharacter): string | null {
@@ -106,11 +107,11 @@ export function gameLock(a: SimCharacter, b: SimCharacter): string | null {
 }
 
 /** Both go out onto the grass and throw in turn. Null when there is no room */
-export function startGame(g: GameState, game: YardGame, aId: string, bId: string, auto = false): GameState | null {
+export function startGame(g: GameState, game: YardGame, aId: string, bId: string, auto = false, near?: { x: number; z: number }): GameState | null {
   const house = getActiveHouse(g);
   const a = g.sims.find((s) => s.id === aId);
   const b = g.sims.find((s) => s.id === bId);
-  const at = a && b && throwPair(house, a);
+  const at = a && b && throwPair(house, near ?? a, a);
   if (!at || !reaches(house, b, at.b)) return null;
   const act = (to: SimCharacter, p: { x: number; z: number }): SimAction => ({
     id: `${game}_${Date.now()}`,
@@ -194,7 +195,7 @@ function feel(s: SimCharacter, g: Sky, out: boolean, minutes: number): { wet: nu
   let warm = s.warm ?? 0;
   const a = isActionRunning(s.currentAction) ? s.currentAction : null;
   const key = a ? `${a.id} ${a.furnitureId ?? ''} ${a.animation}` : '';
-  const moving = !!a && /^(snowball|waterball|snowman|puddle)_/.test(a.id);
+  const moving = !!a && /^(snowball|waterball|snowman|snowangel|puddle)_/.test(a.id);
   const rain = (g.weather ?? 'sunny') === 'rain';
   if (out && rain && !hasUmbrella(s)) wet += 1.4 * minutes;
   else wet -= (out && !rain && !isFrosty(g) ? 1.5 : /fireplace/.test(key) ? 3 : 0.6) * minutes;
@@ -271,7 +272,8 @@ export function weatherStep(prev: GameState, res: SimulationStepResult, dt: numb
     const lead = list.find(isYoung) ?? list.find((s) => s.traits.some((t) => t === 'active' || t === 'cheerful'));
     const game = yardGame(state);
     const mate = lead && list.find((o) => o.id !== lead.id && o.id !== state.selectedSimId);
-    const played = !lead || lead.id === state.selectedSimId ? null : game && mate ? startGame(state, game, lead.id, mate.id, true) : null;
+    const inSnow = lead && lead.id !== state.selectedSimId && isFrosty(state) && (!mate || Math.random() < 0.5) ? playInSnow(state, lead, mate) : null;
+    const played = inSnow ? inSnow : !lead || lead.id === state.selectedSimId ? null : game && mate ? startGame(state, game, lead.id, mate.id, true) : null;
     if (played) state = { ...played, yardPlayDay: state.day };
     else if (lead && isYoung(lead) && lead.id !== state.selectedSimId && puddlesLeft(state) > 0.4) {
       const act = puddleAction(state, lead);
@@ -287,7 +289,7 @@ export function weatherStep(prev: GameState, res: SimulationStepResult, dt: numb
 /** What to wear and do today, for the calendar */
 export function weatherAdvice(day: number, weather: WeatherType): string {
   const g = { day, timeOfDay: 13, weather };
-  if (weather === 'snow') return 'Сніжить: можна грати в сніжки, але довго не мерзніть.';
+  if (weather === 'snow') return 'Сніжить: торкніться снігу у дворі — сніговик, ангел і сніжки. Довго не мерзніть.';
   if (isFrosty(g)) return 'Морозно: одягайтеся тепліше й грійтеся біля каміна.';
   if (weather === 'rain') return 'Дощ: беріть парасольки, а діти полюбляють калюжі.';
   if (isHot(g)) return 'З 11 до 18 спека: рятують тінь, басейн і водяні кульки.';
