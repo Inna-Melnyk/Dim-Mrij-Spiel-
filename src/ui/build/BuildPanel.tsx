@@ -71,10 +71,10 @@ import {
   WALL_STYLES,
 } from '../../data/catalog';
 import { FurnitureCatalogItem, GameState, MaterialFinishId, PlacedFurniture, RoofShapeId } from '../../types/game';
-import { BuildToolState } from '../../components/SceneViewport';
+import type { BuildToolState, PullFromCatalog } from '../../components/SceneViewport';
 import { POOL_CELL_PRICE, POOL_ID, type PoolStroke } from '../../engine/pool';
 import { buildSecondFloor, hasUpper } from '../../engine/levels';
-import { CatalogTile, FurnitureThumb, surfaceBackground } from './CatalogTile';
+import { CatalogTile, FurnitureThumb, type PullStep, surfaceBackground } from './CatalogTile';
 import { ItemCard } from './ItemCard';
 
 interface Props {
@@ -86,14 +86,13 @@ interface Props {
   buildTool: BuildToolState;
   onSetBuildTool: (tool: BuildToolState) => void;
   selectedFurniture: PlacedFurniture | null;
-  onStartMoveSelected: () => void;
-  onCancelMove: () => void;
-  onDeselectFurniture: () => void;
-  onRotateSelected: (delta: -1 | 1) => void;
-  onNudgeSelected: (dx: number, dz: number) => void;
+  /** Palette mode: tap an object to change its colour and material */
+  paletteOn: boolean;
+  onPalette: (on: boolean) => void;
+  /** A tile pulled upwards goes straight onto the lot */
+  pullRef: React.RefObject<PullFromCatalog | null>;
   onRecolorSelected: (color: string) => void;
   onChangeMaterialFinish: (finish: MaterialFinishId) => void;
-  onSellSelected: () => void;
   onChangeWallStyle: (styleId: string) => void;
   onChangeWallColor: (color?: string) => void;
   onChangeDoorColor: (color: string) => void;
@@ -410,8 +409,7 @@ const byPrice = <T extends { price: number }>(list: T[]): T[] => [...list].sort(
 export const BuildPanel: React.FC<Props> = (props) => {
   const { state, buildTool, onSetBuildTool, selectedFurniture } = props;
   const [cat, setCat] = useState<Cat>('living');
-  /** Palette mode: tap an object to change its colour and material */
-  const [paletteOn, setPaletteOn] = useState(false);
+  const { paletteOn, onPalette: setPaletteOn } = props;
   const [subByCat, setSubByCat] = useState<Partial<Record<Cat, string>>>({});
   const sub = subByCat[cat] ?? 'all';
   const setSub = (id: string) => setSubByCat((m) => ({ ...m, [cat]: id }));
@@ -515,6 +513,12 @@ export const BuildPanel: React.FC<Props> = (props) => {
     } else onSetBuildTool({ kind: 'select', rotation: 0 });
   };
 
+  const pullOut = (step: PullStep, id: string, color: string) => {
+    const lot = props.pullRef.current;
+    if (step.kind === 'start') lot?.start(id, color);
+    else if (step.kind === 'move') lot?.move(step.x, step.y);
+    else lot?.end(step.dropped);
+  };
   const pickFurniture = (id: string, color: string) => {
     if (buildTool.kind === 'furniture' && buildTool.catalogId === id) {
       onSetBuildTool({ kind: 'select', rotation: 0 });
@@ -863,6 +867,7 @@ export const BuildPanel: React.FC<Props> = (props) => {
         priceTone={state.money < item.price ? 'bad' : 'normal'}
         active={buildTool.kind === 'furniture' && buildTool.catalogId === item.id}
         onClick={() => pickFurniture(item.id, item.swatches[0] ?? item.defaultColor)}
+        pull={(step) => pullOut(step, item.id, item.swatches[0] ?? item.defaultColor)}
       >
         <FurnitureThumb catalogId={item.id} color={item.swatches[0] ?? item.defaultColor} size={44} />
       </CatalogTile>
@@ -988,39 +993,10 @@ export const BuildPanel: React.FC<Props> = (props) => {
             </div>
           </div>
         )}
-        {/* Turn buttons: while placing a new object, dragging one, or while one stays picked */}
-        {(isPlacing || isMoving || (selectedFurniture && buildTool.kind === 'select')) && (
-          <div className="flex justify-center items-end flex-wrap gap-1.5">
-            {placingItem && <ItemCard item={placingItem} color={buildTool.color ?? placingItem.defaultColor} money={state.money} />}
-            <div className="hud-panel hud-fade rounded-2xl p-1 flex items-center gap-0.5">
-              <button type="button" className={iconBtn(false)} onClick={() => props.onRotateSelected(-1)} aria-label="Повернути ліворуч" title="Повернути ліворуч">
-                <RotateCcw className="w-4 h-4" />
-              </button>
-              <button type="button" className={iconBtn(false)} onClick={() => props.onRotateSelected(1)} aria-label="Повернути праворуч" title="Повернути праворуч">
-                <RotateCw className="w-4 h-4" />
-              </button>
-              {selectedFurniture && !isMoving ? (
-                <button
-                  type="button"
-                  className="hud-press w-10 h-10 rounded-[14px] flex items-center justify-center bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
-                  onClick={props.onDeselectFurniture}
-                  aria-label="Готово"
-                  title="Готово"
-                >
-                  <Check className="w-4 h-4" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="hud-press w-10 h-10 rounded-[14px] flex items-center justify-center text-rose-200 hover:bg-rose-500/25 cursor-pointer"
-                  onClick={() => (isMoving ? props.onCancelMove() : onSetBuildTool({ kind: 'select', rotation: 0 }))}
-                  aria-label="Скасувати"
-                  title="Скасувати"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
+        {/* At the top, out of the way of the place where it goes */}
+        {placingItem && (
+          <div className="fixed left-3 top-[68px] sm:top-3 pointer-events-none">
+            <ItemCard item={placingItem} color={buildTool.color ?? placingItem.defaultColor} money={state.money} />
           </div>
         )}
         {movingOpening && (
@@ -1089,6 +1065,7 @@ export const BuildPanel: React.FC<Props> = (props) => {
             )}
           </div>
           <section
+            data-build-catalog
             className="hud-panel rounded-[22px] rounded-tl-none overflow-hidden h-[150px] sm:h-[160px]"
             aria-label={CAT_LABEL[cat]}
           >

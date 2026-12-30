@@ -8,7 +8,7 @@ import { EXTENT, type Extent } from '../data/extents';
 import { SIZE } from '../data/sizes';
 import type { HouseLayout, PlacedFurniture } from '../types/game';
 import { turnCorner } from './corners';
-import { snapToPool } from './pool';
+import { isPoolThing, POOL_ID, shapeOf, shapeSize, snapToPool } from './pool';
 import { aimed, facesTaken, hasWall, layerOf } from './layers';
 
 type Turn = 0 | 1 | 2 | 3;
@@ -188,16 +188,91 @@ export function aimAt(
   at: { x: number; z: number } | undefined,
   rotation: Turn,
   fits: Fits,
-  ignoreId?: string
+  ignoreId?: string,
+  /** Turned by the player: it stays turned like that */
+  asIs?: boolean
 ): Aim {
   if (at && isFine(id)) return aimFine(house, id, at.x, at.z, rotation, fits, ignoreId);
-  return snapToPool(house, id, cell.x, cell.z, turnCorner(house, id, cell.x, cell.z, rotation, ignoreId), fits);
+  const inCells = (x: number, z: number): Aim => asIs && !isPoolThing(id) ? { x, z, rotation } : snapToPool(house, id, x, z, turnCorner(house, id, x, z, rotation, ignoreId), fits);
+  if (!at || isPoolThing(id)) return inCells(cell.x, cell.z);
+  // Its middle under the finger, not its corner
+  const [w, d] = bulk(house, id, rotation, ignoreId);
+  const [x, z] = [Math.round(at.x - w / 2), Math.round(at.z - d / 2)];
+  const first = inCells(x, z);
+  if (fits(first.x, first.z, first.rotation)) return first;
+  // Something in the way: a step aside if there is room
+  const aside = [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => ({ x: x + i, z: z + j, d: Math.hypot(x + i + w / 2 - at.x, z + j + d / 2 - at.z) })));
+  aside.sort((a, b) => a.d - b.d);
+  for (const s of aside) {
+    if (s.d > 1.25) break;
+    const a = inCells(s.x, s.z);
+    if (fits(a.x, a.z, a.rotation)) return a;
+  }
+  return first;
+}
+
+/** Cells it takes; a pool has the shape it was drawn in */
+function bulk(house: HouseLayout, id: string, r: Turn, movedId?: string): [number, number] {
+  const pool = id === POOL_ID && house.furniture.find((f) => f.instanceId === movedId);
+  if (!pool) return sizeOf(id, r);
+  const { w, d } = shapeSize(shapeOf(pool));
+  return [w, d];
+}
+
+/** Belongs with its back to a wall */
+const HAS_BACK = /^(sofa_|loveseat|armchair|bed_|baby_crib|wardrobe|kids_wardrobe|dresser|bookshelf|office_shelf|kitchen_(counter|sink|stove|tall|dishwasher)|fridge|microwave_cabinet|coffee_bar|toilet|vanity|double_sink|bath_mirror|tv_console|console_|sideboard|trunk_|living_fireplace|fireplace_hygge|nightstand|desk_|piano_grand|mirror_floor|toy_box|outdoor_bench)/;
+const NO_BACK = /corner|lshape/;
+
+/** Is there a wall (or a window, but no door) all along the back? */
+export function backAtWall(house: HouseLayout, id: string, a: Aim): boolean {
+  const [w, d] = sizeOf(id, a.rotation);
+  const wall = (o: 'h' | 'v', x: number, z: number) => house.walls.some((s) => s.orientation === o && s.x === x && s.z === z && s.opening !== 'door');
+  const along = (n: number, at: (i: number) => boolean) => [...Array(n).keys()].every(at);
+  if (a.rotation === 0) return along(w, (i) => wall('h', a.x + i, a.z));
+  if (a.rotation === 2) return along(w, (i) => wall('h', a.x + i, a.z + d));
+  return along(d, (i) => wall('v', a.rotation === 1 ? a.x : a.x + w, a.z + i));
+}
+
+/** Something new in hand: until the player turns it, it puts its own back to the wall beside it */
+export function aimNew(house: HouseLayout, id: string, at: { x: number; z: number }, rotation: Turn, turnedByHand: boolean | undefined, fits: Fits): Aim {
+  const cell = { x: Math.floor(at.x), z: Math.floor(at.z) };
+  const plain = aimAt(house, id, cell, at, rotation, fits, undefined, turnedByHand);
+  const base = baseOf(id);
+  if (turnedByHand || !HAS_BACK.test(base) || NO_BACK.test(base) || backAtWall(house, base, plain)) return plain;
+  const far = (a: Aim) => {
+    const [w, d] = sizeOf(id, a.rotation);
+    return Math.hypot(a.x + w / 2 - at.x, a.z + d / 2 - at.z);
+  };
+  const others = ([1, 2, 3] as const)
+    .map((k) => aimAt(house, id, cell, at, ((rotation + k) % 4) as Turn, fits))
+    .filter((a) => fits(a.x, a.z, a.rotation, a.off) && backAtWall(house, base, a) && far(a) < 0.95)
+    .sort((a, b) => far(a) - far(b));
+  return others[0] ?? plain;
+}
+
+/** The nearest free place around a point, for a thing that has just been picked in the catalog */
+export function freeNear(house: HouseLayout, id: string, at: { x: number; z: number }, rotation: Turn, turnedByHand: boolean | undefined, fits: Fits): { x: number; z: number } | null {
+  const rings: Array<[number, number, number]> = [];
+  for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) rings.push([Math.hypot(i, j), i, j]);
+  // On a wall it looks three cells around by itself
+  const step = layerOf(baseOf(id)) === 'wall' ? 3 : 1;
+  rings.sort((a, b) => a[0] - b[0]);
+  for (const [, i, j] of rings) {
+    if (i % step || j % step) continue;
+    const p = { x: at.x + i, z: at.z + j };
+    const a = aimNew(house, id, p, rotation, turnedByHand, fits);
+    if (fits(a.x, a.z, a.rotation, a.off)) return p;
+  }
+  return null;
 }
 
 function onWall(house: HouseLayout, base: string, id: string, wx: number, wz: number, rotation: Turn, fits: Fits): Aim | null {
   const spots: Array<Aim & { d: number }> = [];
   const [gx, gz] = [Math.floor(wx), Math.floor(wz)];
   // A corner cupboard belongs into its corner
+  // Never through to the other side of the wall the finger is on: nobody sees it there
+  const [o, wallX, wallZ] = aimed.face.split('|')[0].split('_');
+  const behind = !aimed.face ? -1 : o === 'h' ? (gz === +wallZ ? 2 : 0) : gx === +wallX ? 3 : 1;
   const steps = base.startsWith('cab_corner') ? [0] : [0, STEP, -STEP, 2 * STEP];
   for (const r of [0, 1, 2, 3] as Turn[]) {
     const [w, d] = sizeOf(base, r);
@@ -210,28 +285,12 @@ function onWall(house: HouseLayout, base: string, id: string, wx: number, wz: nu
           if (!hasWall(house, spot)) continue;
           const [along, across] = r % 2 ? [z + d / 2 + s - wz, x + w / 2 - wx] : [x + w / 2 + s - wx, z + d / 2 - wz];
           const own = aimed.face && facesTaken([{ ...spot, instanceId: '', color: '' }]).has(aimed.face);
-          spots.push({ x, z, rotation: r, off, d: Math.hypot(along, Math.max(0, Math.abs(across) - 0.5)) + (own ? -1 : 0) + (r === rotation ? 0 : 0.3) + (s ? 0.02 : 0) });
+          spots.push({ x, z, rotation: r, off, d: Math.hypot(along, Math.max(0, Math.abs(across) - 0.5)) + (own ? -1 : 0) + (r === behind ? 3 : 0) + (r === rotation ? 0 : 0.3) + (s ? 0.02 : 0) });
         }
   }
   spots.sort((a, b) => a.d - b.d);
   const at = spots.find((s) => fits(s.x, s.z, s.rotation, s.off));
   return at ? { x: at.x, z: at.z, rotation: at.rotation, off: at.off } : null;
-}
-
-/** One small step with the arrows */
-export function nudged(f: PlacedFurniture, dx: number, dz: number): Aim {
-  const id = f.variant ?? f.catalogId;
-  const [ox, oz] = [f.off?.x ?? 0, f.off?.z ?? 0];
-  if (isFloorFine(id)) {
-    // On through the cell, and over its edge into the next one
-    const [px, pz] = [f.gridX + 0.5 + ox, f.gridZ + 0.5 + oz];
-    const here = inCell(id, f.gridX, f.gridZ, f.rotation, px + dx * STEP, pz + dz * STEP);
-    if (((here.off?.x ?? 0) - ox) * dx + ((here.off?.z ?? 0) - oz) * dz > 0.08) return here;
-    return inCell(id, f.gridX + dx, f.gridZ + dz, f.rotation, dx ? f.gridX + dx + 0.5 - dx * 0.5 : px, dz ? f.gridZ + dz + 0.5 - dz * 0.5 : pz);
-  }
-  // Away from its wall there is only the next wall
-  if (layerOf(f.catalogId) === 'wall' && (f.rotation % 2 ? dx : dz)) return { x: f.gridX + dx, z: f.gridZ + dz, rotation: f.rotation };
-  return split(f.gridX + quarter(ox) + dx * STEP, f.gridZ + quarter(oz) + dz * STEP, f.rotation);
 }
 
 /** Turned round its own middle */

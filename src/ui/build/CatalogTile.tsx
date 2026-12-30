@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FurnitureIcon } from '../../components/FurnitureIcon';
 import { coveringPicture } from '../../three/coverings';
 import { getCachedThumb, requestThumb } from '../../three/thumbnails';
@@ -62,6 +62,45 @@ export function surfaceBackground(pattern: FloorPattern | WallPattern, color: st
   }
 }
 
+export type PullStep = { kind: 'start' } | { kind: 'move'; x: number; y: number } | { kind: 'end'; dropped: boolean };
+
+/** Up out of the row pulls the thing onto the lot, sideways the row scrolls */
+function usePull(pull: ((step: PullStep) => void) | undefined, onClick: () => void) {
+  const from = useRef<{ x: number; y: number; out: boolean } | null>(null);
+  const endedAt = useRef(0);
+  if (!pull) return { onClick };
+  const end = (dropped: boolean) => {
+    if (from.current?.out) {
+      endedAt.current = performance.now();
+      pull({ kind: 'end', dropped });
+    }
+    from.current = null;
+  };
+  return {
+    style: { touchAction: 'pan-x' } as React.CSSProperties,
+    onClick: () => {
+      if (performance.now() - endedAt.current > 350) onClick();
+    },
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.isPrimary && e.button === 0) from.current = { x: e.clientX, y: e.clientY, out: false };
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const f = from.current;
+      if (!f || !e.isPrimary) return;
+      if (!f.out) {
+        const up = f.y - e.clientY;
+        if (up < 14 || up < Math.abs(e.clientX - f.x) * 1.2) return;
+        f.out = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        pull({ kind: 'start' });
+      }
+      pull({ kind: 'move', x: e.clientX, y: e.clientY });
+    },
+    onPointerUp: () => end(true),
+    onPointerCancel: () => end(false),
+  };
+}
+
 interface TileProps {
   active?: boolean;
   disabled?: boolean;
@@ -69,14 +108,18 @@ interface TileProps {
   priceTone?: 'normal' | 'bad' | 'good';
   title: string;
   onClick: () => void;
+  /** The thing can be pulled out onto the lot */
+  pull?: (step: PullStep) => void;
   children: React.ReactNode;
 }
 
 /** Square catalog tile: picture on top, price underneath. The name is in the tooltip and the header. */
-export const CatalogTile: React.FC<TileProps> = ({ active, disabled, price, priceTone = 'normal', title, onClick, children }) => (
+export const CatalogTile: React.FC<TileProps> = ({ active, disabled, price, priceTone = 'normal', title, onClick, pull, children }) => {
+  const hand = usePull(pull, onClick);
+  return (
   <button
     type="button"
-    onClick={onClick}
+    {...hand}
     disabled={disabled}
     title={title}
     aria-label={price ? `${title}, ${price}` : title}
@@ -98,4 +141,5 @@ export const CatalogTile: React.FC<TileProps> = ({ active, disabled, price, pric
       </span>
     )}
   </button>
-);
+  );
+};

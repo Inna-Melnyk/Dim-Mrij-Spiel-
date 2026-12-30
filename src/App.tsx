@@ -5,7 +5,7 @@ import { bookDayOff, cancelDayOff, careerLevelDef, hasActiveJob, isDayOff, isWor
 import { formatDays, getWeekday, nextDayPhrase, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName } from './engine/weekdays';
 import { digPool, fillPool, isPoolThing, POOL_CELL_PRICE, POOL_ID, refundOf, settlePools, shapeOf, turnShape, waterCells, type PoolStroke } from './engine/pool';
 import { fallen, isWallThing } from './engine/layers';
-import { aimAt, isFine, nudged, type Aim } from './engine/finePlace';
+import { aimAt, aimNew, type Aim } from './engine/finePlace';
 import { carrierOf, ridersOf, settleDecor } from './engine/surfaces';
 import { isRoofRectSupported, postHoldsRoof } from './engine/roofSupport';
 import { Flag, Home, Settings } from 'lucide-react';
@@ -57,7 +57,7 @@ import {
 } from './engine/contacts';
 import { OfflineBanner, PWAInstallButton } from './components/PWAControls';
 import { ProgressionDrawer } from './components/ProgressionDrawer';
-import { BuildToolState, ScenePin, SceneViewport } from './components/SceneViewport';
+import { BuildToolState, type PullFromCatalog, ScenePin, SceneViewport } from './components/SceneViewport';
 import { clampLotX, clampLotZ, LOT_GATE_CELL } from './engine/lot';
 import { FestCard } from './ui/hud/FestCard';
 import { removeHoliday, saveHoliday, startTradition } from './engine/holidays';
@@ -258,7 +258,7 @@ import {
   encodeFloorTileValue,
   enqueueSimActions,
   findBestSeatFor,
-  findSmartRotatedPlacement,
+  turnOnSpot,
   getActiveHouse,
   syncFriend,
   welcomeGuest,
@@ -546,6 +546,11 @@ export default function App() {
   const buildToolRef = useRef(buildTool);
   buildToolRef.current = buildTool;
   const selectedFurnitureIdRef = useRef(selectedFurnitureId);
+  const turnRef = useRef<(delta: -1 | 1) => void>(() => undefined);
+  const sellRef = useRef<() => void>(() => undefined);
+  /** A tile pulled out of the catalog onto the lot (SceneViewport.tsx) */
+  const pullRef = useRef<PullFromCatalog | null>(null);
+  const [paletteOn, setPaletteOn] = useState(false);
   selectedFurnitureIdRef.current = selectedFurnitureId;
 
   const cloneHouse = (h: HouseLayout): HouseLayout => JSON.parse(JSON.stringify(h)) as HouseLayout;
@@ -1037,32 +1042,7 @@ export default function App() {
             ...prev,
             rotation: ((prev.rotation + delta + 4) % 4) as 0 | 1 | 2 | 3,
           }));
-        } else if (selectedFurnitureIdRef.current) {
-          const curHouse = getActiveHouse(stateRef.current);
-          const sel = curHouse.furniture.find((f) => f.instanceId === selectedFurnitureIdRef.current);
-          if (sel) {
-            const nextRot = ((sel.rotation + delta + 4) % 4) as 0 | 1 | 2 | 3;
-            if (sel.catalogId === POOL_ID) return turnPool(sel.instanceId, 1);
-            const smartPos = findSmartRotatedPlacement(curHouse, sel, nextRot);
-            if (smartPos) {
-              pushBuildSnapshot();
-              soundEngine.playTap();
-              setState((prev) => ({
-                ...prev,
-                house: {
-                  ...prev.house,
-                  furniture: prev.house.furniture.map((f) =>
-                    f.instanceId === sel.instanceId
-                      ? { ...f, gridX: smartPos.gridX, gridZ: smartPos.gridZ, off: smartPos.off, rotation: nextRot }
-                      : f
-                  ),
-                },
-              }));
-            } else {
-              pushToast('Неможливо повернути', 'Поруч заважає стіна або інші меблі', 'warning');
-            }
-          }
-        }
+        } else turnRef.current(delta);
       } else if (e.key === ' ' && mode === 'live') {
         e.preventDefault();
         setState((prev) => ({ ...prev, speed: prev.speed === 0 ? 1 : 0 }));
@@ -1077,27 +1057,7 @@ export default function App() {
         !activeDrawer &&
         selectedFurnitureId
       ) {
-        const cur = stateRef.current;
-        const target = cur.house.furniture.find((f) => f.instanceId === selectedFurnitureId);
-        if (target) {
-          pushBuildSnapshot();
-          const item = itemOf(target);
-          const left = settlePools(cur.house.furniture, cur.house.furniture.filter((f) => f.instanceId !== target.instanceId));
-          const refund = refundOf(target) + left.refund;
-      const withTop = refund + ridersOf(cur.house.furniture, target.instanceId).reduce((n, f) => n + refundOf(f), 0);
-          soundEngine.playSell();
-          setState((prev) => ({
-            ...prev,
-            money: prev.money + refund,
-            house: {
-              ...prev.house,
-              furniture: left.furniture,
-            },
-          }));
-          setSelectedFurnitureId(null);
-          setBuildTool({ kind: 'select', rotation: 0 });
-          pushToast(`Видалено: ${item?.name ?? 'Предмет'}`, `Повернено +§${withTop}`, 'info');
-        }
+        sellRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1995,34 +1955,6 @@ export default function App() {
       if (stateRef.current.visitingFriendId) return;
 
       if (buildTool.kind === 'select') {
-        const curSelId = selectedFurnitureIdRef.current;
-        if (curSelId && gridX >= 0 && gridZ >= 0) {
-          const cur = stateRef.current;
-          const sel = cur.house.furniture.find((f) => f.instanceId === curSelId);
-          if (sel) {
-            const selId = sel.variant ?? sel.catalogId;
-            if (!sel.on && !isFine(selId) && sel.gridX === gridX && sel.gridZ === gridZ) return;
-            const to: Aim = isFine(selId)
-              ? aimAt(cur.house, selId, { x: gridX, z: gridZ }, { x: worldX, z: worldZ }, sel.rotation, (x, z, r, off) => canPlaceFurniture(cur.house, selId, x, z, r, sel.instanceId, off), sel.instanceId)
-              : { x: gridX, z: gridZ, rotation: sel.rotation };
-            if (!canPlaceFurniture(cur.house, selId, to.x, to.z, to.rotation, sel.instanceId, to.off)) {
-              pushToast('Сюди не можна поставити', 'Заважає стіна або інші меблі — оберіть вільне місце', 'warning');
-              return;
-            }
-            pushBuildSnapshot();
-            soundEngine.playPlace();
-            setState((prev) => ({
-              ...prev,
-              house: {
-                ...prev.house,
-                furniture: settle(prev.house.furniture, prev.house.furniture.map((f) =>
-                  f.instanceId === curSelId ? { ...f, gridX: to.x, gridZ: to.z, off: to.off, rotation: to.rotation, on: undefined } : f
-                )),
-              },
-            }));
-            return;
-          }
-        }
         setSelectedFurnitureId(null);
         return;
       }
@@ -2072,7 +2004,7 @@ export default function App() {
           pushToast('Недостатньо коштів', `Потрібно §${item.price}`, 'warning');
           return;
         }
-        const spot = aimAt(cur.house, item.id, { x: gridX, z: gridZ }, { x: worldX, z: worldZ }, buildTool.rotation, (x, z, r, off) => canPlaceFurniture(cur.house, item.id, x, z, r, undefined, off));
+        const spot = aimNew(cur.house, item.id, { x: worldX, z: worldZ }, buildTool.rotation, buildTool.turned, (x, z, r, off) => canPlaceFurniture(cur.house, item.id, x, z, r, undefined, off));
         gridX = spot.x;
         gridZ = spot.z;
         if (!on && !canPlaceFurniture(cur.house, item.id, gridX, gridZ, spot.rotation, undefined, spot.off)) {
@@ -2086,7 +2018,7 @@ export default function App() {
                   ? 'Сходам треба вільне місце внизу і вгорі — поверніть або оберіть інше місце'
                   : isWallThing(item.id)
                   ? 'Потрібна вільна стіна: без дверей, високих шаф і картин'
-                  : 'Заважає стіна або інші меблі — поверніть (R) або оберіть іншу клітинку'),
+                  : 'Заважає стіна або інші меблі — поверніть або оберіть інше місце'),
               'warning'
             );
           return;
@@ -2094,8 +2026,12 @@ export default function App() {
         pushBuildSnapshot();
         soundEngine.playPlace();
         const newId = `furn_${Date.now()}`;
-        if (isStairs(item.id)) {
+        // It is put, and stays picked: turn it, pull it on or take it back at once. Only a fence goes on and on
+        if (item.id !== 'fence_wood') {
           setBuildTool({ kind: 'select', rotation: 0 });
+          setSelectedFurnitureId(newId);
+        }
+        if (isStairs(item.id)) {
           // Stairs may stand anywhere, but nobody uses them when their foot is shut in
           const { bottom } = stairsFrom({ instanceId: newId, gridX, gridZ, rotation: spot.rotation });
           const withStairs = { ...cur.house, furniture: [...cur.house.furniture, { instanceId: newId, catalogId: item.id, gridX, gridZ, rotation: spot.rotation, color: item.defaultColor }] };
@@ -3172,11 +3108,7 @@ export default function App() {
 
       soundEngine.playTap();
       if (mode === 'build') {
-        const nextId =
-          buildToolRef.current.kind === 'select' && selectedFurnitureIdRef.current === instanceId
-            ? null
-            : instanceId;
-        setSelectedFurnitureId(nextId);
+        setSelectedFurnitureId(instanceId);
         setBuildTool({ kind: 'select', rotation: 0 });
         setContextMenu(null);
       } else {
@@ -3658,41 +3590,26 @@ export default function App() {
   );
 
   // Selected furniture edits in Build Mode
-  const handleStartMoveSelected = () => {
-    if (!selectedFurniture) return;
-    soundEngine.playTap();
-    setBuildTool({
-      kind: 'move',
-      catalogId: selectedFurniture.variant ?? selectedFurniture.catalogId,
-      color: selectedFurniture.color,
-      rotation: selectedFurniture.rotation,
-      movingInstanceId: selectedFurniture.instanceId,
-    });
-  };
-
-  const handleCancelMove = () => {
-    soundEngine.playTap();
-    setBuildTool({ kind: 'select', rotation: 0 });
-  };
-
-  const handleRotateSelected = (delta: -1 | 1 = 1) => {
+  /** `from`: which way the thing in hand is shown now; near a wall it turns by itself */
+  const handleRotateSelected = (delta: -1 | 1 = 1, from?: number) => {
     const curTool = buildToolRef.current;
     if (curTool.kind === 'move' || curTool.kind === 'furniture') {
       soundEngine.playTap();
       setBuildTool((prev) => ({
         ...prev,
-        rotation: ((prev.rotation + delta + 4) % 4) as 0 | 1 | 2 | 3,
+        turned: true,
+        rotation: (((from ?? prev.rotation) + delta + 4) % 4) as 0 | 1 | 2 | 3,
       }));
       return;
     }
-    if (!selectedFurniture) return;
-    if (selectedFurniture.catalogId === POOL_ID) {
-      turnPool(selectedFurniture.instanceId, delta);
+    const sel = stateRef.current.house.furniture.find((f) => f.instanceId === selectedFurnitureIdRef.current);
+    if (!sel || stateRef.current.visitingFriendId) return;
+    if (sel.catalogId === POOL_ID) {
+      turnPool(sel.instanceId, delta);
       return;
     }
-    const nextRot = ((selectedFurniture.rotation + delta + 4) % 4) as 0 | 1 | 2 | 3;
-    const smartPos = findSmartRotatedPlacement(state.house, selectedFurniture, nextRot);
-    if (!smartPos) {
+    const to = turnOnSpot(stateRef.current.house, sel, delta);
+    if (!to) {
       pushToast('Неможливо повернути', 'Поруч заважає стіна або інші меблі', 'warning');
       return;
     }
@@ -3702,44 +3619,20 @@ export default function App() {
       ...prev,
       house: {
         ...prev.house,
-        furniture: prev.house.furniture.map((f) =>
-          f.instanceId === selectedFurniture.instanceId
-            ? { ...f, gridX: smartPos.gridX, gridZ: smartPos.gridZ, off: smartPos.off, rotation: nextRot }
-            : f
-        ),
+        furniture: prev.house.furniture.map((f) => (f.instanceId === sel.instanceId ? { ...f, gridX: to.gridX, gridZ: to.gridZ, off: to.off, rotation: to.rotation } : f)),
       },
     }));
   };
+  turnRef.current = handleRotateSelected;
 
-  const handleNudgeSelected = (dx: number, dz: number) => {
-    if (!selectedFurniture || selectedFurniture.on) return;
-    const id = selectedFurniture.variant ?? selectedFurniture.catalogId;
-    const to = isFine(id) ? nudged(selectedFurniture, dx, dz) : { x: selectedFurniture.gridX + dx, z: selectedFurniture.gridZ + dz, off: undefined };
-    if (
-      !canPlaceFurniture(
-        state.house,
-        id,
-        to.x,
-        to.z,
-        selectedFurniture.rotation,
-        selectedFurniture.instanceId,
-        to.off
-      )
-    ) {
-      pushToast('Далі заважає перешкода', 'Стіна, межа ділянки або інші меблі', 'warning');
-      return;
-    }
-    pushBuildSnapshot();
+  /** One more of the same, beside it */
+  const handleDuplicateSelected = () => {
+    const sel = stateRef.current.house.furniture.find((f) => f.instanceId === selectedFurnitureIdRef.current);
+    if (!sel) return;
     soundEngine.playTap();
-    setState((prev) => ({
-      ...prev,
-      house: {
-        ...prev.house,
-        furniture: settle(prev.house.furniture, prev.house.furniture.map((f) =>
-          f.instanceId === selectedFurniture.instanceId ? { ...f, gridX: to.x, gridZ: to.z, off: to.off } : f
-        )),
-      },
-    }));
+    setSelectedFurnitureId(null);
+    const c = getFurnitureCenterWorld(sel);
+    setBuildTool({ kind: 'furniture', catalogId: sel.variant ?? sel.catalogId, color: sel.color, rotation: sel.rotation, turned: true, near: c });
   };
 
   const handleRecolorSelected = (color: string) => {
@@ -4446,28 +4339,10 @@ export default function App() {
   };
 
   const handleSellSelected = () => {
-    if (!selectedFurniture) return;
-    if (postHoldsRoof(state.house, selectedFurniture.instanceId)) {
-      pushToast('Колона тримає дах', 'Спершу приберіть дах над нею', 'warning');
-      return;
-    }
-    pushBuildSnapshot();
-    const item = itemOf(selectedFurniture);
-    const left = settlePools(state.house.furniture, state.house.furniture.filter((f) => f.instanceId !== selectedFurniture.instanceId));
-    const refund = refundOf(selectedFurniture) + left.refund;
-    const withTop = refund + ridersOf(state.house.furniture, selectedFurniture.instanceId).reduce((n, f) => n + refundOf(f), 0);
-    soundEngine.playSell();
-    setState((prev) => ({
-      ...prev,
-      money: prev.money + refund,
-      house: {
-        ...prev.house,
-        furniture: left.furniture,
-      },
-    }));
-    setSelectedFurnitureId(null);
-    pushToast(`Продано: ${item?.name ?? 'Предмет'}`, `+§${withTop}`, 'info');
+    const id = selectedFurnitureIdRef.current;
+    if (id) handleDeleteFurnitureAt(id);
   };
+  sellRef.current = handleSellSelected;
 
   const handleChangeWallStyle = (styleId: string) => {
     const ws = WALL_STYLES.find((w) => w.id === styleId);
@@ -5236,6 +5111,22 @@ export default function App() {
         onBeginDragMove={handleBeginDragMove}
         onNoRoom={() => pushToast('Тут уже немає місця', 'Приберіть щось зі столу або оберіть інший', 'warning')}
         onFinishDragMove={handleFinishDragMove}
+        onCancelDragMove={() => setBuildTool({ kind: 'select', rotation: 0 })}
+        onTurn={handleRotateSelected}
+        onSellSelected={handleSellSelected}
+        onDuplicateSelected={handleDuplicateSelected}
+        onLetGo={() => {
+          soundEngine.playTap();
+          setSelectedFurnitureId(null);
+          setBuildTool({ kind: 'select', rotation: 0 });
+        }}
+        paletteOn={paletteOn}
+        onPalette={() => setPaletteOn((on) => !on)}
+        pullRef={pullRef}
+        onPullOut={(catalogId, color) => {
+          setSelectedFurnitureId(null);
+          setBuildTool({ kind: 'furniture', catalogId, color, rotation: 0 });
+        }}
         onDeleteFurnitureAt={handleDeleteFurnitureAt}
         onDeleteFloorAt={handleDeleteFloorAt}
         onRemoveOpening={handleRemoveOpening}
@@ -6964,18 +6855,11 @@ export default function App() {
           if (tool.kind !== 'select' && tool.kind !== 'move') setSelectedFurnitureId(null);
         }}
         selectedFurniture={selectedFurniture}
-        onStartMoveSelected={handleStartMoveSelected}
-        onCancelMove={handleCancelMove}
-        onDeselectFurniture={() => {
-          soundEngine.playTap();
-          setSelectedFurnitureId(null);
-          setBuildTool({ kind: 'select', rotation: 0 });
-        }}
-        onRotateSelected={handleRotateSelected}
-        onNudgeSelected={handleNudgeSelected}
+        paletteOn={paletteOn}
+        onPalette={setPaletteOn}
+        pullRef={pullRef}
         onRecolorSelected={handleRecolorSelected}
         onChangeMaterialFinish={handleChangeMaterialFinish}
-        onSellSelected={handleSellSelected}
         onChangeWallStyle={handleChangeWallStyle}
         onChangeWallColor={handleChangeWallColor}
         onChangeDoorColor={handleChangeDoorColor}
