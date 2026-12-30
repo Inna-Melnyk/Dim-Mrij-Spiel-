@@ -42,7 +42,7 @@ import { FurnitureIcon } from '../../components/FurnitureIcon';
 import { HudSection, PANEL_MAX_H, PANEL_MIN_H } from '../uiPrefs';
 import { useT } from '../i18n';
 import { formatDays, getWeekday, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName, weekdayShortByIndex } from '../../engine/weekdays';
-import { getSchoolCall, GRADES, hoursToNextClasses, overallSchoolProgress, schoolSchedule } from '../../engine/school';
+import { getSchoolCall, GRADES, hoursToNextClasses, isPupil, overallSchoolProgress, schoolSchedule } from '../../engine/school';
 import { carerAtHome, DAYCARE, isLittleOne, NANNY_PER_HOUR } from '../../engine/childcare';
 import { awayPlace } from '../../engine/gameTime';
 import { getContact, visitorIdOf } from '../../engine/contacts';
@@ -1158,6 +1158,21 @@ export const SimInfoPanel: React.FC<Props> = ({
     ];
     body = (
       <div className="space-y-2">
+        {isPupil(sim) && (
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              disabled={!onDoHomework || Boolean(sim.school?.homeworkReady)}
+              onClick={() => onDoHomework?.(sim.id)}
+              className="hud-press min-h-[40px] px-2.5 rounded-xl bg-sky-400/20 text-sky-50 text-[12px] font-bold text-left truncate cursor-pointer disabled:opacity-60"
+            >
+              📘 {sim.school?.homeworkReady ? L('Уроки зроблено ✓', 'Homework done ✓') : L('Зошит: уроки', 'Notebook: homework')}
+            </button>
+            <button type="button" onClick={onOpenBag} className="hud-press min-h-[40px] px-2.5 rounded-xl bg-violet-400/20 text-violet-50 text-[12px] font-bold text-left truncate cursor-pointer">
+              🧪 {L('Проєкт', 'Project')}{sim.school?.projectKind ? ` · ${sim.school.projectProgress}%` : ''}
+            </button>
+          </div>
+        )}
         {mobile ? (
           <div className="space-y-1.5">
             <div className="rounded-xl bg-white/5 px-2.5 py-1.5 flex items-center gap-2 min-w-0" title={t('carrying')}>

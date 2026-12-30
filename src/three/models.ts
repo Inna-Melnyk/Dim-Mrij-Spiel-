@@ -174,7 +174,7 @@ export function getGardenStage(progress: number): 1 | 2 | 3 | 4 {
  * Adds a realistic 3D served meal platter & individual plates onto a dining table or counter.
  */
 export function addServedMealDisplay(
-  g: THREE.Group,
+  table: THREE.Group,
   meal: ServedMealState,
   y: number,
   x = 0,
@@ -182,6 +182,17 @@ export function addServedMealDisplay(
   sidePlates = true
 ) {
   if (meal.servingsLeft <= 0) return;
+  // The food has a menu of its own: a tap on it is not a tap on the table
+  const g = new THREE.Group();
+  g.userData.isMeal = true;
+  table.add(g);
+  const touch = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.27, 0.27, meal.isBirthdayCake ? 0.42 : 0.2, 10),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  touch.position.set(x, y + (meal.isBirthdayCake ? 0.21 : 0.1), z);
+  touch.userData.isHitBox = true;
+  g.add(touch);
   const plateMat = makeCeramicMat('#ffffff');
 
   if (meal.isBirthdayCake) {

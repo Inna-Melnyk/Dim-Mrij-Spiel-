@@ -919,9 +919,7 @@ export function buildExtraFurniture(g: THREE.Group, id: string, color: string, m
       shade.rotation.x = 0.25;
       addPart(g, new THREE.SphereGeometry(0.028, 10, 8), glow('#fde68a'), -0.31, 0.955, -0.06);
 
-      // Open school notebook + pen cup in center-left workspace
-      addPart(g, rb(0.24, 0.012, 0.17, 0.003), trim, -0.08, 0.768, 0.09);
-      addPart(g, rb(0.11, 0.014, 0.16, 0.002), makeStandard('#e0f2fe', 0.6), -0.14, 0.77, 0.09);
+      // Pen cup in the corner; the notebook comes from its owner
       addPart(g, cyl(0.028, 0.024, 0.075, 12), makeStandard('#fb923c', 0.45), -0.24, 0.8, 0.02);
       addPart(g, cyl(0.005, 0.005, 0.11, 6), makeStandard('#facc15', 0.4), -0.235, 0.835, 0.025).rotation.z = 0.18;
       addPart(g, cyl(0.005, 0.005, 0.11, 6), makeStandard('#3b82f6', 0.4), -0.248, 0.832, 0.012).rotation.z = -0.15;

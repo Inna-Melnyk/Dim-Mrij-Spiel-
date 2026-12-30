@@ -70,6 +70,10 @@ import { soundEngine } from '../audio/soundEngine';
 import { seasonOf } from '../engine/seasons';
 import { tuckOf } from '../engine/tables';
 import { carrierOf, isSmallDecor, placeOn, ridersOf, standsAt, surfaceOf } from '../engine/surfaces';
+import { openBetween } from '../engine/company';
+import { elbowRoom, type Body } from '../three/elbowRoom';
+import { notebooksOn } from '../engine/notebooks';
+import { buildNotebook } from '../three/notebook';
 import { clearTop } from '../three/modelsDecor';
 import { cellsOf, isPoolThing, isWater, LAKE_ID, POOL_CELL_PRICE, POOL_ID, poolOf, shapeOf, snapToPool, strokeCells, waterCells, type PoolStroke } from '../engine/pool';
 import { buildMattress, flatGeometry, outlineOf, Splashes, tickPool, WATER_Y, type PoolCorner } from '../three/poolModel';
@@ -118,7 +122,7 @@ import {
   getSimMood,
   parseFloorTileValue,
 } from '../engine/gameLogic';
-import { getRoomCells, getWallZoneCells } from '../engine/pathfinding';
+import { buildNavGrid, canCrossOrthogonal, getRoomCells, getWallZoneCells, isCellWalkable, type NavGrid } from '../engine/pathfinding';
 import { getPregnancyProgress } from '../engine/lifecycle';
 import { LOT, LOT_GATE_CELL, hasMailWaiting, isCellInLot } from '../engine/lot';
 import { flat, hasUpper, isUp, lotAt, stairsOf, UP_DX, UP_Y, upperFloor } from '../engine/levels';
@@ -139,7 +143,7 @@ import {
 } from '../three/textures';
 import { aimed, hangsHigher, isTv, isWallThing, wallBehind } from '../engine/layers';
 import { isGlazed } from '../three/coverings';
-import { fitWallPattern } from '../three/wallUv';
+import { fitWallPattern, wallEnds } from '../three/wallUv';
 import {
   PlacedFurniture,
   CameraPreset,
@@ -235,6 +239,7 @@ interface SceneViewportProps {
   hanging?: PictureSource | null;
   onHangAt?: (face: WallFace) => void;
   onPictureClick?: (id: string, screenX: number, screenY: number) => void;
+  onNotebookClick?: (simId: string, screenX: number, screenY: number) => void;
   /** Round signs over things that need the player */
   pins?: ScenePin[];
   onFloorClick: (gridX: number, gridZ: number, worldX: number, worldZ: number, on?: PlacedFurniture['on']) => void;
@@ -253,7 +258,7 @@ interface SceneViewportProps {
   onWallStroke?: (edges: Array<{ x: number; z: number; orientation: 'h' | 'v' }>, mode: 'build' | 'erase') => void;
   /** Finger/mouse drag with a fence piece: cells along the line, rotation chosen from the drag direction. */
   onFenceStroke?: (cells: Array<{ x: number; z: number }>, rotation: 0 | 1 | 2 | 3) => void;
-  onFurnitureClick: (instanceId: string, screenX: number, screenY: number) => void;
+  onFurnitureClick: (instanceId: string, screenX: number, screenY: number, onMeal?: boolean) => void;
   onSimClick: (simId: string, screenX: number, screenY: number) => void;
   /** People of the town who may walk by */
   passers?: Passer[];
@@ -672,6 +677,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         leftAt?: { t: number; x: number; z: number };
         rippled?: number;
         mattress?: THREE.Group;
+        /** Where the body belongs, before it makes room for others */
+        body?: Body;
+        hugs?: string;
         inited: boolean;
       }
     >;
@@ -1098,6 +1106,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     scene.add(pictureGroup, spotGroup);
     /** Walls standing at full height right now */
     const tallWalls = new Set<string>();
+    let navFor: { house: HouseLayout; nav: NavGrid } | null = null;
+    let notebooksSig = '';
     let picturesFor: { house: HouseLayout; wallSig: string; hanging: unknown } | null = null;
     let pictureSig = '';
     let spotSig = '';
@@ -1111,10 +1121,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const floorUp = new THREE.Group();
     const wallUp = new THREE.Group();
     const pictureUp = new THREE.Group();
+    const notebookGroup = new THREE.Group();
+    const notebookUp = new THREE.Group();
+    scene.add(notebookGroup);
     const spotUp = new THREE.Group();
     const furnitureUp = new THREE.Group();
     const simUp = new THREE.Group();
-    upper.add(floorUp, wallUp, pictureUp, spotUp, furnitureUp, simUp);
+    upper.add(floorUp, wallUp, pictureUp, notebookUp, spotUp, furnitureUp, simUp);
     upper.visible = false;
     scene.add(upper);
     const viewUp = () => propsRef.current.level === 2 && hasUpper(propsRef.current.house);
@@ -1753,6 +1766,30 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const aimDecor = () => {
       const on = decorSpot();
       sceneObjectsRef.current.hoveredOn = on === 'full' ? undefined : on;
+    };
+
+    /** The food on that table is what was tapped, not the table around it */
+    const mealTapped = (id: string): boolean => {
+      for (const h of raycaster.intersectObjects(shown(furnitureGroup, furnitureUp), true)) {
+        let meal = false;
+        for (let o: THREE.Object3D | null = h.object; o; o = o.parent) {
+          meal ||= Boolean(o.userData.isMeal);
+          if (meal && o.userData.furnitureId) return o.userData.furnitureId === id;
+        }
+      }
+      return false;
+    };
+
+    const findNotebookHit = (): string | null => {
+      const hit = raycaster.intersectObjects(shown(notebookGroup, notebookUp), true)[0];
+      if (!hit || hit.distance > nearestHouseBlocker() + 0.02) return null;
+      const sim = raycaster.intersectObjects(shown(simGroup, simUp).filter((c) => c.visible), true)[0];
+      if (sim && sim.distance < hit.distance) return null;
+      const before = raycaster.intersectObjects(shown(furnitureGroup, furnitureUp), true).find((h) => isShownSolid(h.object));
+      if (before && before.distance < hit.distance - 0.12) return null;
+      let o: THREE.Object3D | null = hit.object;
+      while (o && !o.userData.notebookOf) o = o.parent;
+      return (o?.userData.notebookOf as string) ?? null;
     };
 
     const findPictureHit = (): string | null => {
@@ -2866,10 +2903,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
       }
 
+      const notebook = p.mode === 'live' && findNotebookHit();
+      if (notebook) {
+        p.onNotebookClick?.(notebook, ev.clientX, ev.clientY);
+        return;
+      }
+
       // 6. Live Mode OR Build Mode Select tool: check furniture hits first
       const hitFurnitureId = findFurnitureHit();
       if (hitFurnitureId) {
-        p.onFurnitureClick(hitFurnitureId, ev.clientX, ev.clientY);
+        p.onFurnitureClick(hitFurnitureId, ev.clientX, ev.clientY, mealTapped(hitFurnitureId));
         return;
       }
 
@@ -3461,6 +3504,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           score: number;
         } | null = null;
 
+        const wallById = new Map(p.house.walls.map((w) => [w.id, w]));
         for (const seg of p.house.walls) {
           const segUp = isUp(seg.x);
           const planX = flat(seg.x);
@@ -3543,8 +3587,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
           if (height > 2) tallWalls.add(seg.id);
 
-          const length = 1.06;
           const thick = 0.15;
+          // Neighbours meet edge to edge: two coverings in the same place would flicker
+          const ends = wallEnds(wallById, seg);
+          const length = 1 + ends[0] + ends[1];
+          const shift = (ends[1] - ends[0]) / 2;
           const wx = isH ? seg.x + 0.5 : seg.x;
           const wz = isH ? seg.z : seg.z + 0.5;
           const matA = getWallFaceMat(
@@ -3556,15 +3603,34 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             seg.coatB ? seg.coatB.color : p.house.wallColor
           );
           // BoxGeometry face slots: [+X, -X, +Y, -Y, +Z, -Z]
-          const wallBoxMats = [matB, matA, topCapMat, matB, matB, matA];
+          // At a corner the end of this wall is part of the side of the other one
+          const capOf = (i: 0 | 1, side: 'A' | 'B') => {
+            const vx = seg.x + i;
+            const round = isH && ends[i] > 0 ? (wallById.get(`v_${vx}_${seg.z}`) ?? wallById.get(`v_${vx}_${seg.z - 1}`)) : undefined;
+            const coat = round && (side === 'A' ? round.coatA : round.coatB);
+            return round ? getWallFaceMat(coat?.styleId ?? p.house.wallStyleId, coat ? coat.color : p.house.wallColor) : side === 'A' ? matA : matB;
+          };
+          const [capEast, capWest] = [capOf(1, 'B'), capOf(0, 'A')];
+          const wallBoxMats = [capEast, capWest, topCapMat, matB, matB, matA];
+          /** A piece of this wall from u to u along it, y the middle of its height */
+          const wallPiece = (from: number, to: number, h: number, y: number, mats: THREE.Material[]) => {
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(isH ? to - from : thick, h, isH ? thick : to - from), mats);
+            const mid = (from + to) / 2;
+            mesh.position.set(isH ? wx + mid : wx, y, isH ? wz : wz + mid);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.userData.wallSegId = seg.id;
+            wallGroup.add(mesh);
+          };
+          const [endA, endB] = [-0.5 - ends[0], 0.5 + ends[1]];
           if (segUp && ![isH ? `${seg.x},${seg.z - 1}` : `${seg.x - 1},${seg.z}`, `${seg.x},${seg.z}`].some((k) => p.house.floorTiles[k])) {
             // Over the stairs there is no floor whose edge would close the gap to the wall below
             const skirt = new THREE.Mesh(new THREE.BoxGeometry(isH ? length : thick, 0.22, isH ? thick : length), wallBoxMats);
-            skirt.position.set(wx, -0.11, wz);
+            skirt.position.set(isH ? wx + shift : wx, -0.11, isH ? wz : wz + shift);
             skirt.userData.ignoreWallHit = true;
             wallGroup.add(skirt);
           }
-          const wallBoxMatsNoCap = [matB, matA, matB, matB, matB, matA];
+          const wallBoxMatsNoCap = [capEast, capWest, matB, matB, matB, matA];
 
           // Architectural Door Opening (customizable leaf + frame color!)
           if (seg.opening === 'door') {
@@ -3575,28 +3641,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
             if (height > 2) {
               const headerH = 0.46;
-              const header = new THREE.Mesh(
-                new THREE.BoxGeometry(isH ? length : thick, headerH, isH ? thick : length),
-                wallBoxMats
-              );
-              header.position.set(wx, height - headerH / 2, wz);
-              header.castShadow = true;
-              header.receiveShadow = true;
-              header.userData.wallSegId = seg.id;
-              wallGroup.add(header);
+              wallPiece(endA, endB, headerH, height - headerH / 2, wallBoxMats);
             }
 
-            [-0.44, 0.44].forEach((offset) => {
-              const pierH = height > 2 ? height - 0.46 : height;
-              const pier = new THREE.Mesh(
-                new THREE.BoxGeometry(isH ? 0.18 : thick, pierH, isH ? thick : 0.18),
-                wallBoxMats
-              );
-              pier.position.set(isH ? wx + offset : wx, pierH / 2, isH ? wz : wz + offset);
-              pier.castShadow = true;
-              pier.userData.wallSegId = seg.id;
-              wallGroup.add(pier);
-            });
+            const pierH = height > 2 ? height - 0.46 : height;
+            wallPiece(endA, -0.35, pierH, pierH / 2, wallBoxMats);
+            wallPiece(0.35, endB, pierH, pierH / 2, wallBoxMats);
             const frameTop = new THREE.Mesh(
               new THREE.BoxGeometry(isH ? 0.84 : 0.2, 0.07, isH ? 0.2 : 0.84),
               doorTrimMat
@@ -3701,40 +3751,14 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             const headerH = height - winTop; // 0.46
 
             // 1. Lower wall under window sill
-            const botWall = new THREE.Mesh(
-              new THREE.BoxGeometry(isH ? length : thick, winBottom, isH ? thick : length),
-              wallBoxMatsNoCap
-            );
-            botWall.position.set(wx, winBottom / 2, wz);
-            botWall.castShadow = true;
-            botWall.receiveShadow = true;
-            botWall.userData.wallSegId = seg.id;
-            wallGroup.add(botWall);
+            wallPiece(endA, endB, winBottom, winBottom / 2, wallBoxMatsNoCap);
 
             // 2. Top header wall above window lintel (with dark cutaway cap on top)
-            const topWall = new THREE.Mesh(
-              new THREE.BoxGeometry(isH ? length : thick, headerH, isH ? thick : length),
-              wallBoxMats
-            );
-            topWall.position.set(wx, winTop + headerH / 2, wz);
-            topWall.castShadow = true;
-            topWall.receiveShadow = true;
-            topWall.userData.wallSegId = seg.id;
-            wallGroup.add(topWall);
+            wallPiece(endA, endB, headerH, winTop + headerH / 2, wallBoxMats);
 
             // 3. Left & right side wall piers flanking the open glass aperture
-            [-0.45, 0.45].forEach((offset, i) => {
-              if (i ? joinB : joinA) return;
-              const pier = new THREE.Mesh(
-                new THREE.BoxGeometry(isH ? 0.16 : thick, winH, isH ? thick : 0.16),
-                wallBoxMatsNoCap
-              );
-              pier.position.set(isH ? wx + offset : wx, winY, isH ? wz : wz + offset);
-              pier.castShadow = true;
-              pier.receiveShadow = true;
-              pier.userData.wallSegId = seg.id;
-              wallGroup.add(pier);
-            });
+            if (!joinA) wallPiece(endA, -0.37, winH, winY, wallBoxMatsNoCap);
+            if (!joinB) wallPiece(0.37, endB, winH, winY, wallBoxMatsNoCap);
 
             // 4. Crisp recessed colored window frame (sill, lintel, side jambs)
             const sill = new THREE.Mesh(
@@ -3896,7 +3920,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             new THREE.BoxGeometry(isH ? length : thick, height, isH ? thick : length),
             wallBoxMats
           );
-          mesh.position.set(wx, height / 2, wz);
+          mesh.position.set(isH ? wx + shift : wx, height / 2, isH ? wz : wz + shift);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
           mesh.userData.wallSegId = seg.id;
@@ -4041,6 +4065,30 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             slab.raycast = () => {};
             (isUp(sec.minX) ? wallUp : wallGroup).add(slab);
           }
+        }
+      }
+
+      // 4a. Schoolwork on the desks
+      const books = !p.onNotebookClick
+        ? []
+        : notebooksOn(p.house, p.sims).map((n) => ({ ...n, desk: p.house.furniture.find((f) => f.instanceId === n.deskId)! }));
+      const bookSig = books.map((n) => `${n.simId}@${n.desk.gridX},${n.desk.gridZ},${n.desk.rotation},${n.x},${n.z},${n.open}`).join(';');
+      if (bookSig !== notebooksSig) {
+        notebooksSig = bookSig;
+        for (const g of [notebookGroup, notebookUp]) {
+          disposeObject3D(g);
+          g.clear();
+        }
+        for (const n of books) {
+          const { desk } = n;
+          const mid = getFurnitureCenterWorld(desk);
+          const turn = (desk.rotation * Math.PI) / 2;
+          const at = new THREE.Group();
+          at.position.set(mid.x + n.x * Math.cos(turn) + n.z * Math.sin(turn), 0.032 + n.y, mid.z - n.x * Math.sin(turn) + n.z * Math.cos(turn));
+          at.rotation.y = turn;
+          at.userData.notebookOf = n.simId;
+          at.add(buildNotebook(p.sims.filter((s) => !s.isVisitor).findIndex((s) => s.id === n.simId), n.open));
+          (isUp(at.position.x) ? notebookUp : notebookGroup).add(at);
         }
       }
 
@@ -5086,6 +5134,41 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const by = isUp(posX) ? 1 : -1;
           entry.vx += by * UP_DX;
           entry.vy -= by * UP_Y;
+        }
+
+        // Room for everybody: those who hold each other are the only ones this close
+        {
+          const alone = isBabyStage || isHeldInArms || isLyingInCrib || awayOffLot;
+          const onFloor = !seat && !activeFurn && Math.abs(liePitch) > 1;
+          const body: Body | undefined = alone
+            ? undefined
+            : {
+                id: sim.id, x: posX, z: posZ, r: (onFloor ? 0.4 : 0.29) * (simHeightScale < 0.8 ? 0.85 : 1),
+                fixed: Boolean(seat || water || partner || (activeFurn && !isMoving && Math.abs(liePitch) > 0.5) || (cidOnBelt && !isMoving) || posY > 0.2),
+                walks: isMoving, busy: Boolean(activeFurn) && !isMoving,
+              };
+          if (body && !body.fixed) {
+            const near: Body[] = [];
+            for (const o of so.simMap.values()) {
+              const b = o.body;
+              if (o === entry || !b || o.hugs === sim.id || (b.fixed && b.busy && isMoving && Math.hypot(b.x - posX, b.z - posZ) > 0.45)) continue;
+              if (Math.abs(b.x - posX) < 1 && Math.abs(b.z - posZ) < 1) near.push(b);
+            }
+            if (near.length) {
+              const at = elbowRoom(body, isMoving ? rotY : entry.vRotY, near, (a, b) => {
+                if (navFor?.house !== p.house) navFor = { house: p.house, nav: buildNavGrid(p.house) };
+                const [ax, az, bx, bz] = [Math.floor(a.x), Math.floor(a.z), Math.floor(b.x), Math.floor(b.z)];
+                if (ax === bx && az === bz) return true;
+                if (!isCellWalkable(navFor.nav, bx, bz)) return false;
+                if (Math.abs(ax - bx) + Math.abs(az - bz) === 1 ? !canCrossOrthogonal(navFor.nav, ax, az, bx, bz) : true) return false;
+                return openBetween(p.house, a, b);
+              });
+              posX = at.x;
+              posZ = at.z;
+            }
+          }
+          entry.body = body;
+          entry.hugs = partner?.id;
         }
 
         // Smooth 60fps position, rotation & posture interpolation (eliminates 10Hz stepping!)

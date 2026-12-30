@@ -10,7 +10,7 @@ import { FRIEND_STAGE } from '../engine/social';
 import { weekdayName } from '../engine/weekdays';
 import { pad2 } from '../engine/career';
 import { fianceIdOf } from '../engine/party';
-import { CropTypeId, GameEvent, GameState, Pet, PlannedEventKind, SimCharacter } from '../types/game';
+import { CropTypeId, GameEvent, GameState, Pet, PlannedEventKind, SchoolProjectKind, SimCharacter } from '../types/game';
 import { FINDS } from '../data/finds';
 import { OutingId } from '../data/outings';
 import { AdoptionPage } from './AdoptionPage';
@@ -47,8 +47,11 @@ interface Props {
   onRehomePet: (id: string) => void;
   onApplyAdoption: (child: SimCharacter) => void;
   onCancelAdoption: () => void;
+  onHomework: (simId: string) => void;
+  onProject: (simId: string, kind: SchoolProjectKind) => void;
   onSellFind: (item: string) => void;
-  onSellSpares: () => void;  onSellCrop: (crop: CropTypeId) => void;
+  onSellSpares: () => void;
+  onSellCrop: (crop: CropTypeId) => void;
   business: BusinessActions;
   onPayBill: () => void;
   onAutopay: (on: boolean) => void;
@@ -139,7 +142,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
         {page === 'trip' && <TripPage key={activeSim.id} state={state} activeSim={activeSim} onGo={props.onTrip} />}
         {page === 'pets' && <PetsPage state={state} onAdopt={props.onAdoptPet} onRename={props.onRenamePet} onRehome={props.onRehomePet} />}
         {page === 'adopt' && <AdoptionPage state={state} onApply={props.onApplyAdoption} onCancel={props.onCancelAdoption} />}
-        {page === 'bag' && <CollectionsPage state={state} onSell={props.onSellFind} onSellSpares={props.onSellSpares} onSellCrop={props.onSellCrop} />}
+        {page === 'bag' && <CollectionsPage state={state} onHomework={props.onHomework} onProject={props.onProject} onSell={props.onSellFind} onSellSpares={props.onSellSpares} onSellCrop={props.onSellCrop} />}
         {page === 'business' && <BusinessPage state={state} activeSim={activeSim} {...props.business} />}
         {page === 'organize' && <Organize {...props} />}
         {page === 'bills' && (

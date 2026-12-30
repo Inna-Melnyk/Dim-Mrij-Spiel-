@@ -193,6 +193,13 @@ export function placeOn(furniture: PlacedFurniture[], carrier: PlacedFurniture, 
   return p && { id: carrier.instanceId, x: +p.x.toFixed(3), z: +p.z.toFixed(3) };
 }
 
+/** Room for something that is not furniture (a notebook) near (x, z), and the height of the top */
+export function roomOn(furniture: PlacedFurniture[], carrier: PlacedFurniture, r: number, x: number, z: number, more: Array<{ x: number; z: number; r: number }>): { x: number; y: number; z: number } | null {
+  const s = surfaceOf(carrier) ?? (carrier.catalogId === 'school_desk' ? { y: 0.763, box: [-0.45, 0.45, -0.1, 0.3] as [number, number, number, number] } : undefined);
+  const p = s && nearestFree(s, r, x, z, [...around(furniture, carrier.instanceId), ...more]);
+  return p ? { ...p, y: s.y } : null;
+}
+
 const TURN: Array<[number, number]> = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 /** Middle, height and turn of a carried thing on the lot. `carrierMid`: the middle of what carries it */
 export function standsAt(furniture: PlacedFurniture[], f: PlacedFurniture, carrierMid: { x: number; z: number }): { x: number; y: number; z: number; rot: number } | undefined {
