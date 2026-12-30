@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Baby, Backpack, CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, House, LucideIcon, Mail, MapPin, Package, PartyPopper, PawPrint, Receipt, Upload, Users, X } from 'lucide-react';
+import { Baby, Backpack, CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, House, LucideIcon, Mail, MapPin, Package, PartyPopper, PawPrint, Receipt, Store, Upload, Users, X } from 'lucide-react';
 import { CONTENT_PACKS } from '../data/catalog';
 import { GAME_EVENTS } from '../data/content';
 import { EVENT_KINDS, eventSlots, getContact, LetterKind, LETTERS, pendingVisit, visitorIdOf, waitsForReply } from '../engine/contacts';
@@ -14,12 +14,15 @@ import { CropTypeId, GameEvent, GameState, Pet, PlannedEventKind, SimCharacter }
 import { FINDS } from '../data/finds';
 import { OutingId } from '../data/outings';
 import { AdoptionPage } from './AdoptionPage';
+import { BIZ_KINDS } from '../data/business';
+import { bizLevel } from '../engine/business';
+import { BusinessActions, BusinessPage } from './BusinessPage';
 import { CollectionsPage } from './CollectionsPage';
 import { PetsPage } from './PetsPage';
 import { TripPage } from './TripPage';
 import { SimPortrait } from '../ui/hud/SimPortrait';
 
-export type PhonePage = 'home' | 'contacts' | 'organize' | 'town' | 'letters' | 'packs' | 'blueprint' | 'bills' | 'trip' | 'pets' | 'adopt' | 'bag' | `chat:${string}`;
+export type PhonePage = 'home' | 'contacts' | 'organize' | 'town' | 'letters' | 'packs' | 'blueprint' | 'bills' | 'trip' | 'pets' | 'adopt' | 'bag' | 'business' | `chat:${string}`;
 
 interface Props {
   state: GameState;
@@ -40,6 +43,7 @@ interface Props {
   onCancelAdoption: () => void;
   onSellFind: (item: string) => void;
   onSellSpares: () => void;  onSellCrop: (crop: CropTypeId) => void;
+  business: BusinessActions;
   onPayBill: () => void;
   onAutopay: (on: boolean) => void;
   onClaimEvent: (event: GameEvent) => void;
@@ -71,7 +75,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
 
   const TITLE: Record<string, string> = {
     home: 'Телефон', contacts: 'Контакти', organize: 'Організувати подію', town: 'Події містечка',
-    letters: 'Повідомлення', bills: 'Рахунки', trip: 'Вийти в місто', pets: 'Улюбленці', adopt: 'Усиновлення', bag: 'Сумка й колекції', packs: 'Набори', blueprint: 'Обмін будинками',
+    letters: 'Повідомлення', bills: 'Рахунки', trip: 'Вийти в місто', pets: 'Улюбленці', adopt: 'Усиновлення', bag: 'Сумка й колекції', business: 'Свій бізнес', packs: 'Набори', blueprint: 'Обмін будинками',
   };
   const title = chatWith ? contactOf(chatWith)?.sim.name ?? 'Повідомлення' : TITLE[page];
   const back = () => onPage(chatWith ? 'letters' : 'home');
@@ -102,6 +106,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
                 { id: 'pets', icon: PawPrint, color: '#fda4af', label: 'Улюбленці', hint: state.pets?.length ? state.pets.map((p) => p.name).join(', ') : 'Кіт чи собака з притулку', dot: state.pets?.some((p) => p.needs.food < 20) },
                 { id: 'adopt', icon: Baby, color: '#f9a8d4', label: 'Усиновлення', hint: state.adoption ? `${state.adoption.child.name}: ${when(state.adoption.at)}` : 'Діти, які шукають родину' },
                 { id: 'bag', icon: Backpack, color: '#fb923c', label: 'Сумка й колекції', hint: `Знайдено ${state.album?.length ?? 0} з ${FINDS.length}` },
+                { id: 'business', icon: Store, color: '#86efac', label: 'Свій бізнес', hint: state.business ? `${BIZ_KINDS[state.business.kind].name} · рівень ${bizLevel(state.business)} · ${state.business.open ? 'відчинено' : 'зачинено'}` : 'Крамниця вдома' },
                 { id: 'bills', icon: Receipt, color: '#fdba74', label: 'Рахунки', hint: due ? `До сплати §${due}` : state.bills?.autopay ? 'Сплачуються самі' : 'Усе сплачено', dot: due > 0 },
                 { id: 'town', icon: CalendarDays, color: '#fbbf24', label: 'Події містечка', hint: townReady ? 'Нагорода чекає!' : 'Ярмарок, вечірка під зорями', dot: townReady },
                 { id: 'packs', icon: Package, color: '#a3e635', label: 'Набори', hint: 'Нові меблі й оздоблення' },
@@ -128,6 +133,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
         {page === 'pets' && <PetsPage state={state} onAdopt={props.onAdoptPet} onRename={props.onRenamePet} onRehome={props.onRehomePet} />}
         {page === 'adopt' && <AdoptionPage state={state} onApply={props.onApplyAdoption} onCancel={props.onCancelAdoption} />}
         {page === 'bag' && <CollectionsPage state={state} onSell={props.onSellFind} onSellSpares={props.onSellSpares} onSellCrop={props.onSellCrop} />}
+        {page === 'business' && <BusinessPage state={state} activeSim={activeSim} {...props.business} />}
         {page === 'organize' && <Organize {...props} />}
         {page === 'bills' && (
           <div className="space-y-2.5">

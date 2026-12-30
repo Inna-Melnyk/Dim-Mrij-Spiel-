@@ -182,6 +182,7 @@ export function hungryOnes(state: GameState, table: PlacedFurniture): SimCharact
         !s.isDoctor &&
         !s.isNanny &&
         !s.isBurglar &&
+        !s.customer &&
         s.needs.hunger < 85 &&
         s.currentAction?.animation !== 'sleep' &&
         !eatsAt(s, table.instanceId)

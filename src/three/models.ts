@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildBusiness } from './modelsBusiness';
 import { addDish } from './dishes';
 import { buildFind } from './finds';
 import { followSeason } from './season';
@@ -40,6 +41,8 @@ export interface FurnitureDynamicState {
   hasMail?: boolean;
   /** Showcase: what stands behind the glass */
   finds?: string[];
+  /** The shop at home, see shopLook */
+  shop?: string;
 }
 
 export function makeFabricMat(color: string | number, maxAniso: number): THREE.MeshPhysicalMaterial {
@@ -1960,7 +1963,7 @@ export function buildFurnitureModel(
     }
 
     default: {
-      const extra = buildPartyThing(g, catalogId) ?? buildExtraFurniture(g, catalogId, primaryColor, maxAniso);
+      const extra = buildPartyThing(g, catalogId) ?? buildBusiness(g, catalogId, primaryColor, maxAniso, dynamicState?.shop) ?? buildExtraFurniture(g, catalogId, primaryColor, maxAniso);
       if (extra) {
         [hitW, hitH, hitD] = extra;
         break;

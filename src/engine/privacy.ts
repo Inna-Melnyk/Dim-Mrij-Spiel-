@@ -153,7 +153,7 @@ export function privacyStep(prev: GameState, res: SimulationStepResult): Simulat
     // Those on their way in: whose turn it is, then those at the door, then the nearest
     const rank = (c: { s: SimCharacter; waits: boolean }) => (c.waits ? 1 : c.s.waitsRoom === room ? 0 : 2);
     const coming = g.sims
-      .filter((s) => !inside(s, room) && !URGENT.has(s.currentAction?.hobbyKind ?? '') && !s.isBurglar)
+      .filter((s) => !inside(s, room) && !URGENT.has(s.currentAction?.hobbyKind ?? '') && !s.isBurglar && !s.customer)
       .map((s) => {
         if (s.waitsFor && s.waitsFor === s.currentAction?.id) return { s, d: s.waitsRoom === room ? QUEUE_AT : null, waits: true };
         // Whose turn has come keeps it on the way in

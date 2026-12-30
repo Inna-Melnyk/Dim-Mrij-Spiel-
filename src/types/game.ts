@@ -172,6 +172,7 @@ export type ActiveDrawer =
   | 'family'
   | 'phone'
   | 'bag'
+  | 'business'
   | 'scenarios'
   | 'settings';
 
@@ -591,6 +592,8 @@ export interface SimAction {
     | 'pupil';
   writingKind?: import('../data/skills').WritingKind;
   craft?: import('../engine/skills').CraftKind;
+  /** Goods made for the shop at home (engine/business.ts) */
+  biz?: string;
   /** How much a minute of it teaches compared with plain practice */
   pace?: number;
   /** Something done with a pet */
@@ -781,6 +784,8 @@ export interface SimCharacter {
   isDaycareTeacher?: boolean;
   /** Called for somebody who is ill (a visitor as well) */
   isDoctor?: boolean;
+  /** Came to the shop at home: what they are up to, since when, and what they want */
+  customer?: { phase: 'in' | 'look' | 'wait' | 'out'; since: number; want?: string; n?: number; x?: number; z?: number };
   /** Uninvited visitor at night */
   isBurglar?: boolean;
   /** Toddler goes to daycare on weekdays; last day they left for it. */
@@ -924,6 +929,27 @@ export interface Pet {
 
 /** Water cells "dx,dz" of a pool; 'r' cells have rounded corners */
 export type PoolShape = Record<string, 's' | 'r'>;
+
+export interface Business {
+  kind: import('../data/business').BizKind;
+  open: boolean;
+  /** Opens by itself every morning */
+  auto?: boolean;
+  sellerId?: string;
+  price: import('../data/business').BizPrice;
+  /** Goods by product, `crop_…` for the harvest */
+  stock: Record<string, number>;
+  /** Own paintings for sale */
+  art?: HungPicture[];
+  /** 1 to 5 stars */
+  rating: number;
+  /** Things sold in all */
+  sold: number;
+  earned: number;
+  today: { day: number; sold: number; income: number; lost: number };
+  /** The last days it was open, newest first */
+  past?: Array<{ day: number; sold: number; income: number; lost: number }>;
+}
 
 export interface PlacedFurniture {
   /** Pools: the shape the player drew */
@@ -1405,6 +1431,8 @@ export interface GameState {
   venue?: { id: import('../data/venues').VenueId; since: number; home: SimCharacter[]; friendId?: string };
   /** People of the town nobody knows well yet */
   townsfolk?: Array<Pick<SimCharacter, 'id' | 'name' | 'appearance'>>;
+  /** The family's shop at home */
+  business?: Business;
   invitedFriendId: string | null;
   customScenarios: GameScenario[];
   activeScenarioId: string | null;

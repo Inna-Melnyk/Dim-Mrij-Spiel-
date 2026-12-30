@@ -509,6 +509,7 @@ export function adoptNeighbour(state: GameState, friendId: string, limit = MAX_F
     isVisitor: undefined,
     visitorFriendId: undefined,
     visitUntil: undefined,
+    customer: undefined,
     currentAction: null,
     actionQueue: [],
     path: undefined,
