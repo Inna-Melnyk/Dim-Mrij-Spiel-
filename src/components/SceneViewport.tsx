@@ -74,7 +74,7 @@ import { tickLake } from '../three/lakeModel';
 import { climbOut, POOL_KINDS, poolPlace, startTrip, type PoolPlace, type Trip } from '../three/poolMotion';
 import { getUiPrefs } from '../ui/uiPrefs';
 import { createRoomLightMask } from '../three/roomLightMask';
-import { ALWAYS_ON_AT_NIGHT_IDS, FIREPLACE_IDS, POOL_LIGHT_IDS, SWITCHABLE_LIGHT_IDS } from '../data/lighting';
+import { ALWAYS_ON_AT_NIGHT_IDS, FIRE_IDS, FIREPLACE_IDS, POOL_LIGHT_IDS, SWITCHABLE_LIGHT_IDS } from '../data/lighting';
 import { CATALOG_MAP, FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
 import { faceAt, freeFaces, sortPictures, sourceArt } from '../engine/gallery';
 import type { PictureSource, WallFace } from '../engine/gallery';
@@ -4548,7 +4548,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const hd = (turned ? fp.w : fp.d) / 2;
           const isBedLike = cid.startsWith('bed_');
           busyFurniture.set(activeFurn.instanceId, kind);
-          if (/^(warm_|roast_|comfort_)/.test(sim.currentAction?.id ?? '')) warmedAt.add(activeFurn.instanceId);
+          if (/^(warm_|roast_|fry_|comfort_)/.test(sim.currentAction?.id ?? '')) warmedAt.add(activeFurn.instanceId);
           if ((isWater(cid) || isPoolThing(cid)) && !sim.currentAction?.id.startsWith('craft_')) {
             const pool = poolOf(p.house, activeFurn);
             if (pool) swumIn.add(pool.instanceId);
@@ -5267,13 +5267,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const busy = busyFurniture.get(fid);
         // A fire burns when the player lit it, or while somebody warms up or roasts something at it
         let burning = 0;
-        if (furnObj && FIREPLACE_IDS.has(furnObj.catalogId)) {
-          const target = furnObj.lightMode === 'on' || warmedAt.has(fid) ? 1 : 0;
+        if (furnObj && FIRE_IDS.has(furnObj.catalogId)) {
+          // At the lake somebody lights it every evening
+          const target = furnObj.lightMode === 'on' || warmedAt.has(fid) || (poolCorners.beach && lampPower > 0.2) ? 1 : 0;
           const cur = (ud.burning as number | undefined) ?? target;
           burning = Math.abs(target - cur) < 0.01 ? target : cur + (target - cur) * lightFade * 0.5;
           ud.burning = burning;
           const fire = ud.fire as THREE.Group;
           fire.visible = burning > 0.02;
+          if (furnObj.catalogId === 'camp_fire') fire.scale.setScalar(Math.max(0.02, burning));
           if (fire.visible)
             fire.children.forEach((m, i) => {
               if (m.userData.flame) m.scale.set(burning, burning * (1 + 0.16 * Math.sin(elapsed * (7 + i * 2.3) + i * 2)), burning);
@@ -5283,7 +5285,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const { x, z } = fEntry.group.position;
           const c = furnObj.catalogId;
           if (c === 'garden_fountain') sceneSound.loop(`thing ${fid}`, 'fountain', 0.6, { x, z });
-          else if (burning > 0.3 || c === 'camp_fire') sceneSound.loop(`thing ${fid}`, 'fire', 0.7, { x, z });
+          else if (burning > 0.3) sceneSound.loop(`thing ${fid}`, 'fire', 0.7, { x, z });
           else if (c === 'bbq_grill' && busy) sceneSound.loop(`thing ${fid}`, 'fire', 0.5, { x, z });
           else if (activeTvIds.has(fid)) sceneSound.tv(fid, { x, z });
           if (p.fire?.furnitureId === fid) sceneSound.fire({ x, z }, p.house.furniture.some((f) => f.catalogId === 'smoke_detector'));
@@ -5420,7 +5422,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             );
           }
         } else if (cid === 'camp_fire') {
-          pushFixtureLight(fx, 0.7, fz, 0xff9a3d, (0.5 + lampPower * 3.4) * (1 + 0.12 * Math.sin(elapsed * 11) + 0.08 * Math.sin(elapsed * 23)), 6, 1.6, 9);
+          if (burning < 0.02) continue;
+          pushFixtureLight(fx, 0.7, fz, 0xff9a3d, burning * (0.5 + lampPower * 3.4) * (1 + 0.12 * Math.sin(elapsed * 11) + 0.08 * Math.sin(elapsed * 23)), 6, 1.6, 9);
         } else if (cid === 'festive_tree') {
           pushFixtureLight(fx, 1.15, fz, 0xfde68a, 1.9 * lampPower, 4.2, 1.85, 7);
         } else if (cid === 'ceiling_pendant') {
