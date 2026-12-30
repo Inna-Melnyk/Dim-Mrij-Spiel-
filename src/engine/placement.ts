@@ -10,7 +10,7 @@ import { canPlaceFurniture, getEnclosedIndoorCells } from './gameLogic';
 import { cellsOf } from './pool';
 
 type Turn = 0 | 1 | 2 | 3;
-type Spot = Pick<PlacedFurniture, 'catalogId' | 'gridX' | 'gridZ' | 'rotation' | 'pool'>;
+type Spot = Pick<PlacedFurniture, 'catalogId' | 'gridX' | 'gridZ' | 'rotation' | 'pool' | 'variant' | 'off'>;
 
 /** Sides (front, right, back, left of the piece as it is built) where a model reaches over its cells */
 const STICKS_OUT: Record<string, string> = {
@@ -64,7 +64,7 @@ export function meetsWall(house: Pick<HouseLayout, 'walls'>, f: Spot): boolean {
 /** For the wall tool: every edge where a piece of furniture is in the way, with that piece */
 export function edgesTaken(house: Pick<HouseLayout, 'furniture'>): Map<string, PlacedFurniture> {
   const taken = new Map<string, PlacedFurniture>();
-  for (const f of house.furniture) if (!CATALOG_MAP[f.catalogId]?.isCeiling) for (const id of closedEdges(f)) taken.set(id, f);
+  for (const f of house.furniture) if (!CATALOG_MAP[f.catalogId]?.isCeiling || f.off) for (const id of closedEdges(f)) taken.set(id, f);
   return taken;
 }
 
@@ -102,7 +102,7 @@ export function mendHouse(from: HouseLayout): HouseLayout {
       const at = freePlaceFor(rest, f.catalogId, { x: f.gridX, z: f.gridZ }, indoors);
       if (at) to = { gridX: at.x, gridZ: at.z, rotation: at.rotation };
     }
-    if (to) house = { ...house, furniture: house.furniture.map((o) => (o === f ? { ...o, ...to } : o)) };
+    if (to) house = { ...house, furniture: house.furniture.map((o) => (o === f ? { ...o, off: undefined, ...to } : o)) };
   }
   return house;
 }

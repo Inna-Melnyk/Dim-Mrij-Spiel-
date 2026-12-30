@@ -1,4 +1,5 @@
-import { isWallThing, snapToWall } from './layers';
+import { shiftedCells } from './finePlace';
+import { isWallThing } from './layers';
 import { faceTable } from './tables';
 import { CATALOG_MAP, itemOf } from '../data/catalog';
 import { HouseLayout, PlacedFurniture, PoolShape } from '../types/game';
@@ -63,7 +64,7 @@ export function cellsOf(pf: PlacedFurniture): Cell[] {
       const c = parse(k);
       return { x: c.x + pf.gridX, z: c.z + pf.gridZ };
     });
-  return boxCells(pf.catalogId, pf.gridX, pf.gridZ, pf.rotation);
+  return (pf.off && shiftedCells(pf)) || boxCells(pf.catalogId, pf.gridX, pf.gridZ, pf.rotation);
 }
 
 /** The free cells of a corner unit where it stands */
@@ -134,7 +135,6 @@ export function snapToPool(
   rotation: Rot,
   fits: (x: number, z: number, r: Rot) => boolean
 ): { x: number; z: number; rotation: Rot } {
-  if (isWallThing(catalogId)) return snapToWall(house, catalogId, gridX, gridZ, rotation, fits) ?? { x: gridX, z: gridZ, rotation };
   const asked = { x: gridX, z: gridZ, rotation: faceTable(house, catalogId, gridX, gridZ, rotation) };
   if (!POOL_EDGE_IDS.has(catalogId)) return asked.rotation !== rotation && !fits(gridX, gridZ, asked.rotation) ? { ...asked, rotation } : asked;
   const water = waterCells(house);

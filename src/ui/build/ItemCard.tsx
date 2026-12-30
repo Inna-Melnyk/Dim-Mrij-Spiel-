@@ -1,6 +1,6 @@
 import React from 'react';
 import { ratingList } from '../../data/quality';
-import { isSmallDecor } from '../../engine/surfaces';
+import { isCushion, isSmallDecor } from '../../engine/surfaces';
 import type { FurnitureCatalogItem } from '../../types/game';
 import { FurnitureThumb } from './CatalogTile';
 
@@ -36,7 +36,7 @@ export const ItemCard: React.FC<{ item: FurnitureCatalogItem; color: string; mon
           <div className="text-[11px] leading-snug text-sky-200">{item.id.startsWith('curtain') ? 'Торкніться вікна або стіни' : 'Торкніться стіни'}</div>
         )}
         {item.layer === 'rug' && <div className="text-[11px] leading-snug text-sky-200">Стелиться під меблі</div>}
-        {isSmallDecor(item.id) && <div className="text-[11px] leading-snug text-sky-200">Торкніться столу, тумбочки, комода чи каміна</div>}
+        {isSmallDecor(item.id) && <div className="text-[11px] leading-snug text-sky-200">{isCushion(item.id) ? 'Торкніться дивана, крісла або ліжка' : 'Торкніться столу, тумбочки, комода чи каміна'}</div>}
       </div>
     </div>
   );

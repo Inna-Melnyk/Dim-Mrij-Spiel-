@@ -526,7 +526,7 @@ export function findWalkableInteractionSpot(
       const [a, b] = yogaMats(placed);
       return Math.hypot(a.x - (fromX ?? a.x), a.z - (fromZ ?? a.z)) <= Math.hypot(b.x - (fromX ?? a.x), b.z - (fromZ ?? a.z)) ? a : b;
     }
-    return { x: placed.gridX + w / 2, z: placed.gridZ + d / 2 };
+    return { x: placed.gridX + w / 2 + (placed.off?.x ?? 0), z: placed.gridZ + d / 2 + (placed.off?.z ?? 0) };
   }
 
   const nav = buildNavGrid(house);

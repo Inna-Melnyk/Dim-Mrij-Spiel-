@@ -4,10 +4,11 @@
  */
 import { CATALOG_MAP } from '../data/catalog';
 import type { HouseLayout, PlacedFurniture } from '../types/game';
+import { realClash } from './finePlace';
 import { cellsOf, isPoolThing, isWater } from './pool';
 
 type Turn = 0 | 1 | 2 | 3;
-type Spot = Pick<PlacedFurniture, 'catalogId' | 'gridX' | 'gridZ' | 'rotation' | 'variant'>;
+type Spot = Pick<PlacedFurniture, 'catalogId' | 'gridX' | 'gridZ' | 'rotation' | 'variant' | 'off'>;
 type Layer = 'floor' | 'ceiling' | 'wall' | 'rug';
 
 export const layerOf = (id: string): Layer => {
@@ -34,6 +35,8 @@ const CORNER = /^cab_corner/;
 
 /** May these two stand in the same cell? */
 export function shareCell(a: Spot, b: Spot): boolean {
+  const real = realClash(a, b);
+  if (real !== undefined) return !real;
   const [la, lb] = [layerOf(a.catalogId), layerOf(b.catalogId)];
   if (la === lb) return la === 'wall' && a.rotation !== b.rotation && !CORNER.test(a.catalogId) && !CORNER.test(b.catalogId) && !(DEEP.test(a.catalogId) && DEEP.test(b.catalogId));
   if (la === 'ceiling' || lb === 'ceiling') return true;
@@ -85,34 +88,7 @@ export function facesTaken(furniture: PlacedFurniture[]): Set<string> {
   return out;
 }
 
-/** The face of a wall under the finger right now, '' when it points elsewhere */
-export const aimed = { face: '' };
-/** The nearest place on a wall for something that hangs, near where the player points */
-export function snapToWall(
-  house: HouseLayout,
-  catalogId: string,
-  gridX: number,
-  gridZ: number,
-  rotation: Turn,
-  fits: (x: number, z: number, r: Turn) => boolean
-): { x: number; z: number; rotation: Turn } | null {
-  const spots: Array<{ x: number; z: number; rotation: Turn; d: number }> = [];
-  const it = CATALOG_MAP[catalogId];
-  for (const r of [0, 1, 2, 3] as Turn[]) {
-    const [w, d] = r % 2 ? [it.depth, it.width] : [it.width, it.depth];
-    for (let dx = -3; dx <= 3; dx++)
-      for (let dz = -3; dz <= 3; dz++) {
-        const [x, z] = [gridX + dx, gridZ + dz];
-        if (!hasWall(house, { catalogId, gridX: x, gridZ: z, rotation: r })) continue;
-        // From the pointed cell to the nearest cell of the piece
-        const far = Math.hypot(Math.max(0, dx, -dx - w + 1), Math.max(0, dz, -dz - d + 1));
-        const own = aimed.face && facesTaken([{ catalogId, gridX: x, gridZ: z, rotation: r, instanceId: '', color: '' }]).has(aimed.face);
-        spots.push({ x, z, rotation: r, d: far + (own ? -1 : 0) + (r === rotation ? 0 : 0.3) + 0.01 * (Math.abs(dx) + Math.abs(dz)) });
-      }
-  }
-  spots.sort((a, b) => a.d - b.d);
-  return spots.find((s) => fits(s.x, s.z, s.rotation)) ?? null;
-}
-
+/** The face of a wall and the piece of furniture under the finger right now, '' when it points elsewhere */
+export const aimed = { face: '', over: '' };
 /** What has lost the wall it hung on */
 export const fallen = (house: HouseLayout): PlacedFurniture[] => house.furniture.filter((f) => isWallThing(f.catalogId) && !hasWall(house, f));

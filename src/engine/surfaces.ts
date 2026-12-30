@@ -61,7 +61,12 @@ const SMALL: Record<string, number> = {
   toy_cart: 0.11,
   books_kids: 0.14,
 };
-export const isSmallDecor = (id: string) => id in SMALL;
+/** Cushions lie on what is soft, and on the floor; half the width of a set on a sofa */
+const CUSHIONS: Record<string, number> = { cushions_ethno: 0.27, cushions_stitch: 0.27, cushions_tassel: 0.27 };
+export const isCushion = (id: string) => id in CUSHIONS;
+/** Can be put on other furniture */
+export const isSmallDecor = (id: string) => id in SMALL || isCushion(id);
+const radiusOf = (id: string) => SMALL[id] ?? CUSHIONS[id] ?? 0.12;
 
 interface Surface {
   /** Height of the top */
@@ -131,6 +136,35 @@ const SURFACES: Record<string, Surface> = {
   table_rect_long: box(0.774, 1.42, 0.44),
   picnic_table: box(0.741, 0.85, 0.27),
 };
+/** Seats and beds: height, from x, to x, and the line cushions lean against (the back, or the pillows) */
+const soft = (y: number, x0: number, x1: number, z: number): Surface => ({ y, box: [x0, x1, z, z] });
+const BED_2 = soft(0.53, -0.72, 0.72, -0.44);
+const BED_1 = soft(0.5, -0.2, 0.2, -0.44);
+const SOFT: Record<string, Surface> = {
+  sofa_modern: soft(0.47, -0.62, 0.62, -0.1),
+  sofa_plain: soft(0.46, -0.76, 0.76, -0.21),
+  sofa_scandi: soft(0.47, -0.72, 0.72, -0.18),
+  sofa_chester: soft(0.47, -0.66, 0.66, -0.24),
+  sofa_cloud: soft(0.47, -0.7, 0.7, -0.17),
+  sofa_oak: soft(0.47, -0.72, 0.72, -0.18),
+  sofa_lshape: soft(0.47, -0.68, 0.68, -0.7),
+  sofa_module: soft(0.47, -0.8, 0.8, -0.66),
+  loveseat: soft(0.46, -0.68, 0.68, -0.21),
+  loveseat_rattan: soft(0.46, -0.62, 0.62, -0.33),
+  loveseat_velvet: soft(0.46, -0.58, 0.58, -0.24),
+  armchair_fjord: soft(0.45, -0.28, 0.28, -0.17),
+  armchair_classic: soft(0.5, -0.27, 0.27, -0.23),
+  arm_wicker: soft(0.5, -0.27, 0.27, -0.29),
+  arm_wave: soft(0.51, -0.27, 0.27, -0.2),
+  arm_boucle: soft(0.5, -0.2, 0.2, -0.14),
+  bed_double: BED_2,
+  bed_queen: BED_2,
+  bed_single: BED_1,
+  bed_child: { ...BED_1, y: 0.4 },
+};
+/** What `id` can stand on here: a table top for a vase, a sofa for cushions */
+export const topFor = (id: string, f: Pick<PlacedFurniture, 'catalogId' | 'variant'>): Surface | undefined =>
+  isCushion(id) ? (SOFT[lookOf(f)] ?? SOFT[f.catalogId]) : SURFACES[lookOf(f)];
 const lookOf = (f: Pick<PlacedFurniture, 'catalogId' | 'variant'>) => f.variant ?? f.catalogId;
 export const surfaceOf = (f: Pick<PlacedFurniture, 'catalogId' | 'variant'>): Surface | undefined => SURFACES[lookOf(f)];
 export const isSurface = (id: string) => id in SURFACES;
@@ -183,13 +217,13 @@ function nearestFree(s: Surface, r: number, x: number, z: number, others: Array<
 const around = (furniture: PlacedFurniture[], carrierId: string, ignoreId?: string) =>
   ridersOf(furniture, carrierId)
     .filter((f) => f.instanceId !== ignoreId)
-    .map((f) => ({ x: f.on!.x, z: f.on!.z, r: SMALL[f.catalogId] ?? 0.12 }));
+    .map((f) => ({ x: f.on!.x, z: f.on!.z, r: radiusOf(f.catalogId) }));
 
 /** Where `id` would stand on this piece when the player points at (x, z) of its top */
 export function placeOn(furniture: PlacedFurniture[], carrier: PlacedFurniture, id: string, x: number, z: number, ignoreId?: string): PlacedFurniture['on'] | null {
-  const s = surfaceOf(carrier);
+  const s = topFor(id, carrier);
   if (!s || !isSmallDecor(id) || carrier.instanceId === ignoreId) return null;
-  const p = nearestFree(s, SMALL[id], x, z, around(furniture, carrier.instanceId, ignoreId));
+  const p = nearestFree(s, radiusOf(id), x, z, around(furniture, carrier.instanceId, ignoreId));
   return p && { id: carrier.instanceId, x: +p.x.toFixed(3), z: +p.z.toFixed(3) };
 }
 
@@ -204,7 +238,7 @@ const TURN: Array<[number, number]> = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 /** Middle, height and turn of a carried thing on the lot. `carrierMid`: the middle of what carries it */
 export function standsAt(furniture: PlacedFurniture[], f: PlacedFurniture, carrierMid: { x: number; z: number }): { x: number; y: number; z: number; rot: number } | undefined {
   const c = carrierOf(furniture, f);
-  const s = c && surfaceOf(c);
+  const s = c && topFor(f.catalogId, c);
   if (!f.on || !c || !s) return undefined;
   let { x, z } = f.on;
   // A served meal takes the middle of the table: the vase makes room
@@ -231,7 +265,7 @@ export function settleDecor(house: HouseLayout, mid: (f: PlacedFurniture) => { x
   const furniture = list.filter((f) => {
     if (!f.on) return true;
     const c = carrierOf(list, f);
-    if (c && surfaceOf(c)) return true;
+    if (c && topFor(f.catalogId, c)) return true;
     lost.push(f);
     return false;
   }).map((f) => {

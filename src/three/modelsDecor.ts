@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { surfaceOf } from '../engine/surfaces';
+import { surfaceOf, isCushion, topFor } from '../engine/surfaces';
 import type { PlacedFurniture } from '../types/game';
 import { addContactShadow, addPart, makeCeramicMat, makeFabricMat, makeMetalMat, makeStandard, makeWoodMat } from './models';
 
@@ -197,8 +197,27 @@ export function buildDecor(g: THREE.Group, id: string, color: string, aniso: num
   return null;
 }
 
+/** The cushions a sofa comes with make room for the ones laid on it */
+function clearSeat(model: THREE.Group, f: PlacedFurniture, riders: PlacedFurniture[]) {
+  const box = new THREE.Box3();
+  model.updateMatrixWorld(true);
+  for (const o of riders) {
+    const top = topFor(o.catalogId, f);
+    if (!top || !o.on || f.catalogId.startsWith('bed_')) continue;
+    model.traverse((c) => {
+      const m = c as THREE.Mesh;
+      if (!m.isMesh || m.userData.isHitBox) return;
+      box.setFromObject(m);
+      const [w, h] = [box.max.x - box.min.x, box.max.y - box.min.y];
+      const [x, y, z] = [(box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, (box.min.z + box.max.z) / 2];
+      if (w < 0.5 && h < 0.5 && y > top.y + 0.02 && y < top.y + 0.42 && Math.abs(x - o.on!.x) < 0.27 + w / 2 && z > top.box![2] - 0.02 && z < top.box![2] + 0.4) m.visible = false;
+    });
+  }
+}
+
 /** What is painted onto a table by itself (a cup, a book) makes room for what the player put there */
 export function clearTop(model: THREE.Group, f: PlacedFurniture, riders: PlacedFurniture[]) {
+  if (riders.some((o) => isCushion(o.catalogId))) return clearSeat(model, f, riders);
   const top = surfaceOf(f);
   if (!top) return;
   if (f.catalogId === 'nightstand_lamp' && !f.variant) {

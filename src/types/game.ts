@@ -980,6 +980,8 @@ export interface PlacedFurniture {
   variant?: string;
   /** Stands on another piece: its id and the place on its top, counted from its middle before it is turned */
   on?: { id: string; x: number; z: number };
+  /** Shifted from the middle of its cells by a part of a cell (engine/finePlace.ts) */
+  off?: { x: number; z: number };
   gridX: number; // integer cell 0..11
   gridZ: number; // integer cell 0..11
   rotation: 0 | 1 | 2 | 3; // multiples of 90 deg

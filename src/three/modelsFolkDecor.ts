@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { makeStandard, makeWoodMat } from './models';
-import { bowl, box, cane, CEIL, clay, cloth, CREAM, cushion, DBL, flat, fringe, glowing, hanging, jug, lathe, OAK, pleats, rnd, shade, shadowed, small, WALL, type Build } from './modelsEthno';
+import { bowl, box, cane, CEIL, clay, cloth, CREAM, cushion, softPair, DBL, flat, fringe, glowing, hanging, jug, lathe, OAK, pleats, rnd, shade, shadowed, small, WALL, type Build } from './modelsEthno';
 import { ball, cyl, rb, type Kit } from './modelsVariants';
 import { ornament } from './textiles';
 
@@ -347,6 +347,19 @@ export const FOLK_DECOR: Record<string, Build> = {
       }
     }
     return [0.9, 0.48, 0.65];
+  },
+  cushions_stitch_soft: (_g, k) => {
+    softPair(k, 'stitchRed', 'stitchRed');
+    return [0.56, 0.4, 0.3];
+  },
+  cushions_tassel_soft: (_g, k) => {
+    for (const [i, m] of softPair(k, 'stitchBand', 'stitchPlain').entries()) {
+      const wool = makeStandard(i ? '#efe6d6' : k.color, 0.95);
+      const s = i ? 0.29 : 0.37;
+      m.updateMatrix();
+      for (const a of [-1, 1]) for (const b of [-1, 1]) k.put(ball(0.018, 10), wool, 0, 0, 0).position.copy(new THREE.Vector3((a * s) / 2, (b * s) / 2, 0).applyMatrix4(m.matrix));
+    }
+    return [0.56, 0.4, 0.3];
   },
   pouf_knit: (g, k) => {
     shadowed(g, 0.66, 0.66);
