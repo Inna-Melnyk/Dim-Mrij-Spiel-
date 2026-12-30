@@ -15,7 +15,8 @@ import { Confetti } from '../three/partyModels';
 import { musicAt } from '../engine/party';
 import { isRoofRectSupported, ROOF_POST_RE } from '../engine/roofSupport';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { awayPlace } from '../engine/gameTime';
+import { BACK_TO_EDGE, CLIMB } from '../engine/swimming';
+import { awayPlace, WATER_PACE } from '../engine/gameTime';
 import { crawlsNow, gaitOf } from '../engine/toddler';
 import { FRONT_WALK_Z, Passer, StreetLife, UMBRELLAS } from '../three/streetLife';
 import { GateVehicles } from '../three/gateVehicles';
@@ -671,7 +672,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         bedSide?: number;
         /** The way into a pool and what happens there */
         trip?: Trip;
-        tripAt: number;
+        /** Seconds since then, at the pace of the water */
+        tripT: number;
         /** In the water right now */
         wet?: boolean;
         leftAt?: { t: number; x: number; z: number };
@@ -4523,7 +4525,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             slotFor: prevEntry?.slotFor,
             bedSide: prevEntry?.bedSide,
             trip: prevEntry?.trip,
-            tripAt: prevEntry?.tripAt ?? 0,
+            tripT: prevEntry ? prevEntry.tripT : 0,
             wet: prevEntry?.wet,
             leftAt: prevEntry?.leftAt,
             mattress: prevEntry?.mattress,
@@ -5045,21 +5047,23 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         let onSlide = false;
         {
           const pool = activeFurn && POOL_KINDS.test(kind) ? poolOf(p.house, activeFurn) : undefined;
+          const pace = WATER_PACE[p.speed] || 1;
           const key = pool ? `${sim.currentAction?.id}|${pool.gridX},${pool.gridZ},${Object.keys(shapeOf(pool)).length}` : '';
           if (entry.trip && entry.trip.key !== key) {
             // Somewhere else to go: first out of the water
-            entry.leftAt ??= { t: elapsed, x: entry.vx, z: entry.vz };
+            entry.leftAt ??= { t: 0, x: entry.vx, z: entry.vz };
             const l = entry.leftAt;
             const { gate } = entry.trip;
             const far = Math.hypot(gate.x - l.x, gate.z - l.z);
-            const swim = far > 1.1 ? Math.min(2.2, far / 1.3) : 0;
-            const u = (elapsed - l.t - swim) / 1.35;
+            const swim = far > 1.1 ? Math.min(BACK_TO_EDGE, far / 1.2) : 0;
+            l.t += safeDt * pace;
+            const u = (l.t - swim) / CLIMB;
             if (!entry.wet || u >= 1 || awayOffLot) {
               entry.trip = undefined;
               entry.leftAt = undefined;
               entry.wet = false;
             } else if (u < 0) {
-              const k = 1 + (u * 1.35) / swim;
+              const k = 1 + (u * CLIMB) / swim;
               const rot = Math.atan2(gate.x - l.x, gate.z - l.z);
               water = { x: l.x + (gate.x - l.x) * k, y: WATER_Y - 0.247, z: l.z + (gate.z - l.z) * k, rot, pitch: Math.PI / 2 - 0.2, pose: 'swim', phase: 0, exact: false };
             } else water = climbOut(entry.trip, u, simHeightScale);
@@ -5069,11 +5073,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             for (const o of so.simMap.values()) if (o !== entry && o.trip) mates.push(o.trip);
             entry.trip = startTrip(kind, key, pool, activeFurn!, sim, mates);
             // Somebody who was at it before the game was opened is in the water already
-            entry.tripAt = since > 50 ? elapsed - 60 : elapsed;
+            entry.tripT = since > 50 ? 60 : 0;
             entry.leftAt = undefined;
           }
           if (pool && entry.trip?.key === key) {
-            poolT = elapsed - entry.tripAt;
+            entry.tripT += safeDt * pace;
+            poolT = entry.tripT;
             let look: { x: number; z: number } | undefined;
             for (const o of so.simMap.values())
               if (o !== entry && o.wet && o.trip?.pool === pool.instanceId && Math.hypot(o.vx - entry.vx, o.vz - entry.vz) < 3.5) look = { x: o.vx, z: o.vz };

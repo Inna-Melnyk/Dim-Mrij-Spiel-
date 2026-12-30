@@ -27,6 +27,9 @@ export const MAX_CATCHUP_REAL_SEC = 2;
 /** Game minutes per real second for each speed level (state.speed 0..3). */
 export const SPEED_GAME_MINUTES_PER_SEC: Record<number, number> = { 0: 0, 1: 1, 2: 3, 3: 6 };
 
+/** How much quicker water sports are shown at each speed: a swim stays a swim, also when the clock races */
+export const WATER_PACE: Record<number, number> = { 0: 0, 1: 1, 2: 1.5, 3: 2.2 };
+
 /** Game minutes that pass in `realSec` real seconds at the given speed level (0 = paused). */
 export function gameMinutesFor(realSec: number, speed: number): number {
   const perSec = SPEED_GAME_MINUTES_PER_SEC[speed] ?? 0;
@@ -144,7 +147,7 @@ const MINUTES_BY_ID: Record<string, number> = {
   play_guitar: 45, compose_song: 90, play_piano: 60, play_drums: 45, listen_music: 30,
   board_game: 60, play_chess: 60, play_blocks: 45, play_toys: 45, ride_horse: 20,
   // sport & wellbeing
-  run_workout: 45, lift_weights: 40, do_yoga: 45, stretch_rug: 20, swim_laps: 45, dance_stereo: 30,
+  run_workout: 45, lift_weights: 40, do_yoga: 45, stretch_rug: 20, swim_laps: 90, dance_stereo: 30,
   meditate_mat: 30, sunbathe: 60,
   // bath & care
   bubble_bath: 45, rain_shower: 15, wash_up: 10, skincare_routine: 20,
@@ -175,7 +178,7 @@ const MINUTES_BY_ID: Record<string, number> = {
   clean_toilet: 10, practice_guitar: 30, practice_scales: 30, drum_practice: 30, study_chess: 45,
   stretch_mat: 20, walk_treadmill: 30, watch_videos: 30, browse_web: 30, write_blog: 60, study_desk: 60,
   read_cookbook: 45, karaoke: 30, draw_crayons: 30, tidy_toys: 10, talk_plant: 10, feed_birds: 15,
-  toss_coin: 2, float_pool: 30, pool_tread: 40, pool_jump: 35, pool_edge: 30, swim_ladder: 45, dive_board: 35, ride_slide: 35,
+  toss_coin: 2, float_pool: 30, pool_tread: 60, pool_jump: 35, pool_edge: 30, swim_ladder: 90, dive_board: 35, ride_slide: 35,
   ride_ring: 40, lie_mattress: 45, send_letter: 5,
   blow_candles: 15, eat_cake_slice: 12, mourn_memorial: 20, recall_memories: 15,
   admire_bassinet: 8, baby_feed: 14, baby_diaper: 10, baby_rock: 15, baby_coo: 10,
