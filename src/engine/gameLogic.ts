@@ -11,6 +11,7 @@ import { weatherStep } from './weather';
 import { lakeStep, offeredNow } from './lake';
 import { outOfWater } from './swimming';
 import { crowdStep, sameRoom, talkSpot, together } from './company';
+import { isFine, turnedFine } from './finePlace';
 import { facesTaken, hasWall, isTv, isWallThing, shareCell } from './layers';
 import { meetsWall, mendHouse } from './placement';
 import { renewVilla } from './villa';
@@ -996,14 +997,17 @@ export function canPlaceFurniture(
   gridX: number,
   gridZ: number,
   rotation: 0 | 1 | 2 | 3,
-  ignoreInstanceId?: string
+  ignoreInstanceId?: string,
+  /** Shifted by a part of a cell */
+  off?: PlacedFurniture['off']
 ): boolean {
+  const variant = catalogId !== baseOf(catalogId) ? catalogId : house.furniture.find((f) => f.instanceId === ignoreInstanceId)?.variant;
   catalogId = baseOf(catalogId);
   // A pool keeps the shape it was drawn in, and its ladders and rings come along
   const moving = catalogId === POOL_ID ? house.furniture.find((f) => f.instanceId === ignoreInstanceId) : undefined;
   if (moving) return canDig(house, cellsOf({ ...moving, gridX, gridZ }), ignoreInstanceId).ok;
   if (isPoolThing(catalogId) && !poolAt(waterCells(house), catalogId, gridX, gridZ, rotation)) return false;
-  const { cells } = getFurnitureFootprint(catalogId, gridX, gridZ, rotation);
+  const cells = off ? cellsOf({ instanceId: '', color: '', catalogId, variant, gridX, gridZ, rotation, off }) : getFurnitureFootprint(catalogId, gridX, gridZ, rotation).cells;
   for (const c of cells) {
     if (!isCellInLot(c.x, c.z)) return false;
   }
@@ -1032,9 +1036,9 @@ export function canPlaceFurniture(
   }
 
   // Neither across a wall, nor with a chair or a crown in it
-  if (!CATALOG_MAP[catalogId]?.isCeiling && meetsWall(house, { catalogId, gridX, gridZ, rotation })) return false;
+  if ((off || !CATALOG_MAP[catalogId]?.isCeiling) && meetsWall(house, { catalogId, variant, gridX, gridZ, rotation, off })) return false;
 
-  const me = { catalogId, gridX, gridZ, rotation };
+  const me = { catalogId, gridX, gridZ, rotation, variant, off };
   if (isWallThing(catalogId)) {
     if (!hasWall(house, me)) return false;
     if (house.pictures?.length) {
@@ -1359,8 +1363,10 @@ export function findSmartRotatedPlacement(
   house: HouseLayout,
   placed: PlacedFurniture,
   nextRot: 0 | 1 | 2 | 3
-): { gridX: number; gridZ: number } | null {
+): { gridX: number; gridZ: number; off?: PlacedFurniture['off'] } | null {
   if (placed.on) return { gridX: placed.gridX, gridZ: placed.gridZ };
+  const own = turnedFine(placed, nextRot);
+  if (own && canPlaceFurniture(house, placed.catalogId, own.x, own.z, nextRot, placed.instanceId, own.off)) return { gridX: own.x, gridZ: own.z, off: own.off };
   const offsets: Array<[number, number]> = [
     [0, 0],
     [-1, 0],
@@ -1388,8 +1394,8 @@ export const withDecor = (house: HouseLayout): HouseLayout => settleDecor(house,
 export function getFurnitureCenterWorld(placed: PlacedFurniture): { x: number; z: number } {
   const { w, d } = getFurnitureFootprint(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation, placed.pool);
   return {
-    x: placed.gridX + w / 2,
-    z: placed.gridZ + d / 2,
+    x: placed.gridX + w / 2 + (placed.off?.x ?? 0),
+    z: placed.gridZ + d / 2 + (placed.off?.z ?? 0),
   };
 }
 
@@ -4895,13 +4901,13 @@ export function encodeHouseBlueprint(house: HouseLayout): string {
       x.rotation,
       x.color,
       x.materialFinish ?? 'default',
-      ...(x.pool ? [x.pool] : x.on ? [null, [list.findIndex((o) => o.instanceId === x.on!.id), x.on.x, x.on.z]] : []),
+      ...(x.pool ? [x.pool] : x.on ? [null, [list.findIndex((o) => o.instanceId === x.on!.id), x.on.x, x.on.z]] : x.off ? [null, null, [x.off.x, x.off.z]] : []),
     ]),
   };
   return 'DM2:' + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
 }
 
-type BlueprintItem = [string, number, number, 0 | 1 | 2 | 3, string, MaterialFinishId?, unknown?, [number, number, number]?];
+type BlueprintItem = [string, number, number, 0 | 1 | 2 | 3, string, MaterialFinishId?, unknown?, ([number, number, number] | null)?, [number, number]?];
 
 /** Codes come from other people: anything that does not look like a house is refused */
 export function decodeHouseBlueprint(code: string): HouseLayout | null {
@@ -4923,7 +4929,7 @@ export function decodeHouseBlueprint(code: string): HouseLayout | null {
     const furniture: PlacedFurniture[] = data.f
       .map((it, i) => [it, i] as const)
       .filter(([it]) => Array.isArray(it) && Boolean(CATALOG_MAP[it[0]]) && cell(it[1]) && cell(it[2]) && it[0] !== 'memorial_urn')
-      .map(([[cid, gx, gz, rot, col, mf, pool, on], i]) => ({
+      .map(([[cid, gx, gz, rot, col, mf, pool, on, off], i]) => ({
         instanceId: `imp_${stamp}_${i}`,
         ...placedAs(cid),
         gridX: Math.round(clampLotX(gx + 0.5, 0.5) - 0.5),
@@ -4933,6 +4939,7 @@ export function decodeHouseBlueprint(code: string): HouseLayout | null {
         materialFinish: mf && mf !== 'default' ? mf : undefined,
         ...(cid === POOL_ID && pool ? { pool: readShape(pool) } : {}),
         ...(isSmallDecor(cid) && Array.isArray(on) && on.every((v) => Number.isFinite(v) && Math.abs(v) < 600) ? { on: { id: `imp_${stamp}_${on[0]}`, x: on[1], z: on[2] } } : {}),
+        ...(isFine(cid) && Array.isArray(off) && off.length === 2 && off.every((v) => Number.isFinite(v) && Math.abs(v) <= 0.5) ? { off: { x: off[0], z: off[1] } } : {}),
       }));
     const name = String(data.n || 'Імпортований дім').slice(0, 40);
     const h = data.h;

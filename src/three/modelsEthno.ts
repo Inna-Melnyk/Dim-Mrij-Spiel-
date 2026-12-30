@@ -112,6 +112,17 @@ export function cushion(k: Kit, kind: string, x: number, y: number, z: number, s
   m.rotation.set(-0.28, ry, 0);
   return m;
 }
+/** On a sofa or a bed: one cushion leaning on the back, a smaller one half in front of it. z = 0 is the back */
+export const softPair = (k: Kit, big: string, small: string, smallColour = k.color) => {
+  const set = (kind: string, x: number, size: number, z: number, lean: number, ry: number, col: string) => {
+    const m = cushion(k, kind, x, 0, 0, size, ry, col);
+    m.rotation.set(-lean, ry, 0, 'YXZ');
+    // Its lower edge rests on the seat, its back on what is behind
+    m.position.set(x, (size / 2) * Math.cos(lean) + size * 0.12 * Math.sin(lean) - 0.01, z + (size / 2) * Math.sin(lean) + size * 0.17);
+    return m;
+  };
+  return [set(big, -0.09, 0.37, 0, 0.24, 0.1, k.color), set(small, 0.13, 0.29, 0.1, 0.34, -0.16, smallColour)];
+};
 export const knob = (k: Kit, x: number, y: number, z: number, r = 0.018) => k.put(ball(r, 10), makeStandard(k.shade(-0.18), 0.5), x, y, z);
 /** A door or drawer front with a frame, and carving in it when asked */
 export function front(k: Kit, x: number, y: number, z: number, w: number, h: number, carve?: 'carve' | 'meander', frame = 0.045) {
@@ -623,6 +634,10 @@ export const ETHNO: Record<string, Build> = {
     cushion(k, 'cushionD', 0.23, 0.21, -0.12, 0.43, -0.22, k.color).rotation.x = -0.35;
     cushion(k, 'cushionA', 0.02, 0.185, 0.1, 0.37, 0.05, k.color).rotation.x = -0.42;
     return [0.9, 0.48, 0.65];
+  },
+  cushions_ethno_soft: (_g, k) => {
+    softPair(k, 'hangBig', 'cushionD');
+    return [0.56, 0.4, 0.3];
   },
   plant_hang_ivy: (g, k) => hangPlant(g, k, 0.62, false),
   plant_hang_white: (g, k) => hangPlant(g, k, 0.5, true),

@@ -70,13 +70,13 @@ import { sceneSound } from '../audio/sceneSound';
 import { soundEngine } from '../audio/soundEngine';
 import { seasonOf } from '../engine/seasons';
 import { tuckOf } from '../engine/tables';
-import { carrierOf, isSmallDecor, placeOn, ridersOf, standsAt, surfaceOf } from '../engine/surfaces';
+import { carrierOf, isCushion, isSmallDecor, placeOn, ridersOf, standsAt, topFor } from '../engine/surfaces';
 import { openBetween } from '../engine/company';
 import { elbowRoom, type Body } from '../three/elbowRoom';
 import { notebooksOn } from '../engine/notebooks';
 import { buildNotebook } from '../three/notebook';
 import { clearTop } from '../three/modelsDecor';
-import { cellsOf, isPoolThing, isWater, LAKE_ID, POOL_CELL_PRICE, POOL_ID, poolOf, shapeOf, snapToPool, strokeCells, waterCells, type PoolStroke } from '../engine/pool';
+import { cellsOf, isPoolThing, isWater, LAKE_ID, POOL_CELL_PRICE, POOL_ID, poolOf, shapeOf, strokeCells, waterCells, type PoolStroke } from '../engine/pool';
 import { buildMattress, flatGeometry, outlineOf, Splashes, tickPool, WATER_Y, type PoolCorner } from '../three/poolModel';
 import { kidSlidePlace } from '../three/venueModels';
 import { buildRoofSection, chimneySection, roofJoins } from '../three/roofs';
@@ -142,7 +142,8 @@ import {
   getGrassTextureSet,
   getWallTextureSet,
 } from '../three/textures';
-import { aimed, hangsHigher, isTv, isWallThing, wallBehind } from '../engine/layers';
+import { aimAt, isFine, type Aim } from '../engine/finePlace';
+import { aimed, hangsHigher, isTv, isWallThing, layerOf, wallBehind } from '../engine/layers';
 import { isGlazed } from '../three/coverings';
 import { fitWallPattern, wallEnds } from '../three/wallUv';
 import {
@@ -251,7 +252,7 @@ interface SceneViewportProps {
   onBeginDragMove?: (instanceId: string) => void;
   /** The table is full */
   onNoRoom?: () => void;
-  onFinishDragMove?: (instanceId: string, gridX: number, gridZ: number, on?: PlacedFurniture['on']) => void;
+  onFinishDragMove?: (instanceId: string, gridX: number, gridZ: number, on?: PlacedFurniture['on'], at?: { x: number; z: number }) => void;
   /** Hammer/Delete mode one-tap handlers for furniture and floor tiles. */
   onDeleteFurnitureAt?: (instanceId: string) => void;
   onDeleteFloorAt?: (gridX: number, gridZ: number) => void;
@@ -641,7 +642,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     selectionBox?: THREE.Mesh;
     walkRipple?: THREE.Mesh;
     walkRippleAge: number;
-    furnitureMap: Map<string, { sig: string; group: THREE.Group }>;
+    furnitureMap: Map<string, { sig: string; group: THREE.Group; pressed?: number }>;
     /** Cells under a roof */
     indoor?: Set<string>;
     simMap: Map<
@@ -710,7 +711,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     camSignZ: 1 | -1;
     camTargetPos: THREE.Vector3 | null;
     camTargetLook: THREE.Vector3 | null;
-    hoveredCell: { x: number; z: number } | null;
+    hoveredCell: { x: number; z: number; wx?: number; wz?: number } | null;
+    /** Where the thing in hand would go, kept while neither the finger nor the house moves */
+    ghostAim?: { key: string; house: HouseLayout; spot: Aim; valid: boolean };
     roofGrid?: THREE.Group;
     roofGridSig?: string;
     hoveredWallEdge: { x: number; z: number; orientation: 'h' | 'v' } | null;
@@ -1274,12 +1277,18 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         // With a shelf or a mirror in hand the finger points at the wall, not at the floor behind it
         aimed.face = '';
         const { mode: m, buildTool: t } = propsRef.current;
+        // A rug pushed under a table, or a lamp over it, goes to its middle
+        const flat = m === 'build' && t.catalogId && (t.kind === 'furniture' || t.kind === 'move') && isFine(t.catalogId) && /rug|ceiling/.test(layerOf(baseOf(t.catalogId)));
+        aimed.over = flat ? pieceUnderFinger(t.movingInstanceId) : '';
         const face = m === 'build' && (t.kind === 'furniture' || t.kind === 'move') && t.catalogId && isWallThing(t.catalogId) ? findWallFaceHit() : null;
         const seg = face && !face.gableFaces && propsRef.current.house.walls.find((w) => w.id === face.wallId);
         if (seg) {
           const c = getAdjCellForWallSide(seg, face.side);
           aimed.face = `${seg.orientation}_${seg.x}_${seg.z}|${face.side}`;
-          _vec3A.set(c.x + 0.5, 0, c.z + 0.5);
+          // Along the wall it is the exact point that counts
+          const hit = onPlan(face.hitPoint, seg);
+          const inside = (v: number, from: number) => Math.max(from + 0.01, Math.min(from + 0.99, v));
+          _vec3A.set(seg.orientation === 'h' ? inside(hit.x, c.x) : c.x + 0.5, 0, seg.orientation === 'h' ? c.z + 0.5 : inside(hit.z, c.z));
           return true;
         }
       }
@@ -1710,6 +1719,17 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       return Infinity;
     };
 
+    const pieceUnderFinger = (ignoreId?: string): string => {
+      for (const hit of raycaster.intersectObjects(shown(furnitureGroup, furnitureUp), true)) {
+        let cur: THREE.Object3D | null = hit.object;
+        while (cur && !cur.userData.furnitureId) cur = cur.parent;
+        const f = cur && furnLookup(propsRef.current.house.furniture).byId.get(cur.userData.furnitureId as string);
+        if (!f || f.instanceId === ignoreId || layerOf(f.catalogId) !== 'floor') continue;
+        return hit.distance > nearestHouseBlocker() + 0.02 ? '' : f.instanceId;
+      }
+      return '';
+    };
+
     const findFurnitureHit = (): string | null => {
       const hits = raycaster.intersectObjects(shown(furnitureGroup, furnitureUp), true);
       // Nothing inside can be picked through the roof or a wall
@@ -1721,14 +1741,18 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         // A ceiling light hidden with the walls lowered can't be tapped
         if (cur?.userData.ceilingShown === false) continue;
         if (cur?.userData.furnitureId) {
-          const id = cur.userData.furnitureId as string;
+          let id = cur.userData.furnitureId as string;
+          // People want to sit down, not to use the cushion
+          const live = propsRef.current.mode === 'live';
+          const hitThing = furnLookup(propsRef.current.house.furniture).byId.get(id);
+          if (live && hitThing?.on && isCushion(hitThing.catalogId)) id = hitThing.on.id;
           // The generous touch area of a table reaches over the vase on it
           const riders = ridersOf(propsRef.current.house.furniture, id);
           if (riders.length)
             for (const h of hits) {
               let on: THREE.Object3D | null = h.object;
               while (on && !on.userData.furnitureId) on = on.parent;
-              if (on && riders.some((f) => f.instanceId === on!.userData.furnitureId)) return on.userData.furnitureId as string;
+              if (on && riders.some((f) => f.instanceId === on!.userData.furnitureId && !(live && isCushion(f.catalogId)))) return on.userData.furnitureId as string;
             }
           return id;
         }
@@ -1754,7 +1778,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const f = cur && furnLookup(list).byId.get(cur.userData.furnitureId as string);
         if (!f || f.instanceId === lifted || CATALOG_MAP[f.catalogId]?.isCeiling || CATALOG_MAP[f.catalogId]?.isWalkable) continue;
         const carrier = carrierOf(list, f) ?? f;
-        const top = surfaceOf(carrier);
+        const top = topFor(id, carrier);
         const group = sceneObjectsRef.current.furnitureMap.get(carrier.instanceId)?.group;
         if (!top || !group) return undefined;
         // In the frame of the table, on either floor
@@ -2035,7 +2059,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
                 const gx = Math.floor(_vec3A.x);
                 const gz = Math.floor(_vec3A.z);
                 if (isCellInLot(gx, gz)) {
-                  sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
+                  sceneObjectsRef.current.hoveredCell = { x: gx, z: gz, wx: _vec3A.x, wz: _vec3A.z };
                 }
               }
               propsRef.current.onBeginDragMove?.(hitFurnId);
@@ -2048,7 +2072,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
-            sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
+            sceneObjectsRef.current.hoveredCell = { x: gx, z: gz, wx: _vec3A.x, wz: _vec3A.z };
             aimDecor();
 
             // Single-finger / left-mouse swipe floor painting strictly within one room!
@@ -2205,7 +2229,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
-            sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
+            sceneObjectsRef.current.hoveredCell = { x: gx, z: gz, wx: _vec3A.x, wz: _vec3A.z };
           }
         }
         aimDecor();
@@ -2360,7 +2384,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             for (const c of traceGridLine(poolStroke.endX, poolStroke.endZ, gx, gz)) poolStroke.cells.set(`${c.x},${c.z}`, c);
             poolStroke.endX = gx;
             poolStroke.endZ = gz;
-            sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
+            sceneObjectsRef.current.hoveredCell = { x: gx, z: gz, wx: _vec3A.x, wz: _vec3A.z };
             refreshPoolPreview();
           }
         }
@@ -2404,7 +2428,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
-            sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
+            sceneObjectsRef.current.hoveredCell = { x: gx, z: gz, wx: _vec3A.x, wz: _vec3A.z };
             if (gx !== floorStroke.lastX || gz !== floorStroke.lastZ) {
               const line = traceGridLine(floorStroke.lastX, floorStroke.lastZ, gx, gz);
               const toPaint: Array<{ x: number; z: number }> = [];
@@ -2502,14 +2526,14 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (pick(groundPlane)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
-          sceneObjectsRef.current.hoveredCell = isCellInLot(gx, gz) ? { x: gx, z: gz } : null;
+          sceneObjectsRef.current.hoveredCell = isCellInLot(gx, gz) ? { x: gx, z: gz, wx: _vec3A.x, wz: _vec3A.z } : null;
         }
       } else if (pick(buildPlane())) {
         const gx = Math.floor(_vec3A.x);
         const gz = Math.floor(_vec3A.z);
         aimDecor();
         if (isCellInLot(gx, gz)) {
-          sceneObjectsRef.current.hoveredCell = { x: gx, z: gz };
+          sceneObjectsRef.current.hoveredCell = { x: gx, z: gz, wx: _vec3A.x, wz: _vec3A.z };
         } else {
           sceneObjectsRef.current.hoveredCell = null;
         }
@@ -2566,7 +2590,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (pick(groundPlane)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
-          if (isCellInLot(gx, gz)) dropCell = { x: gx, z: gz };
+          if (isCellInLot(gx, gz)) dropCell = { x: gx, z: gz, wx: _vec3A.x, wz: _vec3A.z };
         }
         releaseTouchPointer(ev);
         if (touchPoints.size === 0) controls.enabled = true;
@@ -2578,7 +2602,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const at = dropCell ?? { x: orig?.gridX ?? 0, z: orig?.gridZ ?? 0 };
           // Nowhere to put it: it stays where it was
           if (on === 'full' && orig) propsRef.current.onFinishDragMove?.(dm.instanceId, orig.gridX, orig.gridZ, orig.on);
-          else propsRef.current.onFinishDragMove?.(dm.instanceId, at.x, at.z, on === 'full' ? undefined : on);
+          else propsRef.current.onFinishDragMove?.(dm.instanceId, at.x, at.z, on === 'full' ? undefined : on, dropCell?.wx !== undefined ? { x: dropCell.wx, z: dropCell.wz! } : undefined);
         } else {
           const orig = propsRef.current.house.furniture.find((f) => f.instanceId === dm.instanceId);
           if (orig) propsRef.current.onFinishDragMove?.(dm.instanceId, orig.gridX, orig.gridZ, orig.on);
@@ -2857,10 +2881,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
             const placingId = p.buildTool.catalogId;
-            const fitsAt = (x: number, z: number, r: 0 | 1 | 2 | 3) => Boolean(placingId) && canPlaceFurniture(p.house, placingId!, x, z, r);
+            const fitsAt = (x: number, z: number, r: 0 | 1 | 2 | 3, off?: PlacedFurniture['off']) => Boolean(placingId) && canPlaceFurniture(p.house, placingId!, x, z, r, undefined, off);
             // A ladder may be tapped onto the water: it finds the edge by itself
-            const near = placingId ? snapToPool(p.house, placingId, gx, gz, p.buildTool.rotation, fitsAt) : null;
-            const validHere = near && fitsAt(near.x, near.z, near.rotation);
+            const near = placingId ? aimAt(p.house, placingId, { x: gx, z: gz }, { x: _vec3A.x, z: _vec3A.z }, p.buildTool.rotation, fitsAt) : null;
+            const validHere = near && fitsAt(near.x, near.z, near.rotation, near.off);
             if (!validHere && hitId) {
               // User tapped an already-placed piece of furniture — select it directly!
               p.onFurnitureClick(hitId, ev.clientX, ev.clientY);
@@ -4171,7 +4195,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const frozen = pf.catalogId === LAKE_ID && seasonOf(p.day ?? 1) === 'winter';
         const riders = ridersOf(p.house.furniture, pf.instanceId);
         const topSig = riders.length ? `|top${riders.map((o) => `${o.catalogId}${o.on!.x},${o.on!.z}`).join(';')}` : '';
-        const sig = `${pf.catalogId.startsWith('biz_') ? `${p.shop}|` : ''}${frozen ? 'ice|' : ''}${pf.variant ?? pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}${pf.catalogId === 'find_case' ? p.treasures?.join() : ''}${pf.pool ? `|${Object.entries(pf.pool).join(';')}` : ''}${topSig}`;
+        const sig = `${pf.catalogId.startsWith('biz_') ? `${p.shop}|` : ''}${frozen ? 'ice|' : ''}${pf.variant ?? pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.off ? `${pf.off.x},${pf.off.z}` : ''}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}${pf.on ? 'on' : ''}${pf.catalogId === 'find_case' ? p.treasures?.join() : ''}${pf.pool ? `|${Object.entries(pf.pool).join(';')}` : ''}${topSig}`;
         const tuck = tuckOf(p.house.furniture, pf);
         let existing = so.furnitureMap.get(pf.instanceId);
         if (!existing || existing.sig !== sig) {
@@ -4180,7 +4204,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             disposeObject3D(existing.group);
           }
           const model = buildFurnitureModel(
-            pf.variant ?? pf.catalogId,
+            pf.on && isCushion(pf.catalogId) ? `${pf.catalogId}_soft` : (pf.variant ?? pf.catalogId),
             pf.color,
             so.maxAniso,
             {
@@ -4200,7 +4224,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           );
           if (riders.length) clearTop(model, pf, riders);
           const fp = getFurnitureFootprint(pf.catalogId, pf.gridX, pf.gridZ, pf.rotation, pf.pool);
-          model.position.set(pf.gridX + fp.w / 2, 0.032, pf.gridZ + fp.d / 2);
+          model.position.set(pf.gridX + fp.w / 2 + (pf.off?.x ?? 0), 0.032, pf.gridZ + fp.d / 2 + (pf.off?.z ?? 0));
           model.rotation.y = isWater(pf.catalogId) ? 0 : (pf.rotation * Math.PI) / 2;
           model.userData.furnitureId = pf.instanceId;
           (isUp(pf.gridX) ? furnitureUp : furnitureGroup).add(model);
@@ -4212,6 +4236,21 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (on) {
           existing.group.position.set(on.x, 0.032 + on.y, on.z);
           existing.group.rotation.y = on.rot;
+          if (isCushion(pf.catalogId)) {
+            // Whoever sits down leans on it, and nobody sleeps on a heap of cushions
+            const inBed = carrier.catalogId.startsWith('bed_');
+            let pressed = false;
+            for (const s of p.sims) {
+              if (s.currentAction?.furnitureId !== carrier.instanceId || s.currentAction.elapsedSec <= 0 || s.path?.length) continue;
+              const body = so.simMap.get(s.id);
+              if (inBed || (body && Math.hypot(body.vx - on.x, body.vz - on.z) < 0.55)) pressed = true;
+            }
+            existing.pressed = (existing.pressed ?? 0) + ((pressed ? 1 : 0) - (existing.pressed ?? 0)) * Math.min(1, dt * 7);
+            const back = inBed ? 0 : 0.13 * existing.pressed;
+            existing.group.position.x -= Math.sin(on.rot) * back;
+            existing.group.position.z -= Math.cos(on.rot) * back;
+            existing.group.scale.setScalar(inBed ? Math.max(0.001, 1 - existing.pressed) : 1);
+          }
         }
         if (pf.catalogId === 'tv_wall') existing.group.position.y = 0.032 + hangsHigher(p.house.furniture, pf);
         if (CHAIR_LIKE.test(pf.catalogId)) {
@@ -4233,7 +4272,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const sel = furnLookup(p.house.furniture).byId.get(p.selectedFurnitureId ?? '');
         if (sel) {
           const fp = getFurnitureFootprint(sel.catalogId, sel.gridX, sel.gridZ, sel.rotation, sel.pool);
-          liftPoint(selectionBox.position.set(sel.gridX + fp.w / 2, 0.056, sel.gridZ + fp.d / 2));
+          liftPoint(selectionBox.position.set(sel.gridX + fp.w / 2 + (sel.off?.x ?? 0), 0.056, sel.gridZ + fp.d / 2 + (sel.off?.z ?? 0)));
           selectionBox.scale.set(fp.w + 0.08, 1, fp.d + 0.08);
           const top = sel.on && so.furnitureMap.get(sel.instanceId)?.group.position;
           if (top) {
@@ -4268,11 +4307,19 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       if (isGhostActive && p.buildTool.catalogId && effectiveGhostCell) {
         const ghostId = baseOf(p.buildTool.catalogId);
         const onTop = isSmallDecor(ghostId) ? so.hoveredOn ?? (so.hoveredCell ? undefined : movingTargetObj?.on) : undefined;
-        const fits = (x: number, z: number, r: 0 | 1 | 2 | 3) => Boolean(onTop) || canPlaceFurniture(p.house, ghostId, x, z, r, p.buildTool.movingInstanceId);
-        const spot = snapToPool(p.house, ghostId, effectiveGhostCell.x, effectiveGhostCell.z, p.buildTool.rotation, fits);
+        const fits = (x: number, z: number, r: 0 | 1 | 2 | 3, off?: PlacedFurniture['off']) => Boolean(onTop) || canPlaceFurniture(p.house, p.buildTool.catalogId!, x, z, r, p.buildTool.movingInstanceId, off);
+        const { wx, wz } = effectiveGhostCell as { wx?: number; wz?: number };
+        const aimKey = `${p.buildTool.catalogId}|${effectiveGhostCell.x},${effectiveGhostCell.z}|${wx?.toFixed(2)},${wz?.toFixed(2)}|${p.buildTool.rotation}|${movingId}|${Boolean(onTop)}|${aimed.face}|${aimed.over}`;
+        if (so.ghostAim?.key !== aimKey || so.ghostAim.house !== p.house) {
+          const still = !so.hoveredCell && movingTargetObj && movingTargetObj.rotation === p.buildTool.rotation;
+          const spot: Aim = still
+            ? { x: movingTargetObj.gridX, z: movingTargetObj.gridZ, rotation: movingTargetObj.rotation, off: movingTargetObj.off }
+            : aimAt(p.house, p.buildTool.catalogId, effectiveGhostCell, wx === undefined ? undefined : { x: wx, z: wz! }, p.buildTool.rotation, fits, movingId);
+          so.ghostAim = { key: aimKey, house: p.house, spot, valid: fits(spot.x, spot.z, spot.rotation, spot.off) };
+        }
+        const { spot, valid } = so.ghostAim;
         const ghostPool = ghostId === POOL_ID && movingTargetObj ? shapeOf(movingTargetObj) : undefined;
-        const valid = fits(spot.x, spot.z, spot.rotation);
-        const gSig = `${p.buildTool.catalogId}|${spot.rotation}|${valid}|${ghostPool ? movingId : ''}`;
+        const gSig = `${p.buildTool.catalogId}|${spot.rotation}|${valid}|${ghostPool ? movingId : ''}${onTop ? 'on' : ''}`;
         if (gSig !== so.ghostSig) {
           so.ghostSig = gSig;
           while (ghostGroup.children.length > 0) {
@@ -4280,7 +4327,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             disposeObject3D(c);
           }
           const preview = buildFurnitureModel(
-            p.buildTool.catalogId,
+            onTop && isCushion(ghostId) ? `${ghostId}_soft` : p.buildTool.catalogId,
             valid ? (p.buildTool.color ?? '#34d399') : '#ef4444',
             so.maxAniso,
             ghostPool ? { pool: ghostPool } : undefined
@@ -4309,8 +4356,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
         const fp = getFurnitureFootprint(ghostId, spot.x, spot.z, spot.rotation, ghostPool);
         const liftY = p.buildTool.kind === 'move' ? 0.12 : 0.045;
-        const higher = hangsHigher(p.house.furniture, { catalogId: ghostId, gridX: spot.x, gridZ: spot.z, rotation: spot.rotation });
-        liftPoint(ghostGroup.position.set(spot.x + fp.w / 2, liftY + higher, spot.z + fp.d / 2));
+        const higher = hangsHigher(p.house.furniture, { catalogId: ghostId, gridX: spot.x, gridZ: spot.z, rotation: spot.rotation, off: spot.off });
+        liftPoint(ghostGroup.position.set(spot.x + fp.w / 2 + (spot.off?.x ?? 0), liftY + higher, spot.z + fp.d / 2 + (spot.off?.z ?? 0)));
         ghostGroup.rotation.y = ghostPool ? 0 : (spot.rotation * Math.PI) / 2;
         const under = onTop && furnLookup(p.house.furniture).byId.get(onTop.id);
         if (under) {
@@ -4611,8 +4658,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             activeFurn.gridZ,
             activeFurn.rotation
           );
-          const cx = activeFurn.gridX + fp.w / 2;
-          const cz = activeFurn.gridZ + fp.d / 2;
+          const cx = activeFurn.gridX + fp.w / 2 + (activeFurn.off?.x ?? 0);
+          const cz = activeFurn.gridZ + fp.d / 2 + (activeFurn.off?.z ?? 0);
           const fRot = (activeFurn.rotation * Math.PI) / 2;
           const cosR = Math.cos(fRot);
           const sinR = Math.sin(fRot);
@@ -4792,8 +4839,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const fRot = (activeFurn.rotation * Math.PI) / 2;
           const cosR = Math.cos(fRot);
           const sinR = Math.sin(fRot);
-          const offX = sim.x - (activeFurn.gridX + fp.w / 2);
-          const offZ = sim.z - (activeFurn.gridZ + fp.d / 2);
+          const offX = sim.x - (activeFurn.gridX + fp.w / 2 + (activeFurn.off?.x ?? 0));
+          const offZ = sim.z - (activeFurn.gridZ + fp.d / 2 + (activeFurn.off?.z ?? 0));
           // Where the Sim came from, seen from the furniture (+z = its front)
           const ax = offX * cosR - offZ * sinR;
           const az = offX * sinR + offZ * cosR;
@@ -4926,8 +4973,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
                 let best: { furn: typeof activeFurn; d: number } | null = null;
                 for (const c of p.house.furniture) {
                   if (!LOOSE_CHAIRS.has(c.catalogId)) continue;
-                  const dx = c.gridX + 0.5 - (activeFurn.gridX + fp.w / 2);
-                  const dz = c.gridZ + 0.5 - (activeFurn.gridZ + fp.d / 2);
+                  const dx = c.gridX + 0.5 - (activeFurn.gridX + fp.w / 2 + (activeFurn.off?.x ?? 0));
+                  const dz = c.gridZ + 0.5 - (activeFurn.gridZ + fp.d / 2 + (activeFurn.off?.z ?? 0));
                   if (Math.abs(dx) > fp.w / 2 + 0.6 || Math.abs(dz) > fp.d / 2 + 0.6) continue;
                   let used = false;
                   for (const o of so.simMap.values()) if (o !== entry && o.slot?.id === c.instanceId) used = true;
@@ -4938,7 +4985,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
                   entry.slot = { id: best.furn.instanceId, n: 0 };
                   const st = SEATS[best.furn.catalogId][0];
                   sitAt(best.furn, st);
-                  const toTable = Math.atan2(activeFurn.gridX + fp.w / 2 - posX, activeFurn.gridZ + fp.d / 2 - posZ) - rotY;
+                  const toTable = Math.atan2(activeFurn.gridX + fp.w / 2 + (activeFurn.off?.x ?? 0) - posX, activeFurn.gridZ + fp.d / 2 + (activeFurn.off?.z ?? 0) - posZ) - rotY;
                   if (Math.cos(toTable) > 0.35) seat = { ...st, table: work.y };
                 }
               }
@@ -4977,8 +5024,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               lookAtFurn.gridZ,
               lookAtFurn.rotation
             );
-            const tvX = lookAtFurn.gridX + tvFp.w / 2;
-            const tvZ = lookAtFurn.gridZ + tvFp.d / 2;
+            const tvX = lookAtFurn.gridX + tvFp.w / 2 + (lookAtFurn.off?.x ?? 0);
+            const tvZ = lookAtFurn.gridZ + tvFp.d / 2 + (lookAtFurn.off?.z ?? 0);
             const desiredAngle = Math.atan2(tvX - posX, tvZ - posZ);
             let relYaw = desiredAngle - rotY;
             while (relYaw > Math.PI) relYaw -= Math.PI * 2;

@@ -1,7 +1,8 @@
 import { getPaintingQualityLabel } from './gameLogic';
 import type { EaselPaintingState, HouseLayout, HungPicture, SimAction, SimCharacter, WallSegment } from '../types/game';
-import { getEnclosedIndoorCells, getFurnitureFootprint } from './gameLogic';
+import { getEnclosedIndoorCells } from './gameLogic';
 import { facesTaken } from './layers';
+import { cellsOf } from './pool';
 import { buildNavGrid, findNearestWalkableCell } from './pathfinding';
 
 export type WallSide = 'A' | 'B';
@@ -61,8 +62,7 @@ export function freeFaces(house: HouseLayout, moving?: string): WallFace[] {
   const hidden = new Set<string>();
   for (const f of house.furniture) {
     if (!TALL.test(f.catalogId)) continue;
-    const fp = getFurnitureFootprint(f.catalogId, f.gridX, f.gridZ, f.rotation);
-    for (let x = 0; x < fp.w; x++) for (let z = 0; z < fp.d; z++) hidden.add(`${f.gridX + x},${f.gridZ + z}`);
+    for (const c of cellsOf(f)) hidden.add(`${c.x},${c.z}`);
   }
   const out: WallFace[] = [];
   for (const w of house.walls) {

@@ -1,0 +1,218 @@
+/**
+ * Decor does not have to keep to the big cells. Rugs, lamps on the ceiling and whatever hangs on a wall move by a
+ * quarter of a cell and may lie across two of them; plants, floor lamps and vases find their place inside a cell.
+ * What stands in the way is then judged by the real size of things (data/extents.ts).
+ */
+import { CATALOG_MAP, baseOf } from '../data/catalog';
+import { EXTENT, type Extent } from '../data/extents';
+import type { HouseLayout, PlacedFurniture } from '../types/game';
+import { snapToPool } from './pool';
+import { aimed, facesTaken, hasWall, layerOf } from './layers';
+
+type Turn = 0 | 1 | 2 | 3;
+export type Off = NonNullable<PlacedFurniture['off']>;
+export type FineSpot = Pick<PlacedFurniture, 'catalogId' | 'gridX' | 'gridZ' | 'rotation' | 'variant' | 'off'>;
+export interface Aim {
+  x: number;
+  z: number;
+  rotation: Turn;
+  off?: Off;
+}
+type Fits = (x: number, z: number, r: Turn, off?: Off) => boolean;
+
+const STEP = 0.25;
+/** Touching is not overlapping */
+const SLACK = 0.03;
+
+const extentOf = (f: Pick<FineSpot, 'catalogId' | 'variant'>): Extent | undefined => EXTENT[f.variant ?? f.catalogId] ?? EXTENT[f.catalogId];
+/** Things that need not stand in the middle of their cells */
+export const isFine = (id: string): boolean => id in EXTENT;
+const isFloorFine = (id: string) => isFine(id) && layerOf(baseOf(id)) === 'floor';
+const sizeOf = (id: string, r: Turn): [number, number] => {
+  const it = CATALOG_MAP[id];
+  return r % 2 ? [it?.depth ?? 1, it?.width ?? 1] : [it?.width ?? 1, it?.depth ?? 1];
+};
+
+const middle = (f: PlacedFurniture) => {
+  const [w, d] = sizeOf(f.catalogId, f.rotation);
+  return { x: f.gridX + w / 2 + (f.off?.x ?? 0), z: f.gridZ + d / 2 + (f.off?.z ?? 0) };
+};
+
+interface Rect {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+const turned = ([x0, x1, z0, z1]: Extent, r: Turn): Rect =>
+  r === 0 ? { x0, x1, z0, z1 } : r === 1 ? { x0: z0, x1: z1, z0: -x1, z1: -x0 } : r === 2 ? { x0: -x1, x1: -x0, z0: -z1, z1: -z0 } : { x0: -z1, x1: -z0, z0: x0, z1: x1 };
+
+/** The place it really takes on the plan */
+function rectOf(f: FineSpot): Rect | undefined {
+  const e = extentOf(f);
+  if (!e) return undefined;
+  const [w, d] = sizeOf(f.catalogId, f.rotation);
+  const [cx, cz] = [f.gridX + w / 2 + (f.off?.x ?? 0), f.gridZ + d / 2 + (f.off?.z ?? 0)];
+  const t = turned(e, f.rotation);
+  return { x0: cx + t.x0, x1: cx + t.x1, z0: cz + t.z0, z1: cz + t.z1 };
+}
+
+/** The cells a shifted thing lies across; undefined for one that keeps to its own */
+export function shiftedCells(f: FineSpot): Array<{ x: number; z: number }> | undefined {
+  if (!f.off || layerOf(f.catalogId) === 'floor') return undefined;
+  const r = rectOf(f);
+  if (!r) return undefined;
+  // On a wall it moves along the wall only
+  if (layerOf(f.catalogId) === 'wall') {
+    if (f.rotation % 2) [r.x0, r.x1] = [f.gridX, f.gridX + 1];
+    else [r.z0, r.z1] = [f.gridZ, f.gridZ + 1];
+  }
+  const out: Array<{ x: number; z: number }> = [];
+  for (let x = Math.floor(r.x0 + SLACK); x < r.x1 - SLACK; x++) for (let z = Math.floor(r.z0 + SLACK); z < r.z1 - SLACK; z++) out.push({ x, z });
+  return out;
+}
+
+/** Two things of one kind (two pictures, two rugs, two plants), at least one of them shifted: do they really meet? */
+export function realClash(a: FineSpot, b: FineSpot): boolean | undefined {
+  if (!a.off && !b.off) return undefined;
+  const layer = layerOf(a.catalogId);
+  if (layer !== layerOf(b.catalogId) || (layer === 'wall' && a.rotation !== b.rotation)) return undefined;
+  const [ra, rb, ea, eb] = [rectOf(a), rectOf(b), extentOf(a), extentOf(b)];
+  if (!ra || !rb || !ea || !eb) return undefined;
+  const x = ra.x0 < rb.x1 - SLACK && rb.x0 < ra.x1 - SLACK;
+  const z = ra.z0 < rb.z1 - SLACK && rb.z0 < ra.z1 - SLACK;
+  if (layer !== 'wall') return x && z;
+  // On one line of walls side by side, or one above the other
+  const sameLine = a.rotation % 2 ? a.gridX === b.gridX : a.gridZ === b.gridZ;
+  return sameLine && (a.rotation % 2 ? z : x) && ea[4] < eb[5] - 0.02 && eb[4] < ea[5] - 0.02;
+}
+
+const round = (v: number) => +v.toFixed(3);
+/** Cell and shift for a corner that lies between the lines of the grid */
+function split(x: number, z: number, rotation: Turn): Aim {
+  const [gx, gz] = [Math.round(x), Math.round(z)];
+  const off = { x: round(x - gx), z: round(z - gz) };
+  return { x: gx, z: gz, rotation, ...(off.x || off.z ? { off } : {}) };
+}
+const quarter = (v: number) => Math.round(v / STEP) * STEP;
+
+/** A plant stays inside its cell, but anywhere in it */
+function inCell(id: string, x: number, z: number, r: Turn, wx: number, wz: number): Aim {
+  const t = turned(EXTENT[id], r);
+  const lim = (v: number, lo: number, hi: number) => {
+    const [a, b] = [-0.5 - lo + 0.01, 0.5 - hi - 0.01];
+    return a > b ? 0 : round(Math.max(a, Math.min(b, quarter(v))));
+  };
+  const off = { x: lim(wx - x - 0.5, t.x0, t.x1), z: lim(wz - z - 0.5, t.z0, t.z1) };
+  return { x, z, rotation: r, ...(off.x || off.z ? { off } : {}) };
+}
+
+/** A rug wants the middle of the table it lies under, and a chandelier the middle of the one it hangs over */
+const CENTRES = /table|desk|bed_|sofa|loveseat|island|piano|kids_play/;
+function magnet(house: HouseLayout, wx: number, wz: number, ignoreId?: string): [number, number] {
+  let best: [number, number] = [wx, wz];
+  let near = 0.36;
+  for (const f of house.furniture) {
+    if (f.instanceId === aimed.over && f.instanceId !== ignoreId && CENTRES.test(f.catalogId)) {
+      const c = middle(f);
+      return [c.x, c.z];
+    }
+    if (f.instanceId === ignoreId || f.on || layerOf(f.catalogId) !== 'floor' || !CENTRES.test(f.catalogId)) continue;
+    const c = middle(f);
+    const d = Math.hypot(c.x - wx, c.z - wz);
+    if (d < near) [near, best] = [d, [c.x, c.z]];
+  }
+  return best;
+}
+
+/** Where a fine thing goes when the player points at (wx, wz): there, or at the nearest place that is free */
+export function aimFine(house: HouseLayout, id: string, wx: number, wz: number, rotation: Turn, fits: Fits, ignoreId?: string): Aim {
+  const base = baseOf(id);
+  const layer = layerOf(base);
+  const ok = (a: Aim) => fits(a.x, a.z, a.rotation, a.off);
+  if (layer === 'floor') {
+    const at = inCell(id, Math.floor(wx), Math.floor(wz), rotation, wx, wz);
+    if (ok(at)) return at;
+    const plain = { x: at.x, z: at.z, rotation };
+    return ok(plain) ? plain : at;
+  }
+  if (layer === 'wall') return onWall(house, base, id, wx, wz, rotation, fits) ?? { x: Math.floor(wx), z: Math.floor(wz), rotation };
+  const [w, d] = sizeOf(base, rotation);
+  const [cx, cz] = magnet(house, wx, wz, ignoreId);
+  const [x, z] = [quarter(cx - w / 2), quarter(cz - d / 2)];
+  const first = split(x, z, rotation);
+  if (ok(first)) return first;
+  const tries: Array<[number, number, number]> = [];
+  for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) tries.push([Math.hypot(i, j), x + i * STEP, z + j * STEP]);
+  tries.sort((a, b) => a[0] - b[0]);
+  for (const [, tx, tz] of tries) {
+    const a = split(tx, tz, rotation);
+    if (ok(a)) return a;
+  }
+  return first;
+}
+
+/** Any thing: `at` is the exact point under the finger, without it the thing takes the cell */
+export function aimAt(
+  house: HouseLayout,
+  id: string,
+  cell: { x: number; z: number },
+  at: { x: number; z: number } | undefined,
+  rotation: Turn,
+  fits: Fits,
+  ignoreId?: string
+): Aim {
+  if (at && isFine(id)) return aimFine(house, id, at.x, at.z, rotation, fits, ignoreId);
+  return snapToPool(house, id, cell.x, cell.z, rotation, fits);
+}
+
+function onWall(house: HouseLayout, base: string, id: string, wx: number, wz: number, rotation: Turn, fits: Fits): Aim | null {
+  const spots: Array<Aim & { d: number }> = [];
+  const [gx, gz] = [Math.floor(wx), Math.floor(wz)];
+  // A corner cupboard belongs into its corner
+  const steps = base.startsWith('cab_corner') ? [0] : [0, STEP, -STEP, 2 * STEP];
+  for (const r of [0, 1, 2, 3] as Turn[]) {
+    const [w, d] = sizeOf(base, r);
+    for (let i = -3; i <= 3; i++)
+      for (let j = -3; j <= 3; j++)
+        for (const s of steps) {
+          const [x, z] = [gx + i, gz + j];
+          const off = s ? (r % 2 ? { x: 0, z: s } : { x: s, z: 0 }) : undefined;
+          const spot = { catalogId: base, variant: id === base ? undefined : id, gridX: x, gridZ: z, rotation: r, off };
+          if (!hasWall(house, spot)) continue;
+          const [along, across] = r % 2 ? [z + d / 2 + s - wz, x + w / 2 - wx] : [x + w / 2 + s - wx, z + d / 2 - wz];
+          const own = aimed.face && facesTaken([{ ...spot, instanceId: '', color: '' }]).has(aimed.face);
+          spots.push({ x, z, rotation: r, off, d: Math.hypot(along, Math.max(0, Math.abs(across) - 0.5)) + (own ? -1 : 0) + (r === rotation ? 0 : 0.3) + (s ? 0.02 : 0) });
+        }
+  }
+  spots.sort((a, b) => a.d - b.d);
+  const at = spots.find((s) => fits(s.x, s.z, s.rotation, s.off));
+  return at ? { x: at.x, z: at.z, rotation: at.rotation, off: at.off } : null;
+}
+
+/** One small step with the arrows */
+export function nudged(f: PlacedFurniture, dx: number, dz: number): Aim {
+  const id = f.variant ?? f.catalogId;
+  const [ox, oz] = [f.off?.x ?? 0, f.off?.z ?? 0];
+  if (isFloorFine(id)) {
+    // On through the cell, and over its edge into the next one
+    const [px, pz] = [f.gridX + 0.5 + ox, f.gridZ + 0.5 + oz];
+    const here = inCell(id, f.gridX, f.gridZ, f.rotation, px + dx * STEP, pz + dz * STEP);
+    if (((here.off?.x ?? 0) - ox) * dx + ((here.off?.z ?? 0) - oz) * dz > 0.08) return here;
+    return inCell(id, f.gridX + dx, f.gridZ + dz, f.rotation, dx ? f.gridX + dx + 0.5 - dx * 0.5 : px, dz ? f.gridZ + dz + 0.5 - dz * 0.5 : pz);
+  }
+  // Away from its wall there is only the next wall
+  if (layerOf(f.catalogId) === 'wall' && (f.rotation % 2 ? dx : dz)) return { x: f.gridX + dx, z: f.gridZ + dz, rotation: f.rotation };
+  return split(f.gridX + quarter(ox) + dx * STEP, f.gridZ + quarter(oz) + dz * STEP, f.rotation);
+}
+
+/** Turned round its own middle */
+export function turnedFine(f: PlacedFurniture, r: Turn): Aim | undefined {
+  const id = f.variant ?? f.catalogId;
+  const layer = layerOf(f.catalogId);
+  if (!isFine(id) || layer === 'wall') return undefined;
+  const c = middle(f);
+  if (layer === 'floor') return inCell(id, f.gridX, f.gridZ, r, c.x, c.z);
+  const [w, d] = sizeOf(f.catalogId, r);
+  return split(c.x - w / 2, c.z - d / 2, r);
+}
