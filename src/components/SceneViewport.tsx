@@ -5685,7 +5685,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           pushFixtureLight(fx, 0.4, fz, 0xffe2b0, 2.8 * lp, 4.8, 1.85, 8);
         } else if (cid === 'lamp_mushroom') {
           pushFixtureLight(fx, 0.3 + up, fz, 0xffc9a8, 1.6 * lp, 3.2, 1.9, 7);
-        } else if (cid === 'decor_candles' || cid === 'decor_candle_clay') {
+        } else if (/^decor_(candles|candle_clay|triitsia|easter)$/.test(cid)) {
           pushFixtureLight(fx, 0.3 + up, fz, 0xffb45e, lp * (1 + 0.1 * Math.sin(elapsed * 9.5 + fx)), 2.4, 2, 5);
         } else if (cid === 'garden_lamp') {
           // Tight warm outdoor lantern pool — illuminates only the immediate yard area around the lantern!

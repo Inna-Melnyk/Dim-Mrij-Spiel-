@@ -94,7 +94,7 @@ const HABITS: Habit[] = [
     trait: 'gardener',
     perHour: 0.5,
     plan: (c) => {
-      const f = pick(c.things((o) => /plant_|flower|herb|vase/.test(o.catalogId)));
+      const f = pick(c.things((o) => /plant_|flower|herb|decor_(cactus|ivy|geranium|trailing|sansevieria)/.test(o.catalogId)));
       return f ? { label: 'Шепоче рослинам', minutes: 10, animation: 'talk', thing: f, say: 'Рости велика!', effects: { fun: 14, comfort: 6 }, skill: { skill: 'gardening', xp: 10 } } : null;
     },
   },

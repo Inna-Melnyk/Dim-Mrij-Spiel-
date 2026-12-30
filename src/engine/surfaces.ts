@@ -51,6 +51,9 @@ const SMALL: Record<string, number> = {
   decor_vases_clay: 0.12,
   decor_sheaf: 0.13,
   decor_candle_clay: 0.13,
+  decor_triitsia: 0.13,
+  decor_easter: 0.14,
+  decor_willow: 0.13,
 };
 export const isSmallDecor = (id: string) => id in SMALL;
 
