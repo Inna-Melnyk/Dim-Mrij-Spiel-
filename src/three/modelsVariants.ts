@@ -98,7 +98,7 @@ function bed(id: string, color: string, aniso: number, finish?: MaterialFinishId
   if (!/^bed_[sdc]_/.test(id)) return null;
   const kind = id[4];
   // Cream linen under the woven cover
-  const linen = /_(carved|rattan)$/.test(id) ? '#ece2d0' : color;
+  const linen = /_(carved|rattan|terra)$/.test(id) ? '#ece2d0' : color;
   const g =
     kind === 's'
       ? without('bed_single', linen, aniso, undefined, finish, [1, 2])
@@ -537,7 +537,7 @@ function tables(g: THREE.Group, k: Kit, id: string, dyn?: FurnitureDynamicState)
   if (meal) addServedMealDisplay(g, meal, 0.785, 0, 0, w > 1);
   return [w, 0.9, id === 'table_round_big' ? 1.86 : 0.92];
 }
-function marble(k: Kit) {
+export function marble(k: Kit) {
   const m = k.enamel as THREE.MeshPhysicalMaterial;
   m.roughness = 0.18;
   m.map = veins();

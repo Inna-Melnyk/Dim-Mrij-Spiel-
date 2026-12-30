@@ -19,6 +19,8 @@ const TOWN_ONLY: Partial<FurnitureCatalogItem> = { packId: 'town_only' };
 const RUG: Partial<FurnitureCatalogItem> = { layer: 'rug', isWalkable: true };
 const ON_WALL: Partial<FurnitureCatalogItem> = { layer: 'wall', isWalkable: true };
 const HANGING: Partial<FurnitureCatalogItem> = { isCeiling: true, isWalkable: true };
+/** Two arms of a square; the cell between them is floor */
+const IN_CORNER: Partial<FurnitureCatalogItem> = { gaps: [[1, 1]] };
 const OAKS = ['#b98549', '#8a5a34', '#d6b48a', '#5c3a21', '#ece2d0'];
 /** The main colour of the pattern */
 const ETHNO = ['#b5532f', '#7f2f39', '#2f6f5e', '#3b5a80', '#8a5a34'];
@@ -377,6 +379,23 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('cushions_ethno', 'Подушки з орнаментом', 'living', 85, ETHNO, 'Три ткані подушки просто на підлозі.', []),
   item('plant_hang_ivy', 'Підвісний плющ', 'living', 70, CLAYS, 'Глиняне кашпо в макраме під стелею.', [], [1, 1], HANGING),
   item('plant_hang_white', 'Підвісна рослина в макраме', 'living', 65, ['#ece2d0'], 'Біле кашпо на плетених мотузках.', [], [1, 1], HANGING),
+  item('trunk_iron', 'Скриня із залізом', 'bedroom', 240, ['#8a5a34', '#5c3a21', '#b98549'], 'Кована скриня для ковдр, листів і таємниць.', [
+    act('open_trunk', 'Перебрати скарби', 4, { fun: 16, comfort: 6 }, 'idle'),
+  ]),
+  item('sideboard_carved', 'Різьблений буфет', 'living', 480, ['#e4d8c4', ...OAKS.slice(0, 4)], 'Широкі дверцята з ромбами й меандром. Зверху є місце для декору.', [], [2, 1]),
+  item('fireplace_round', 'Кахляна пічка', 'living', 820, ['#b3282d', '#2f6f5e', '#ece2d0', '#3b5a80', '#b5532f'], 'Кругла, в глазурованих кахлях, зі скляними дверцятами. Займає одну клітинку.', [
+    act('warm_up', 'Погрітися', 6, { comfort: 46, fun: 16, energy: 10 }, 'sit'),
+  ]),
+  item('kitchen_corner', 'Кутова тумба', 'kitchen', 520, OAKS, 'З’єднує два ряди шафок. Готувати стають просто в куток.', [
+    act('brew_coffee', 'Зварити каву', 4, { energy: 28, hunger: 10, comfort: 10 }, 'cook'),
+  ], [2, 2], IN_CORNER),
+  item('kitchen_sink_corner', 'Кутова тумба з мийкою', 'kitchen', 580, OAKS, 'Біла чаша в самому куточку й латунний кран.', [
+    act('wash_hands_kitchen', 'Помити руки', 3.5, { hygiene: 28, comfort: 10 }, 'wash'),
+  ], [2, 2], IN_CORNER),
+  item('cab_corner', 'Кутова верхня шафка', 'kitchen', 210, OAKS, 'Висить у кутку на двох стінах одразу.', [], [1, 1], ON_WALL),
+  item('cab_corner_glass', 'Діагональна шафка зі склом', 'kitchen', 280, OAKS, 'Для кутка: миски видно крізь скло.', [], [1, 1], ON_WALL),
+  item('cab_end', 'Кінцева поличка', 'kitchen', 90, OAKS, 'Заокруглені полички, якими закінчується ряд шафок.', [], [1, 1], ON_WALL),
+  item('cab_arch', 'Верхня шафка з арками', 'kitchen', 190, ['#f1ece2', '#8f9a86', '#7d94a8', '#b98549', '#5c3a21'], 'Світлі дверцята з арками.', [], [1, 1], ON_WALL),
   item('cab_doors', 'Верхня шафка', 'kitchen', 140, OAKS, 'Висить над стільницею. Дві дверцята.', [], [1, 1], ON_WALL),
   item('cab_open', 'Верхня шафка з полицями', 'kitchen', 170, OAKS, 'Глиняні горщики й миски завжди під рукою.', [], [1, 1], ON_WALL),
   item('cab_jugs', 'Полиці з глечиками', 'kitchen', 190, OAKS, 'Дві полиці й ціла колекція глечиків.', [], [1, 1], ON_WALL),

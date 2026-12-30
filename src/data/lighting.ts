@@ -29,6 +29,6 @@ export const POOL_LIGHT_IDS: ReadonlySet<string> = new Set(['outdoor_pool']);
 export const ALWAYS_ON_AT_NIGHT_IDS: ReadonlySet<string> = new Set(['garden_lamp']);
 
 /** Fireplaces: cold until somebody lights them ('on') or warms up in front of them */
-export const FIREPLACE_IDS: ReadonlySet<string> = new Set(['living_fireplace', 'fireplace_hygge']);
+export const FIREPLACE_IDS: ReadonlySet<string> = new Set(['living_fireplace', 'fireplace_hygge', 'fireplace_round']);
 /** All that is lit with a match: the fire in the garden as well */
 export const FIRE_IDS: ReadonlySet<string> = new Set([...FIREPLACE_IDS, 'camp_fire']);

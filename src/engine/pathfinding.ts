@@ -4,7 +4,7 @@ import { CATALOG_MAP } from '../data/catalog';
 import { HouseLayout, PlacedFurniture } from '../types/game';
 import { flat, hasUpper, isUp, lotAt, onStairs, stairsOf, UP_DX, upperFloor, type Stairs } from './levels';
 import { LOT, LOT_GATE_CELL } from './lot';
-import { cellsOf, isWater, poolOf, POOL_FLOAT_IDS, shapeOf, shapeSize } from './pool';
+import { cellsOf, gapsOf, isWater, poolOf, POOL_FLOAT_IDS, shapeOf, shapeSize } from './pool';
 
 export interface GridPoint {
   x: number;
@@ -554,6 +554,8 @@ export function findWalkableInteractionSpot(
 
   const candidates: Candidate[] = [];
   const seen = new Set<string>();
+  // At a corner unit one stands in its corner
+  const inside = gapsOf(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation);
 
   {
     for (const { x: fx, z: fz } of cellsOf(placed)) {
@@ -572,7 +574,7 @@ export function findWalkableInteractionSpot(
         const key = `${cx},${cz}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const isFront = !isPool && nx === frontDir[0] && nz === frontDir[1];
+        const isFront = inside.length ? inside.some((c) => c.x === cx && c.z === cz) : !isPool && nx === frontDir[0] && nz === frontDir[1];
         const refX = fromX ?? placed.gridX + w / 2;
         const refZ = fromZ ?? placed.gridZ + d / 2;
         const dist = Math.hypot(cx + 0.5 - refX, cz + 0.5 - refZ);

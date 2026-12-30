@@ -37,6 +37,7 @@ import {
   Plus,
   Puzzle,
   Redo2,
+  PanelTop,
   RectangleHorizontal,
   Refrigerator,
   PawPrint,
@@ -295,9 +296,9 @@ interface RoomSub {
 const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
   living: [
     { id: 'seats', label: 'Дивани й крісла', icon: Sofa, items: ['sofa_modern', 'sofa_lshape', 'loveseat', 'armchair_fjord', 'armchair_classic', 'pouf_round', 'outdoor_bench'] },
-    { id: 'tables', label: 'Столики', icon: Coffee, items: ['coffee_table', 'side_table', 'console_ethno'] },
+    { id: 'tables', label: 'Столики', icon: Coffee, items: ['coffee_table', 'side_table', 'console_ethno', 'sideboard_carved', 'trunk_iron'] },
     { id: 'media', label: 'ТВ і музика', icon: Tv, items: ['tv_console', 'tv_wall', 'music_speaker'] },
-    { id: 'fire', label: 'Каміни', icon: Flame, items: ['living_fireplace', 'fireplace_hygge'] },
+    { id: 'fire', label: 'Каміни', icon: Flame, items: ['living_fireplace', 'fireplace_hygge', 'fireplace_round'] },
     { id: 'storage', label: 'Стелажі', icon: Library, items: ['wall_shelf_books', 'bookshelf_tall'] },
     { id: 'light', label: 'Світло', icon: LampFloor, items: ['ceiling_chandelier', 'ceiling_pendant', 'ceiling_globes', 'ceiling_flush', 'floor_lamp', 'floor_lamp_arc', 'floor_lamp_tripod', 'lamp_globe', 'table_lamp', 'sconce_brass'] },
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['vase_flowers', 'decor_candles', 'decor_frame', 'decor_clock', 'decor_books', 'decor_cactus', 'decor_ivy', 'decor_cat', 'decor_radio', 'decor_fish', 'decor_ship', 'art_stand', 'plant_monstera', 'festive_tree', 'golden_trophy', 'decor_wheat', 'decor_geranium', 'decor_trailing', 'decor_sansevieria', 'decor_vases_clay', 'decor_sheaf', 'decor_candle_clay', 'decor_laptop', 'basket_wicker', 'cushions_ethno', 'plant_hang_ivy', 'plant_hang_white'] },
@@ -307,7 +308,8 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
     { id: 'safe', label: 'Безпека й чистота', icon: ShieldCheck, items: ['smoke_detector', 'alarm_sensor', 'robot_vacuum'] },
   ],
   kitchen: [
-    { id: 'cabinets', label: 'Шафки', icon: Archive, items: ['kitchen_counter', 'kitchen_island', 'kitchen_sink', 'kitchen_tall_cabinet', 'cab_doors', 'cab_open', 'cab_jugs', 'cab_glass'] },
+    { id: 'cabinets', label: 'Шафки', icon: Archive, items: ['kitchen_counter', 'kitchen_corner', 'kitchen_sink', 'kitchen_sink_corner', 'kitchen_island', 'kitchen_tall_cabinet'] },
+    { id: 'upper', label: 'Верхні шафки', icon: PanelTop, items: ['cab_doors', 'cab_arch', 'cab_open', 'cab_glass', 'cab_corner', 'cab_corner_glass', 'cab_end', 'cab_jugs'] },
     { id: 'appliances', label: 'Техніка', icon: Refrigerator, items: ['kitchen_stove', 'fridge_smart', 'kitchen_dishwasher', 'microwave_cabinet', 'coffee_bar', 'decor_espresso', 'decor_kettle', 'decor_toaster', 'decor_microwave', 'decor_blender'] },
     { id: 'tables', label: 'Столи', icon: Utensils, items: ['table_round', 'table_round_big', 'table_square', 'table_rect', 'table_rect_long', 'table_marble', 'table_glass', 'dining_table', 'dining_table_long', 'cafe_table', 'cafe_set'] },
     { id: 'chairs', label: 'Стільці', icon: Armchair, items: ['dining_chair', 'bar_stool', 'outdoor_bench'] },
@@ -318,9 +320,9 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
     { id: 'safe', label: 'Безпека й чистота', icon: ShieldCheck, items: ['smoke_detector', 'alarm_sensor', 'robot_vacuum'] },
   ],
   bedroom: [
-    { id: 'beds', label: 'Ліжка', icon: BedDouble, items: ['bed_double', 'bed_queen', 'bed_single'] },
+    { id: 'beds', label: 'Ліжка', icon: BedDouble, items: ['bed_double', 'bed_queen', 'bed_single', 'outdoor_bench'] },
     { id: 'nightstands', label: 'Тумбочки', icon: Archive, items: ['nightstand_lamp', 'nightstand_simple'] },
-    { id: 'storage', label: 'Шафи й комоди', icon: Shirt, items: ['wardrobe_oak', 'dresser_chest', 'dresser_vanity'] },
+    { id: 'storage', label: 'Шафи й комоди', icon: Shirt, items: ['wardrobe_oak', 'dresser_chest', 'dresser_vanity', 'trunk_iron', 'sideboard_carved'] },
     { id: 'mirrors', label: 'Дзеркала', icon: Frame, items: ['mirror_floor', 'wall_mirror_sun', 'wall_mirror_arch'] },
     { id: 'light', label: 'Світло', icon: Lamp, items: ['ceiling_pendant', 'ceiling_flush', 'ceiling_globes', 'ceiling_chandelier', 'table_lamp', 'lamp_mushroom', 'floor_lamp', 'floor_lamp_tripod', 'lamp_globe', 'floor_lamp_arc', 'sconce_brass'] },
     { id: 'rugs', label: 'Килими', icon: RectangleHorizontal, items: ['rug_cozy', 'rug_ethno', 'rug_runner'] },

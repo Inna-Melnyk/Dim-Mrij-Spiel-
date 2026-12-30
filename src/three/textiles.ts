@@ -273,6 +273,26 @@ const KINDS: Record<string, [number, number, Draw]> = {
       c.stroke();
     }
   }],
+  // Little knots of wool, light and dark
+  knots: [256, 256, (c, w, h) => {
+    strip(c, 0, h, w, '#cfcac0');
+    for (let i = 0; i < 900; i++) {
+      const v = Math.sin(i * 91.7) * 9973.1;
+      const q = Math.sin(i * 47.3) * 7919.7;
+      const [x, y] = [(v - Math.floor(v)) * w, (q - Math.floor(q)) * h];
+      const r = 7 + (i % 5);
+      for (const [dx, dy] of [[0, 0], [w, 0], [-w, 0], [0, h], [0, -h]]) {
+        c.fillStyle = 'rgba(120,110,95,0.35)';
+        c.beginPath();
+        c.arc(x + dx + 1, y + dy + 2, r, 0, TAU);
+        c.fill();
+        c.fillStyle = i % 3 ? '#ffffff' : '#ece7dd';
+        c.beginPath();
+        c.arc(x + dx, y + dy, r - 1.5, 0, TAU);
+        c.fill();
+      }
+    }
+  }],
   weave: [128, 128, (c, w, h) => {
     strip(c, 0, h, w, '#8c7b69');
     for (let y = 0; y < 8; y++)

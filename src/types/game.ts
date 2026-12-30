@@ -898,6 +898,8 @@ export interface FurnitureCatalogItem {
    * another ceiling item can share its cell.
    */
   isCeiling?: boolean;
+  /** Cells inside its rectangle that stay free (corner units), counted from the back left */
+  gaps?: Array<[number, number]>;
   /** 'wall': hangs on a wall over what stands there; 'rug': lies under other furniture (engine/layers.ts) */
   layer?: 'wall' | 'rug';
   /** Fences, gates, mailbox, bins, yard trees: part of the lot, not counted as interior furniture. */

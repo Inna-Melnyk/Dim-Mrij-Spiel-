@@ -58,6 +58,7 @@ export const MORE_INTERACTIONS: Record<string, FurnitureInteraction[]> = {
     act('wipe_counter', 'Протерти', { comfort: 6 }, 'idle'),
   ],
   kitchen_island: [act('chop_salad', 'Нарізати салат', { hunger: 30, comfort: 4 }, 'cook', { skillGain: { skill: 'cooking', xp: 12 } })],
+  kitchen_sink_corner: [act('wash_dishes', 'Помити посуд', { comfort: 10, hygiene: -2 }, 'wash')],
   kitchen_sink: [act('wash_dishes', 'Помити посуд', { comfort: 10, hygiene: -2 }, 'wash')],
   dining_table: [act('do_puzzles', 'Розв’язувати задачі', { fun: 10 }, 'sit', { skillGain: { skill: 'logic', xp: 14 } })],
   dining_table_long: [act('do_puzzles', 'Розв’язувати задачі', { fun: 10 }, 'sit', { skillGain: { skill: 'logic', xp: 14 } })],
