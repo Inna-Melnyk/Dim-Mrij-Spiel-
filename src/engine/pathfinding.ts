@@ -182,6 +182,8 @@ export function reachableFrom(house: HouseLayout, x: number, z: number): Set<str
 
 /** Can somebody who gets to these cells use this piece of furniture? */
 export function reachesFurniture(house: HouseLayout, placed: PlacedFurniture, cells: Set<string>): boolean {
+  const carrier = placed.on && house.furniture.find((f) => f.instanceId === placed.on!.id);
+  if (carrier) return reachesFurniture(house, carrier, cells);
   if (CATALOG_MAP[placed.catalogId]?.isWalkable) return cellsOf(placed).some((c) => cells.has(`${c.x},${c.z}`));
   const at = findWalkableInteractionSpot(house, placed, undefined, undefined, cells);
   if (cells.has(`${Math.floor(at.x)},${Math.floor(at.z)}`)) return true;
@@ -499,6 +501,9 @@ export function findWalkableInteractionSpot(
   /** Only these cells count, if there are any beside it */
   within?: Set<string>
 ): GridPoint {
+  // A vase on a table is reached where the table is
+  const carrier = placed.on && house.furniture.find((f) => f.instanceId === placed.on!.id);
+  if (carrier) return findWalkableInteractionSpot(house, carrier, fromX, fromZ, within);
   // Whatever floats in the water is reached from the edge of its pool
   if (POOL_FLOAT_IDS.has(placed.catalogId)) {
     const pool = poolOf(house, placed);

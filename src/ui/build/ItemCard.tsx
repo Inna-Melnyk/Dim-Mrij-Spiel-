@@ -1,5 +1,6 @@
 import React from 'react';
 import { ratingList } from '../../data/quality';
+import { isSmallDecor } from '../../engine/surfaces';
 import type { FurnitureCatalogItem } from '../../types/game';
 import { FurnitureThumb } from './CatalogTile';
 
@@ -31,6 +32,7 @@ export const ItemCard: React.FC<{ item: FurnitureCatalogItem; color: string; mon
         ) : (
           <div className="text-[11px] leading-snug text-slate-300 line-clamp-3">{item.description}</div>
         )}
+        {isSmallDecor(item.id) && <div className="text-[11px] leading-snug text-sky-200">Торкніться столу, тумбочки, комода чи каміна</div>}
       </div>
     </div>
   );

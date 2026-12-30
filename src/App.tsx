@@ -4,6 +4,7 @@ import { COMPAT, FRIEND_STAGE, getCompatibility, getPersonality, GUEST, isGuest,
 import { bookDayOff, cancelDayOff, careerLevelDef, hasActiveJob, isDayOff, isWorkDay, parentalLeave, PARTNER_BIRTH_DAYS, vacationLeft, MISSED_AFTER_H, pad2, PERF, REMIND_BEFORE_H, VACATION } from './engine/career';
 import { formatDays, getWeekday, nextDayPhrase, PART_TIME_DAYS, SCHOOL_DAYS, weekdayName } from './engine/weekdays';
 import { digPool, fillPool, isPoolThing, POOL_CELL_PRICE, POOL_ID, refundOf, settlePools, shapeOf, snapToPool, turnShape, waterCells, type PoolStroke } from './engine/pool';
+import { ridersOf, settleDecor } from './engine/surfaces';
 import { isRoofRectSupported, postHoldsRoof } from './engine/roofSupport';
 import { Flag, Home, Settings } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
@@ -457,7 +458,10 @@ export default function App() {
         queueMicrotask(() => levelProblemRef.current(problem));
         return prev;
       }
-      return house === next.house ? next : { ...next, house };
+      // Decor follows the table it stands on; without the table it is paid back
+      const decor = settleDecor(house, getFurnitureCenterWorld);
+      const money = next.money + decor.lost.reduce((n, f) => n + refundOf(f), 0);
+      return decor.house === next.house ? next : { ...next, house: decor.house, money };
     };
     const now = settle();
     stateRef.current = now;
@@ -1061,6 +1065,7 @@ export default function App() {
           const item = itemOf(target);
           const left = settlePools(cur.house.furniture, cur.house.furniture.filter((f) => f.instanceId !== target.instanceId));
           const refund = refundOf(target) + left.refund;
+      const withTop = refund + ridersOf(cur.house.furniture, target.instanceId).reduce((n, f) => n + refundOf(f), 0);
           soundEngine.playSell();
           setState((prev) => ({
             ...prev,
@@ -1072,7 +1077,7 @@ export default function App() {
           }));
           setSelectedFurnitureId(null);
           setBuildTool({ kind: 'select', rotation: 0 });
-          pushToast(`Видалено: ${item?.name ?? 'Предмет'}`, `Повернено +§${refund}`, 'info');
+          pushToast(`Видалено: ${item?.name ?? 'Предмет'}`, `Повернено +§${withTop}`, 'info');
         }
       }
     };
@@ -1846,7 +1851,7 @@ export default function App() {
   const settle = (before: PlacedFurniture[], after: PlacedFurniture[]) => settlePools(before, after).furniture;
 
   const handleFloorClick = useCallback(
-    (gridX: number, gridZ: number, worldX: number, worldZ: number) => {
+    (gridX: number, gridZ: number, worldX: number, worldZ: number, on?: PlacedFurniture['on']) => {
       setContextMenu(null);
 
       if (mode === 'live') {
@@ -1907,7 +1912,7 @@ export default function App() {
           const cur = stateRef.current;
           const sel = cur.house.furniture.find((f) => f.instanceId === curSelId);
           if (sel) {
-            if (sel.gridX === gridX && sel.gridZ === gridZ) return;
+            if (!sel.on && sel.gridX === gridX && sel.gridZ === gridZ) return;
             if (!canPlaceFurniture(cur.house, sel.catalogId, gridX, gridZ, sel.rotation, sel.instanceId)) {
               pushToast('Сюди не можна поставити', 'Заважає стіна або інші меблі — оберіть вільне місце', 'warning');
               return;
@@ -1919,7 +1924,7 @@ export default function App() {
               house: {
                 ...prev.house,
                 furniture: settle(prev.house.furniture, prev.house.furniture.map((f) =>
-                  f.instanceId === curSelId ? { ...f, gridX, gridZ } : f
+                  f.instanceId === curSelId ? { ...f, gridX, gridZ, on: undefined } : f
                 )),
               },
             }));
@@ -1939,7 +1944,7 @@ export default function App() {
         gridX = spot.x;
         gridZ = spot.z;
         const turned = movedCat === POOL_ID ? 0 : spot.rotation;
-        if (!canPlaceFurniture(cur.house, movedCat, gridX, gridZ, turned, movingInstanceId)) {
+        if (!on && !canPlaceFurniture(cur.house, movedCat, gridX, gridZ, turned, movingInstanceId)) {
           pushToast('Сюди не можна поставити', 'Заважає стіна або інші меблі — оберіть вільне місце', 'warning');
           return;
         }
@@ -1956,7 +1961,7 @@ export default function App() {
             ...prev.house,
             furniture: settle(prev.house.furniture, prev.house.furniture.map((f) =>
               f.instanceId === movedId
-                ? { ...f, gridX, gridZ, rotation: turned }
+                ? { ...f, gridX, gridZ, rotation: turned, on }
                 : f
             )),
           },
@@ -1978,7 +1983,7 @@ export default function App() {
         const spot = snapToPool(cur.house, item.id, gridX, gridZ, buildTool.rotation, (x, z, r) => canPlaceFurniture(cur.house, item.id, x, z, r));
         gridX = spot.x;
         gridZ = spot.z;
-        if (!canPlaceFurniture(cur.house, item.id, gridX, gridZ, spot.rotation)) {
+        if (!on && !canPlaceFurniture(cur.house, item.id, gridX, gridZ, spot.rotation)) {
           if (isPoolThing(item.id))
             pushToast(waterCells(cur.house).size ? 'Поставте біля басейну' : 'Спершу викопайте басейн', waterCells(cur.house).size ? 'Торкніться води або її краю' : 'Двір → Басейн', 'warning');
           else
@@ -2019,6 +2024,7 @@ export default function App() {
                 gridZ,
                 rotation: spot.rotation,
                 color: buildTool.color ?? item.defaultColor,
+                ...(on ? { on } : {}),
               },
             ],
           },
@@ -2187,7 +2193,7 @@ export default function App() {
   );
 
   const handleFinishDragMove = useCallback(
-    (instanceId: string, gridX: number, gridZ: number) => {
+    (instanceId: string, gridX: number, gridZ: number, on?: PlacedFurniture['on']) => {
       if (mode !== 'build' || stateRef.current.visitingFriendId) return;
       const cur = stateRef.current;
       const placed = cur.house.furniture.find((f) => f.instanceId === instanceId);
@@ -2205,8 +2211,8 @@ export default function App() {
       gridX = spot.x;
       gridZ = spot.z;
       const rot = placed.catalogId === POOL_ID ? placed.rotation : spot.rotation;
-      if (placed.gridX !== gridX || placed.gridZ !== gridZ || placed.rotation !== rot) {
-        if (!canPlaceFurniture(cur.house, placed.catalogId, gridX, gridZ, rot, instanceId)) {
+      if (placed.gridX !== gridX || placed.gridZ !== gridZ || placed.rotation !== rot || on || placed.on) {
+        if (!on && !canPlaceFurniture(cur.house, placed.catalogId, gridX, gridZ, rot, instanceId)) {
           soundEngine.playTap();
           pushToast(
             'Сюди не можна поставити',
@@ -2223,7 +2229,7 @@ export default function App() {
             house: {
               ...prev.house,
               furniture: settle(prev.house.furniture, prev.house.furniture.map((f) =>
-                f.instanceId === instanceId ? { ...f, gridX, gridZ, rotation: rot } : f
+                f.instanceId === instanceId ? { ...f, gridX, gridZ, rotation: rot, on } : f
               )),
             },
           }));
@@ -2251,6 +2257,7 @@ export default function App() {
       const item = itemOf(target);
       const left = settlePools(cur.house.furniture, cur.house.furniture.filter((f) => f.instanceId !== instanceId));
       const refund = refundOf(target) + left.refund;
+      const withTop = refund + ridersOf(cur.house.furniture, target.instanceId).reduce((n, f) => n + refundOf(f), 0);
       soundEngine.playSell();
       setState((prev) => ({
         ...prev,
@@ -2261,7 +2268,7 @@ export default function App() {
         },
       }));
       if (selectedFurnitureIdRef.current === instanceId) setSelectedFurnitureId(null);
-      pushToast(`Видалено: ${item?.name ?? 'Предмет'}`, `+§${refund}`, 'info');
+      pushToast(`Видалено: ${item?.name ?? 'Предмет'}`, `+§${withTop}`, 'info');
     },
     [mode, pushBuildSnapshot, pushToast]
   );
@@ -3607,7 +3614,7 @@ export default function App() {
   };
 
   const handleNudgeSelected = (dx: number, dz: number) => {
-    if (!selectedFurniture) return;
+    if (!selectedFurniture || selectedFurniture.on) return;
     const nx = selectedFurniture.gridX + dx;
     const nz = selectedFurniture.gridZ + dz;
     if (
@@ -4347,6 +4354,7 @@ export default function App() {
     const item = itemOf(selectedFurniture);
     const left = settlePools(state.house.furniture, state.house.furniture.filter((f) => f.instanceId !== selectedFurniture.instanceId));
     const refund = refundOf(selectedFurniture) + left.refund;
+    const withTop = refund + ridersOf(state.house.furniture, selectedFurniture.instanceId).reduce((n, f) => n + refundOf(f), 0);
     soundEngine.playSell();
     setState((prev) => ({
       ...prev,
@@ -4357,7 +4365,7 @@ export default function App() {
       },
     }));
     setSelectedFurnitureId(null);
-    pushToast(`Продано: ${item?.name ?? 'Предмет'}`, `+§${refund}`, 'info');
+    pushToast(`Продано: ${item?.name ?? 'Предмет'}`, `+§${withTop}`, 'info');
   };
 
   const handleChangeWallStyle = (styleId: string) => {
@@ -5110,6 +5118,7 @@ export default function App() {
         onFloorPaintCells={handleFloorPaintCells}
         onWallPaintFaces={handleWallPaintFaces}
         onBeginDragMove={handleBeginDragMove}
+        onNoRoom={() => pushToast('Тут уже немає місця', 'Приберіть щось зі столу або оберіть інший', 'warning')}
         onFinishDragMove={handleFinishDragMove}
         onDeleteFurnitureAt={handleDeleteFurnitureAt}
         onDeleteFloorAt={handleDeleteFloorAt}

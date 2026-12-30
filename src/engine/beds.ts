@@ -84,7 +84,7 @@ function clearWay(house: HouseLayout, barred: PlacedFurniture[]): { house: House
   const vital = (list: PlacedFurniture[]) => list.filter((f) => VITAL.test(f.catalogId)).length;
   let best: { f: PlacedFurniture; left: number } | null = null;
   for (const f of house.furniture) {
-    if (FIXED.test(f.catalogId) || CATALOG_MAP[f.catalogId]?.isWalkable) continue;
+    if (f.on || FIXED.test(f.catalogId) || CATALOG_MAP[f.catalogId]?.isWalkable) continue;
     const left = vital(barredIn({ ...house, furniture: house.furniture.filter((o) => o !== f) }));
     const size = cellsOf(f).length;
     if (left < vital(barred.filter((o) => o !== f)) && (!best || left < best.left || (left === best.left && size < cellsOf(best.f).length))) best = { f, left };

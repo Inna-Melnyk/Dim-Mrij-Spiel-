@@ -218,6 +218,7 @@ import {
   reachableFrom,
   reachesFurniture,
 } from './pathfinding';
+import { isSmallDecor, settleDecor } from './surfaces';
 import { cellsOf, isPoolThing, poolAt, POOL_FLOAT_IDS, POOL_ID, readShape, shapeSize, waterCells } from './pool';
 
 import {
@@ -806,7 +807,7 @@ export function hydrateGameState(saved: GameState): GameState {
     visitingFriendId: validVisitingFriendId,
     sims: migratedSims,
     relationships: migratedRels,
-    house: renewVilla(mendHouse(openStarterCorner(migratedHouse)), town.households.find((h) => h.id === town.activeId)?.lotId),
+    house: withDecor(renewVilla(mendHouse(openStarterCorner(migratedHouse)), town.households.find((h) => h.id === town.activeId)?.lotId)),
     friends: friendsList.map((f) => ({ ...f, house: mendHouse(renewNeighbourHome(migrateLotYard(f.house), f.id)) })),
     stats: {
       ...fresh.stats,
@@ -1352,6 +1353,7 @@ export function findSmartRotatedPlacement(
   placed: PlacedFurniture,
   nextRot: 0 | 1 | 2 | 3
 ): { gridX: number; gridZ: number } | null {
+  if (placed.on) return { gridX: placed.gridX, gridZ: placed.gridZ };
   const offsets: Array<[number, number]> = [
     [0, 0],
     [-1, 0],
@@ -1372,6 +1374,9 @@ export function findSmartRotatedPlacement(
   }
   return null;
 }
+
+/** The small things follow the furniture they stand on */
+export const withDecor = (house: HouseLayout): HouseLayout => settleDecor(house, getFurnitureCenterWorld).house;
 
 export function getFurnitureCenterWorld(placed: PlacedFurniture): { x: number; z: number } {
   const { w, d } = getFurnitureFootprint(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation, placed.pool);
@@ -1939,7 +1944,9 @@ function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   const dt = gameMinutesFor(realDtSec, prev.speed);
   const out = privacyStep(prev, bedStep(prev, weatherStep(prev, lakeStep(prev, findsStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, habitsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt), dt), dt), dt)));
   const old = new Map(prev.sims.map((x) => [x.id, x]));
-  return { ...out, state: { ...out.state, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
+  // What burnt down or was stolen takes along what stood on it
+  const house = out.state.house.furniture === prev.house.furniture ? out.state.house : withDecor(out.state.house);
+  return { ...out, state: { ...out.state, house, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }
 
 function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
@@ -4855,17 +4862,24 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
 /** What a house code holds: everything built, but nothing that happens to the things in it */
 export function encodeHouseBlueprint(house: HouseLayout): string {
   const { walls, floorTiles, wallStyleId, wallColor, doorColor, windowColor, roofStyle, roofColor, roofSections } = house;
+  const list = house.furniture.filter((x) => !x.memorialSimName);
   const payload = {
     n: house.name,
     h: { walls, floorTiles, wallStyleId, wallColor, doorColor, windowColor, roofStyle, roofColor, roofSections },
-    f: house.furniture
-      .filter((x) => !x.memorialSimName)
-      .map((x) => [x.variant ?? x.catalogId, x.gridX, x.gridZ, x.rotation, x.color, x.materialFinish ?? 'default', ...(x.pool ? [x.pool] : [])]),
+    f: list.map((x) => [
+      x.variant ?? x.catalogId,
+      x.gridX,
+      x.gridZ,
+      x.rotation,
+      x.color,
+      x.materialFinish ?? 'default',
+      ...(x.pool ? [x.pool] : x.on ? [null, [list.findIndex((o) => o.instanceId === x.on!.id), x.on.x, x.on.z]] : []),
+    ]),
   };
   return 'DM2:' + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
 }
 
-type BlueprintItem = [string, number, number, 0 | 1 | 2 | 3, string, MaterialFinishId?, unknown?];
+type BlueprintItem = [string, number, number, 0 | 1 | 2 | 3, string, MaterialFinishId?, unknown?, [number, number, number]?];
 
 /** Codes come from other people: anything that does not look like a house is refused */
 export function decodeHouseBlueprint(code: string): HouseLayout | null {
@@ -4883,10 +4897,12 @@ export function decodeHouseBlueprint(code: string): HouseLayout | null {
     const colour = (v: unknown, fallback?: string) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : fallback);
     if (!Array.isArray(data.f) || data.f.length > 600) return null;
     const base = createInitialGameState().house;
+    const stamp = Date.now();
     const furniture: PlacedFurniture[] = data.f
-      .filter((it) => Array.isArray(it) && Boolean(CATALOG_MAP[it[0]]) && cell(it[1]) && cell(it[2]) && it[0] !== 'memorial_urn')
-      .map(([cid, gx, gz, rot, col, mf, pool], i) => ({
-        instanceId: `imp_${Date.now()}_${i}`,
+      .map((it, i) => [it, i] as const)
+      .filter(([it]) => Array.isArray(it) && Boolean(CATALOG_MAP[it[0]]) && cell(it[1]) && cell(it[2]) && it[0] !== 'memorial_urn')
+      .map(([[cid, gx, gz, rot, col, mf, pool, on], i]) => ({
+        instanceId: `imp_${stamp}_${i}`,
         ...placedAs(cid),
         gridX: Math.round(clampLotX(gx + 0.5, 0.5) - 0.5),
         gridZ: Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, gz)),
@@ -4894,11 +4910,12 @@ export function decodeHouseBlueprint(code: string): HouseLayout | null {
         color: colour(col, CATALOG_MAP[cid].defaultColor)!,
         materialFinish: mf && mf !== 'default' ? mf : undefined,
         ...(cid === POOL_ID && pool ? { pool: readShape(pool) } : {}),
+        ...(isSmallDecor(cid) && Array.isArray(on) && on.every((v) => Number.isFinite(v) && Math.abs(v) < 600) ? { on: { id: `imp_${stamp}_${on[0]}`, x: on[1], z: on[2] } } : {}),
       }));
     const name = String(data.n || 'Імпортований дім').slice(0, 40);
     const h = data.h;
     // The first codes had furniture only; it was made for the starter home
-    if (!h) return { ...base, name, wallStyleId: data.w || 'cream', wallColor: colour(data.wc), furniture };
+    if (!h) return withDecor({ ...base, name, wallStyleId: data.w || 'cream', wallColor: colour(data.wc), furniture });
     if (!Array.isArray(h.walls) || h.walls.length > 2000) return null;
     const walls = h.walls.filter((w) => w && cell(w.x) && cell(w.z) && (w.orientation === 'h' || w.orientation === 'v'));
     const floorTiles = Object.fromEntries(
@@ -4907,7 +4924,7 @@ export function decodeHouseBlueprint(code: string): HouseLayout | null {
     const roofSections = Array.isArray(h.roofSections)
       ? h.roofSections.filter((r) => r && [r.minX, r.minZ, r.maxX, r.maxZ].every(cell)).slice(0, 60)
       : undefined;
-    return {
+    return withDecor({
       ...base,
       name,
       walls,
@@ -4920,7 +4937,7 @@ export function decodeHouseBlueprint(code: string): HouseLayout | null {
       roofStyle: (['gable', 'hip', 'flat', 'none'] as const).find((r) => r === h.roofStyle),
       roofColor: colour(h.roofColor),
       roofSections,
-    };
+    });
   } catch {
     return null;
   }

@@ -1,0 +1,179 @@
+/**
+ * Small decor that stands on furniture: a vase on the nightstand, candles on the mantelpiece. Such a piece
+ * keeps its place in the frame of what carries it (`on`), so it travels and turns with it, takes no cell of the
+ * floor, and is sold together with it.
+ */
+import type { HouseLayout, PlacedFurniture } from '../types/game';
+
+/** Small enough for a table; half its width */
+const SMALL: Record<string, number> = {
+  vase_flowers: 0.12,
+  table_lamp: 0.17,
+  lamp_mushroom: 0.17,
+  fruit_bowl: 0.16,
+  teddy_bear: 0.14,
+  decor_candles: 0.13,
+  decor_frame: 0.11,
+  decor_clock: 0.12,
+  decor_books: 0.13,
+  decor_cactus: 0.09,
+  decor_ivy: 0.14,
+  decor_cat: 0.09,
+  decor_jewels: 0.12,
+  decor_radio: 0.16,
+  decor_tea: 0.17,
+  decor_fish: 0.14,
+  decor_ship: 0.16,
+};
+export const isSmallDecor = (id: string) => id in SMALL;
+
+interface Surface {
+  /** Height of the top */
+  y: number;
+  /** From x, to x, from z, to z when it is not turned; for a round one: its radius */
+  box?: [number, number, number, number];
+  r?: number;
+}
+const box = (y: number, x: number, z: number): Surface => ({ y, box: [-x, x, -z, z] });
+const SURFACES: Record<string, Surface> = {
+  coffee_table: box(0.412, 0.41, 0.33),
+  coffee_glass: { y: 0.412, r: 0.39 },
+  coffee_stump: { y: 0.415, r: 0.35 },
+  coffee_marble: box(0.411, 0.44, 0.36),
+  side_table: { y: 0.541, r: 0.26 },
+  nightstand_simple: box(0.541, 0.24, 0.21),
+  nightstand_lamp: { y: 0.561, box: [0, 0.27, -0.24, 0.24] },
+  night_scandi: box(0.535, 0.24, 0.21),
+  night_round: { y: 0.531, r: 0.25 },
+  dresser_vanity: { y: 0.776, box: [-0.75, 0.75, -0.28, 0.18] },
+  dresser_chest: box(0.921, 0.47, 0.25),
+  chest_retro: box(0.901, 0.48, 0.24),
+  fireplace_hygge: box(1.361, 0.89, 0.32),
+  living_fireplace: box(1.391, 0.92, 0.33),
+  wall_shelf_books: box(1.101, 0.42, 0.17),
+  piano_grand: { y: 1.241, box: [-0.84, 0.84, -0.44, 0.3] },
+  kitchen_counter: { y: 0.914, box: [-0.08, 0.46, -0.4, 0.42] },
+  kitchen_island: { y: 0.929, box: [-0.92, 0.92, -0.46, 0.36] },
+  kitchen_dishwasher: box(0.901, 0.45, 0.42),
+  desk_simple: { y: 0.761, box: [-0.45, 0.45, -0.46, 0.1] },
+  desk_computer: { y: 0.776, box: [0.42, 0.84, -0.42, 0.32] },
+  cafe_table: { y: 0.761, r: 0.42 },
+  dining_table: { y: 0.781, box: [-0.8, 0.8, -0.47, 0.23] },
+  dining_table_long: box(0.776, 0.9, 0.43),
+  table_square: box(0.771, 0.45, 0.45),
+  table_round: { y: 0.772, r: 0.46 },
+  table_glass: { y: 0.773, r: 0.47 },
+  table_round_big: { y: 0.784, r: 0.9 },
+  table_rect: box(0.771, 0.92, 0.45),
+  table_marble: box(0.774, 0.92, 0.45),
+  table_rect_long: box(0.774, 1.42, 0.44),
+  picnic_table: box(0.741, 0.85, 0.27),
+};
+const lookOf = (f: Pick<PlacedFurniture, 'catalogId' | 'variant'>) => f.variant ?? f.catalogId;
+export const surfaceOf = (f: Pick<PlacedFurniture, 'catalogId' | 'variant'>): Surface | undefined => SURFACES[lookOf(f)];
+export const isSurface = (id: string) => id in SURFACES;
+
+type Seen = { byId: Map<string, PlacedFurniture>; riders: Map<string, PlacedFurniture[]> };
+const seen = new WeakMap<PlacedFurniture[], Seen>();
+function look(furniture: PlacedFurniture[]): Seen {
+  let s = seen.get(furniture);
+  if (!s) {
+    s = { byId: new Map(), riders: new Map() };
+    for (const f of furniture) {
+      s.byId.set(f.instanceId, f);
+      if (f.on) s.riders.set(f.on.id, [...(s.riders.get(f.on.id) ?? []), f]);
+    }
+    seen.set(furniture, s);
+  }
+  return s;
+}
+export const carrierOf = (furniture: PlacedFurniture[], f: PlacedFurniture) => (f.on ? look(furniture).byId.get(f.on.id) : undefined);
+export const ridersOf = (furniture: PlacedFurniture[], id: string): PlacedFurniture[] => look(furniture).riders.get(id) ?? [];
+
+/** The nearest free place on the top for something this wide, or null when it is full */
+function nearestFree(s: Surface, r: number, x: number, z: number, others: Array<{ x: number; z: number; r: number }>): { x: number; z: number } | null {
+  const inset = r * 0.8;
+  const [x0, x1, z0, z1] = s.box ?? [-s.r!, s.r!, -s.r!, s.r!];
+  // On a top narrower than the thing itself it stands in the middle
+  const lim = (v: number, a: number, b: number) => (b - a <= 2 * inset ? (a + b) / 2 : Math.max(a + inset, Math.min(b - inset, v)));
+  const fit = (px: number, pz: number) => {
+    if (!s.r) return { x: lim(px, x0, x1), z: lim(pz, z0, z1) };
+    const d = Math.hypot(px, pz);
+    const most = Math.max(0, s.r - inset);
+    return d > most ? { x: (px / d) * most, z: (pz / d) * most } : { x: px, z: pz };
+  };
+  const free = (p: { x: number; z: number }) => others.every((o) => Math.hypot(o.x - p.x, o.z - p.z) >= (o.r + r) * 0.85);
+  const first = fit(x, z);
+  if (free(first)) return first;
+  let best: { x: number; z: number } | null = null;
+  let bestD = Infinity;
+  for (let px = x0; px <= x1 + 0.01; px += 0.05)
+    for (let pz = z0; pz <= z1 + 0.01; pz += 0.05) {
+      const p = fit(px, pz);
+      const d = Math.hypot(p.x - first.x, p.z - first.z);
+      if (d < bestD && free(p)) {
+        bestD = d;
+        best = p;
+      }
+    }
+  return best;
+}
+const around = (furniture: PlacedFurniture[], carrierId: string, ignoreId?: string) =>
+  ridersOf(furniture, carrierId)
+    .filter((f) => f.instanceId !== ignoreId)
+    .map((f) => ({ x: f.on!.x, z: f.on!.z, r: SMALL[f.catalogId] ?? 0.12 }));
+
+/** Where `id` would stand on this piece when the player points at (x, z) of its top */
+export function placeOn(furniture: PlacedFurniture[], carrier: PlacedFurniture, id: string, x: number, z: number, ignoreId?: string): PlacedFurniture['on'] | null {
+  const s = surfaceOf(carrier);
+  if (!s || !isSmallDecor(id) || carrier.instanceId === ignoreId) return null;
+  const p = nearestFree(s, SMALL[id], x, z, around(furniture, carrier.instanceId, ignoreId));
+  return p && { id: carrier.instanceId, x: +p.x.toFixed(3), z: +p.z.toFixed(3) };
+}
+
+const TURN: Array<[number, number]> = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+/** Middle, height and turn of a carried thing on the lot. `carrierMid`: the middle of what carries it */
+export function standsAt(furniture: PlacedFurniture[], f: PlacedFurniture, carrierMid: { x: number; z: number }): { x: number; y: number; z: number; rot: number } | undefined {
+  const c = carrierOf(furniture, f);
+  const s = c && surfaceOf(c);
+  if (!f.on || !c || !s) return undefined;
+  let { x, z } = f.on;
+  // A served meal takes the middle of the table: the vase makes room
+  if (c.servedMeal && c.servedMeal.servingsLeft > 0) {
+    const i = ridersOf(furniture, c.instanceId).indexOf(f);
+    const sx = i % 2 ? -1 : 1;
+    const sz = i % 4 < 2 ? -1 : 1;
+    x = s.r ? sx * (s.r - 0.1) * 0.71 : sx > 0 ? s.box![1] - 0.11 : s.box![0] + 0.11;
+    z = s.r ? sz * (s.r - 0.1) * 0.71 : sz > 0 ? s.box![3] - 0.11 : s.box![2] + 0.11;
+  }
+  const [cos, sin] = TURN[c.rotation];
+  return { x: carrierMid.x + x * cos + z * sin, y: s.y, z: carrierMid.z - x * sin + z * cos, rot: ((c.rotation + f.rotation) * Math.PI) / 2 };
+}
+
+/**
+ * After furniture changed: what stands on something follows it, and what has lost its table is gone with it.
+ * `mid`: the middle of a placed piece
+ */
+export function settleDecor(house: HouseLayout, mid: (f: PlacedFurniture) => { x: number; z: number }): { house: HouseLayout; lost: PlacedFurniture[] } {
+  const list = house.furniture;
+  if (!list.some((f) => f.on)) return { house, lost: [] };
+  const lost: PlacedFurniture[] = [];
+  let changed = false;
+  const furniture = list.filter((f) => {
+    if (!f.on) return true;
+    const c = carrierOf(list, f);
+    if (c && surfaceOf(c)) return true;
+    lost.push(f);
+    return false;
+  }).map((f) => {
+    if (!f.on) return f;
+    const c = carrierOf(list, f)!;
+    const at = standsAt(list, f, mid(c))!;
+    const gridX = Math.floor(at.x);
+    const gridZ = Math.floor(at.z);
+    if (gridX === f.gridX && gridZ === f.gridZ) return f;
+    changed = true;
+    return { ...f, gridX, gridZ };
+  });
+  return changed || lost.length ? { house: { ...house, furniture }, lost } : { house, lost };
+}

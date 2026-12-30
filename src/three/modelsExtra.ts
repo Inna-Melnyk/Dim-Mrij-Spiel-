@@ -1,3 +1,4 @@
+import { buildDecor } from './modelsDecor';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
@@ -74,6 +75,8 @@ export function buildExtraFurniture(g: THREE.Group, id: string, color: string, m
   if (poolHit) return poolHit;
   const venueHit = buildVenueThing(g, id, color, maxAniso);
   if (venueHit) return venueHit;
+  const decorHit = buildDecor(g, id, color, maxAniso);
+  if (decorHit) return decorHit;
   const beachHit = buildBeachThing(g, id, color, maxAniso);
   if (beachHit) return beachHit;
 

@@ -55,6 +55,8 @@ export function shapeSize(shape: PoolShape): { w: number; d: number } {
 
 /** The cells a placed thing covers, whatever its shape */
 export function cellsOf(pf: PlacedFurniture): Cell[] {
+  // What stands on a table takes no floor
+  if (pf.on) return [];
   if (isWater(pf.catalogId))
     return Object.keys(shapeOf(pf)).map((k) => {
       const c = parse(k);

@@ -944,6 +944,8 @@ export interface PlacedFurniture {
   catalogId: string;
   /** Which model of `catalogId` it is (data/variants.ts); the plain one if missing */
   variant?: string;
+  /** Stands on another piece: its id and the place on its top, counted from its middle before it is turned */
+  on?: { id: string; x: number; z: number };
   gridX: number; // integer cell 0..11
   gridZ: number; // integer cell 0..11
   rotation: 0 | 1 | 2 | 3; // multiples of 90 deg
