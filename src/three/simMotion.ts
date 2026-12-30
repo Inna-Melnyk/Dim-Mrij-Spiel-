@@ -1,6 +1,8 @@
 import { treadBeat } from './poolMotion';
 import * as THREE from 'three';
+import { ALONE, burst, MANNERS, type Burst, type FaceId, type Urge } from './simFeelings';
 import type { SimRig } from './simModel';
+import type { SimEmotionId } from '../types/game';
 import type { HandProp, TableItem } from './simProps';
 
 /**
@@ -65,6 +67,8 @@ export interface Pose {
   /** Arms that go round and round are not eased */
   spin: boolean;
   closeEyes: boolean;
+  /** What the face does along with it */
+  face?: FaceId;
 }
 
 export interface Seat {
@@ -413,15 +417,15 @@ export const onFloor = (kind: Kind) => /^(teachtalk|storytime|prattle)$/.test(ki
 // ---------------------------------------------------------------------------------------------
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const smooth = (a: number, b: number, v: number) => {
+export const smooth = (a: number, b: number, v: number) => {
   const u = clamp((v - a) / (b - a), 0, 1);
   return u * u * (3 - 2 * u);
 };
-const mix = (a: number, b: number, u: number) => a + (b - a) * u;
-const frac = (v: number) => v - Math.floor(v);
+export const mix = (a: number, b: number, u: number) => a + (b - a) * u;
+export const frac = (v: number) => v - Math.floor(v);
 const { sin, cos, max, min, PI, abs } = Math;
 /** 0..1..0: a gesture that happens once every `every` seconds and lasts `len` */
-const pulse = (t: number, every: number, len: number, at = 0) => {
+export const pulse = (t: number, every: number, len: number, at = 0) => {
   const u = frac((t - at) / every) * every;
   return u < len ? sin((u / len) * PI) : 0;
 };
@@ -477,12 +481,12 @@ function setArm(p: Pose, i: 0 | 1, lift: number, out = 0.05, bend = 0.2) {
   p.arms[i].elbow = bend;
   p.hands[i] = null;
 }
-const hand = (p: Pose, i: 0 | 1, x: number, y: number, z: number, chest = false) => {
+export const hand = (p: Pose, i: 0 | 1, x: number, y: number, z: number, chest = false) => {
   p.hands[i] = { x, y, z, chest };
 };
 
 /** Stands with the feet on given places while the hips go down by `drop` */
-function footing(
+export function footing(
   p: Pose,
   scale: number,
   drop: number,
@@ -538,6 +542,13 @@ export interface Moment {
   /** How tall the other one is compared with this Sim */
   other: number;
   toddlerWalk: number;
+  /** How this conversation goes, or how it is taken (simFeelings.ts) */
+  manner?: string;
+  /** What shows while nothing else is going on */
+  feel?: SimEmotionId;
+  urge?: Urge;
+  /** A sudden feeling, 0..1 */
+  burst?: { kind: Burst; u: number };
   /** What the body shows of the mood and the character */
   mood?: Bearing;
   /** Not well: a cough into the elbow or a hand on the belly, 0..1 */
@@ -614,7 +625,7 @@ function carrying(p: Pose) {
 // ---------------------------------------------------------------------------------------------
 
 /** Easy standing: the weight goes from one leg to the other */
-function stand(p: Pose, m: Moment, busy = false) {
+export function stand(p: Pose, m: Moment, busy = false) {
   const w = sin(m.t * 0.42 + m.seed * 2.1);
   const k = busy ? 0.4 : 1;
   const breath = sin(m.t * 1.7 + m.seed);
@@ -642,7 +653,11 @@ function idling(p: Pose, m: Moment) {
   const u = frac(m.t / 9 + m.seed * 0.37) * 9;
   const on = smooth(1.5, 2.2, u) * (1 - smooth(6.4, 7.2, u));
   if (on < 0.02 || m.age === 'toddler') return;
-  const pick = Math.abs(Math.floor(sin(slot * 12.9 + m.seed * 7.7) * 1000)) % 5;
+  const dice = Math.abs(Math.floor(sin(slot * 12.9 + m.seed * 7.7) * 1000));
+  const pick = dice % 5;
+  // Most of the time it is the mood that shows, or what the body asks for
+  const own = m.age === 'elder' && m.feel === 'excited' ? undefined : m.urge && dice % 2 === 0 ? ALONE[m.urge] : m.feel && dice % 10 < 7 ? ALONE[m.feel] : undefined;
+  if (own) return own[Math.floor(dice / 10) % own.length](p, m, on);
   if (pick === 0) {
     // Hands on the hips
     sides.forEach((s, i) => mixHand(p, i as 0 | 1, s * 0.17, 0.86, 0.06, on));
@@ -662,7 +677,7 @@ function idling(p: Pose, m: Moment) {
 }
 
 /** Brings a hand towards a place, `u` of the way from hanging down */
-function mixHand(p: Pose, i: 0 | 1, x: number, y: number, z: number, u: number) {
+export function mixHand(p: Pose, i: 0 | 1, x: number, y: number, z: number, u: number) {
   const s = sides[i];
   hand(p, i, mix(s * 0.22, x, u), mix(0.74, y, u), mix(0.06, z, u), true);
 }
@@ -730,7 +745,7 @@ function floorSit(p: Pose, m: Moment, lean = 0.05) {
 }
 
 /** Down on one knee */
-function kneeling(p: Pose, m: Moment, lean = 0.4) {
+export function kneeling(p: Pose, m: Moment, lean = 0.4) {
   const drop = 0.33;
   footing(p, m.scale, drop, [{ z: 0.3 }, { z: 0 }]);
   const l = p.legs[1];
@@ -2265,7 +2280,14 @@ function throwing(p: Pose, m: Moment, ball: HandProp) {
 
 export function poseFor(kind: Kind, m: Moment): Pose {
   const p = newPose();
-  (MOVES[kind] ?? MOVES.idle)(p, m);
+  // A conversation with a manner of its own; `false` hands back to the usual movement
+  const told = m.manner && !m.seat && !m.umbrella && /^(talk|listen|hug|flirt|argue|defend)$/.test(kind) ? MANNERS[m.manner] : undefined;
+  if (!told || told(p, m) === false) (MOVES[kind] ?? MOVES.idle)(p, m);
+  if (m.burst && kind === 'idle' && !m.umbrella && m.carry === 'none') {
+    p.face = undefined;
+    stand(p, m, true);
+    burst(p, m, m.burst.kind, m.burst.u);
+  }
   if (m.mood && (kind === 'walk' || kind === 'idle' || kind === 'talk' || kind === 'listen')) bearing(p, m, m.mood, kind === 'walk');
   if (m.ail && m.ail.u > 0 && !p.prop && !p.item && kind !== 'sleep') {
     const { u } = m.ail;

@@ -38,6 +38,8 @@ export interface SimRig {
   leftBrow: THREE.Mesh;
   rightBrow: THREE.Mesh;
   mouth: THREE.Mesh;
+  /** Iris, pupil and the light in it: they look about inside the eye */
+  gaze: THREE.Group[];
   marker: THREE.Mesh;
   heldIngredients: THREE.Group;
   heldPlate: THREE.Group;
@@ -617,6 +619,7 @@ export function buildSimCharacterModel(
   // Multi-layer expressive eyes (open eyes + sculpted closed eyelids with peaceful curved sleeping lashes)
   const browThickness = eyebrowStyle === 'thick' ? 0.014 : 0.009;
   const browMeshes: THREE.Mesh[] = [];
+  const gaze: THREE.Group[] = [];
   const openEyes = new THREE.Group();
   const closedEyes = new THREE.Group();
   closedEyes.visible = false;
@@ -659,15 +662,18 @@ export function buildSimCharacterModel(
     const iris = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 10), irisMat);
     iris.scale.set(1.0, 1.0, 0.65);
     iris.position.set(ex, 0.018, 0.134);
-    openEye.add(iris);
+    const ball = new THREE.Group();
+    ball.add(iris);
+    openEye.add(ball);
+    gaze.push(ball);
 
     const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0062, 10, 8), pupilMat);
     pupil.position.set(ex, 0.018, 0.141);
-    openEye.add(pupil);
+    ball.add(pupil);
 
     const catchlight = new THREE.Mesh(new THREE.SphereGeometry(0.0024, 6, 6), eyeWhiteMat);
     catchlight.position.set(ex + 0.004, 0.022, 0.143);
-    openEye.add(catchlight);
+    ball.add(catchlight);
 
     const lash = new THREE.Mesh(new RoundedBoxGeometry(0.042, 0.0055, 0.008, 2, 0.002), lashMat);
     lash.position.set(ex, 0.032, 0.132);
@@ -921,6 +927,7 @@ export function buildSimCharacterModel(
     leftBrow,
     rightBrow,
     mouth,
+    gaze,
     marker,
     heldIngredients,
     heldPlate,
