@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Hand } from 'lucide-react';
 import * as THREE from 'three';
 import { cotOf } from '../engine/babies';
 import { followSeason, setSeason, Snowfall, underRoof } from '../three/season';
@@ -134,7 +135,7 @@ import {
   getGrassTextureSet,
   getWallTextureSet,
 } from '../three/textures';
-import { aimed, isWallThing, wallBehind } from '../engine/layers';
+import { aimed, hangsHigher, isTv, isWallThing, wallBehind } from '../engine/layers';
 import { isGlazed } from '../three/coverings';
 import { fitWallPattern } from '../three/wallUv';
 import {
@@ -579,12 +580,29 @@ function getCameraPresetTarget(
   }
 }
 
+/** Tools that draw under a dragged finger (the roof and the pool have their own rules) */
+const drawsByDrag = (t: BuildToolState): boolean =>
+  t.kind === 'floor' || t.kind === 'wall_paint' || (t.kind === 'wall' && /^(build|erase)$/.test(t.wallOpeningMode ?? 'build')) || (t.kind === 'furniture' && t.catalogId === 'fence_wood');
+
 export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const skillElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const pinElsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const feedbackElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const [contextLost, setContextLost] = useState(false);
+  /**
+   * Floors, wall coverings, walls and fences: until the first tap a finger moves the camera, after it the finger
+   * draws. `cells`: the room that was tapped; a drag that starts somewhere else still moves the camera.
+   */
+  const armedRef = useRef<{ cells?: Set<string> } | null>(null);
+  const [armed, setArmed] = useState(false);
+  const arm = (a: { cells?: Set<string> } | null) => {
+    armedRef.current = a;
+    setArmed(Boolean(a));
+  };
+  const drawing = props.mode === 'build' && drawsByDrag(props.buildTool);
+  const drawKey = drawing ? JSON.stringify([props.buildTool.kind, props.buildTool.floorStyleId, props.buildTool.floorColor, props.buildTool.wallStyleId, props.buildTool.wallColor, props.buildTool.wallOpeningMode, props.buildTool.catalogId]) : '';
+  useEffect(() => arm(null), [drawKey]);
 
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -1324,6 +1342,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       camera.position.y += dy;
     };
 
+    /** The first touch with a covering in hand: a tap paints and lets the next drags paint, a drag moves the camera */
+    let firstTap: { pointerId: number; cells: Set<string>; paint: () => void } | null = null;
     let floorStroke: {
       pointerId: number;
       roomCells: Set<string>;
@@ -1848,6 +1868,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       activePointers.add(ev.pointerId);
       downX = ev.clientX;
       downY = ev.clientY;
+      firstTap = null;
 
       if (ev.pointerType === 'touch') {
         touchPoints.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -1908,9 +1929,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             if (seg) {
               const adj = getAdjCellForWallSide(seg, hit.side);
               const { cells: zoneCells } = getWallZoneCells(p.house, adj.x, adj.z);
-              controls.enabled = false;
               const face = { wallId: hit.wallId, side: hit.side };
               const faces = hit.gableFaces ?? [face];
+              if (!armedRef.current?.cells?.has(`${adj.x},${adj.z}`)) {
+                firstTap = { pointerId: ev.pointerId, cells: zoneCells, paint: () => propsRef.current.onWallPaintFaces?.(faces, true) };
+                return;
+              }
+              controls.enabled = false;
               const deferred = ev.pointerType !== 'mouse';
               wallPaintStroke = {
                 pointerId: ev.pointerId,
@@ -1970,7 +1995,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             aimDecor();
 
             // Single-finger / left-mouse swipe floor painting strictly within one room!
-            if (p.buildTool.kind === 'floor' && ev.button === 0) {
+            if (p.buildTool.kind === 'floor' && ev.button === 0 && !armedRef.current?.cells?.has(`${gx},${gz}`)) {
+              firstTap = {
+                pointerId: ev.pointerId,
+                cells: getRoomCells(p.house, gx, gz),
+                paint: () => propsRef.current.onFloorPaintCells([{ x: gx, z: gz }], true),
+              };
+            } else if (p.buildTool.kind === 'floor' && ev.button === 0) {
               const roomCells = getRoomCells(p.house, gx, gz);
               controls.enabled = false;
               const deferred = ev.pointerType !== 'mouse';
@@ -2027,6 +2058,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             if (
               p.buildTool.kind === 'furniture' &&
               p.buildTool.catalogId === 'fence_wood' &&
+              armedRef.current &&
               ev.button === 0 &&
               p.onFenceStroke
             ) {
@@ -2050,6 +2082,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           if (
             p.buildTool.kind === 'wall' &&
             (wMode === 'build' || wMode === 'erase') &&
+            armedRef.current &&
             ev.button === 0 &&
             p.onWallStroke
           ) {
@@ -2588,10 +2621,18 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         return;
       }
 
+      const first = firstTap;
+      firstTap = null;
       if (wasTouchDragOrMulti) return;
 
       const dist = Math.hypot(ev.clientX - downX, ev.clientY - downY);
       if (dist > 10) return; // Ignore camera orbit/pan drags
+      if (first?.pointerId === ev.pointerId) {
+        first.paint();
+        arm({ cells: first.cells });
+        return;
+      }
+      if (propsRef.current.mode === 'build' && drawsByDrag(propsRef.current.buildTool) && !armedRef.current && /^(wall|furniture)$/.test(propsRef.current.buildTool.kind)) arm({});
 
       updatePointer(ev);
       raycaster.setFromCamera(pointer, camera);
@@ -4093,6 +4134,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           existing.group.position.set(on.x, 0.032 + on.y, on.z);
           existing.group.rotation.y = on.rot;
         }
+        if (pf.catalogId === 'tv_wall') existing.group.position.y = 0.032 + hangsHigher(p.house.furniture, pf);
         if (CHAIR_LIKE.test(pf.catalogId)) {
           existing.group.position.x = pf.gridX + 0.5 + (tuck?.x ?? 0);
           existing.group.position.z = pf.gridZ + 0.5 + (tuck?.z ?? 0);
@@ -4188,7 +4230,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
         const fp = getFurnitureFootprint(ghostId, spot.x, spot.z, spot.rotation, ghostPool);
         const liftY = p.buildTool.kind === 'move' ? 0.12 : 0.045;
-        liftPoint(ghostGroup.position.set(spot.x + fp.w / 2, liftY, spot.z + fp.d / 2));
+        const higher = hangsHigher(p.house.furniture, { catalogId: ghostId, gridX: spot.x, gridZ: spot.z, rotation: spot.rotation });
+        liftPoint(ghostGroup.position.set(spot.x + fp.w / 2, liftY + higher, spot.z + fp.d / 2));
         ghostGroup.rotation.y = ghostPool ? 0 : (spot.rotation * Math.PI) / 2;
         const under = onTop && furnLookup(p.house.furniture).byId.get(onTop.id);
         if (under) {
@@ -4426,9 +4469,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           ? furnLookup(p.house.furniture).byId.get(sim.currentAction?.lookAtFurnitureId ?? '')
           : undefined;
 
-        if (lookAtFurn?.catalogId === 'tv_console') {
+        if (lookAtFurn && isTv(lookAtFurn.catalogId)) {
           activeTvIds.add(lookAtFurn.instanceId);
-        } else if (activeFurn?.catalogId === 'tv_console') {
+        } else if (activeFurn && isTv(activeFurn.catalogId)) {
           activeTvIds.add(activeFurn.instanceId);
         }
         if (activeFurn?.catalogId === 'desk_computer') {
@@ -4781,7 +4824,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             // See below: the way into the water
           } else if (cid === 'treadmill_pro') {
             mountLocal(0, 0.135, 0.02, Math.PI);
-          } else if (CATALOG_MAP[cid]?.isWalkable) {
+          } else if (CATALOG_MAP[cid]?.isWalkable && !isTv(cid)) {
             // Two yoga mats side by side: everybody on the one they walked to
             const turn = (activeFurn.rotation * Math.PI) / 2;
             const side = (sim.x - activeFurn.gridX - fp.w / 2) * Math.cos(turn) - (sim.z - activeFurn.gridZ - fp.d / 2) * Math.sin(turn);
@@ -4826,7 +4869,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               const sideOn = Math.abs(ax) > hw && Math.abs(az) <= hd + 0.02;
               const face = sideOn ? (ax > 0 ? -Math.PI / 2 : Math.PI / 2) : az >= 0 ? Math.PI : 0;
               const near = Math.max(Math.abs(ax) - hw, Math.abs(az) - hd) < 1.1;
-              if (near && !keepsPlace(kind) && cid !== 'tv_console') {
+              if (near && !keepsPlace(kind) && !isTv(cid)) {
                 const gap = work.gap + (kind === 'blocks' ? 0.12 : 0);
                 const along = (v: number, h: number) => (h <= 0.5 ? 0 : Math.max(-h + 0.4, Math.min(h - 0.4, v)));
                 if (sideOn) mountLocal(Math.sign(ax) * (hw + gap), 0, along(az, hd), face);
@@ -5532,12 +5575,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         if (!furnObj || !fEntry.group.visible) continue;
         const fx = fEntry.group.position.x;
         const fz = fEntry.group.position.z;
+        const cid = furnObj.catalogId;
         // A lamp on a table shines from up there
-        const up = furnObj.on ? fEntry.group.position.y - 0.032 : 0;
+        const up = furnObj.on || cid === 'tv_wall' ? fEntry.group.position.y - 0.032 : 0;
         const fRot = (furnObj.rotation * Math.PI) / 2;
         const sinR = Math.sin(fRot);
         const cosR = Math.cos(fRot);
-        const cid = furnObj.catalogId;
 
         if (cid === 'floor_lamp') {
           pushFixtureLight(fx, 1.62, fz, 0xffd599, 4.2 * lp, 6.4, 1.75, 10);
@@ -5558,13 +5601,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             1.8,
             10
           );
-        } else if (cid === 'tv_console' && activeTvIds.has(fid)) {
+        } else if (isTv(cid) && activeTvIds.has(fid)) {
           _tvLightCol.setHSL((elapsed * 0.12) % 1, 0.48, 0.62);
           const tvFlicker = Math.sin(elapsed * 5.2) * 0.25;
           pushFixtureLight(
-            fx + sinR * 0.62,
-            1.08,
-            fz + cosR * 0.62,
+            fx + sinR * (cid === 'tv_wall' ? 0.2 : 0.62),
+            (cid === 'tv_wall' ? 1.4 : 1.08) + up,
+            fz + cosR * (cid === 'tv_wall' ? 0.2 : 0.62),
             _tvLightCol.getHex(),
             (2.5 + tvFlicker) * (0.2 + lampPower * 0.92),
             5.2,
@@ -5988,6 +6031,25 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               {fb.text}
             </div>
           ))}
+        </div>
+      )}
+
+      {drawing && (
+        <div className="pointer-events-none absolute inset-x-0 top-[68px] z-20 flex justify-center px-3">
+          {armed ? (
+            <button
+              type="button"
+              onClick={() => arm(null)}
+              className="hud-press pointer-events-auto h-10 px-4 rounded-full bg-[#0c1615]/92 border border-white/15 text-white text-[13px] font-bold flex items-center gap-2 cursor-pointer shadow-xl"
+            >
+              <Hand className="w-4 h-4 text-emerald-300" />
+              Рухати камеру
+            </button>
+          ) : (
+            <div className="px-4 py-2 rounded-full bg-[#0c1615]/85 border border-white/10 text-slate-100 text-[12px] leading-snug font-semibold text-center shadow-xl">
+              Посуньте камеру, а тоді торкніться місця, звідки почати
+            </div>
+          )}
         </div>
       )}
 

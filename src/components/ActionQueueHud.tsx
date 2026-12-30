@@ -56,6 +56,7 @@ const BY_CATALOG: Record<string, LucideIcon> = {
   toilet_modern: Toilet,
   desk_computer: Monitor,
   tv_console: Tv,
+  tv_wall: Tv,
   bookshelf_tall: BookOpen,
   office_shelf: BookOpen,
   coffee_bar: Coffee,
@@ -138,7 +139,7 @@ export function getActionIcon(action: SimAction, house: HouseLayout): LucideIcon
   const lookAt = action.lookAtFurnitureId
     ? house.furniture.find((f) => f.instanceId === action.lookAtFurnitureId)
     : undefined;
-  if (lookAt?.catalogId === 'tv_console') return Tv;
+  if (lookAt?.catalogId.startsWith('tv_')) return Tv;
   const furn = action.furnitureId ? house.furniture.find((f) => f.instanceId === action.furnitureId) : undefined;
   if (furn && action.animation !== 'eat' && BY_CATALOG[furn.catalogId]) return BY_CATALOG[furn.catalogId];
   return BY_ANIMATION[action.animation] ?? Sparkles;

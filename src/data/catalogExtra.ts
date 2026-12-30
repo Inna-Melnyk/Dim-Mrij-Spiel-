@@ -394,6 +394,8 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('shelf_wall_vases', 'Поличка з вазами', 'living', 150, OAKS, 'Чотири глиняні вази й суха гілка.', [], [1, 1], ON_WALL),
   item('shelf_wall_candles', 'Поличка зі свічниками', 'living', 130, OAKS, 'Свічники, чашка й глиняна пташка.', [], [1, 1], ON_WALL),
   item('shelf_wall_books', 'Поличка з книжками', 'living', 140, OAKS, 'Книжки, ваза й кілька дрібничок.', [], [1, 1], ON_WALL),
+  // Its interactions are those of the other TVs (data/catalog.ts)
+  item('tv_wall', 'Настінний телевізор', 'living', 840, ['#1f2937', '#b98549', '#f1f5f9', '#c9a14e', '#5c3a21'], 'Тонкий екран у рамці. Вішається на стіну: над каміном, над столиком чи просто навпроти дивана.', [], [2, 1], ON_WALL),
   item('curtain_linen', 'Лляні штори', 'living', 95, LINEN, 'Вішаються на вікно або просто на стіну.', [], [1, 1], ON_WALL),
   item('decor_jug_tall', 'Розписаний глек', 'kitchen', 45, CLAYS, 'Високий, із орнаментом на боках.', []),
   item('decor_jug_small', 'Глиняний глечик', 'kitchen', 22, CLAYS, 'Для молока або просто для краси.', []),

@@ -16,6 +16,15 @@ export const layerOf = (id: string): Layer => {
 };
 export const isWallThing = (id: string) => layerOf(id) === 'wall';
 
+export const isTv = (id: string) => id.startsWith('tv_');
+const HIGH = /fireplace|piano_grand|wall_shelf_books/;
+/** A TV on the wall hangs at the eyes of somebody on a sofa, and higher above a mantelpiece */
+export function hangsHigher(furniture: PlacedFurniture[], f: Spot): number {
+  if (f.catalogId !== 'tv_wall') return 0;
+  const own = new Set(cellsOf({ ...f, instanceId: '', color: '' }).map((c) => `${c.x},${c.z}`));
+  return furniture.some((o) => HIGH.test(o.catalogId) && cellsOf(o).some((c) => own.has(`${c.x},${c.z}`))) ? 0.42 : 0;
+}
+
 /** Too tall to hang something above */
 const TALL = /wardrobe|fridge|bookshelf|office_shelf|shower|bath_mirror|mirror_floor|vanity_sink|double_sink|dresser_vanity|tall_cabinet|coffee_bar|biz_shelf|find_case|stairs_|cat_tree|column_|festive_tree/;
 /** Reach far into the room: two of them cannot meet in a corner */
@@ -27,6 +36,8 @@ export function shareCell(a: Spot, b: Spot): boolean {
   if (la === lb) return la === 'wall' && a.rotation !== b.rotation && !(DEEP.test(a.catalogId) && DEEP.test(b.catalogId));
   if (la === 'ceiling' || lb === 'ceiling') return true;
   const other = la === 'rug' || la === 'wall' ? b.catalogId : a.catalogId;
+  // One screen in front of another
+  if (isTv(a.catalogId) && isTv(b.catalogId)) return false;
   if (la === 'wall' || lb === 'wall') return !TALL.test(other);
   return !isWater(other) && !isPoolThing(other) && !other.startsWith('stairs_');
 }

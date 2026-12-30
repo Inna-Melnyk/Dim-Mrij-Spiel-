@@ -83,6 +83,7 @@ export const RATINGS: Record<string, Ratings> = {
   toddler_potty: { toilet: 4 },
   // Fun
   tv_console: { fun: 6 },
+  tv_wall: { fun: 8, decor: 2 },
   music_speaker: { fun: 6 },
   desk_computer: { fun: 6, skill: 6 },
   wardrobe_oak: { comfort: 4 },

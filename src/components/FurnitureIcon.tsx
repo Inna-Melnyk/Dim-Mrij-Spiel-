@@ -10,6 +10,7 @@ export const FURNITURE_TYPE_TAG: Record<string, string> = {
   sofa_modern: 'Диван',
   sofa_lshape: 'Кутовий диван',
   tv_console: 'Телевізор',
+  tv_wall: 'Телевізор',
   coffee_table: 'Столик',
   rug_woven: 'Йога',
   floor_lamp: 'Торшер',
@@ -117,6 +118,13 @@ export const FurnitureIcon: React.FC<FurnitureIconProps> = ({
             <rect x="14" y="24" width="20" height="10" rx="2" fill={c} filter="brightness(1.12)" />
             <rect x="13" y="34" width="3" height="6" fill={wood} />
             <rect x="32" y="34" width="3" height="6" fill={wood} />
+          </>
+        );
+      case 'tv_wall':
+        return (
+          <>
+            <rect x="5" y="11" width="38" height="24" rx="2" fill={dark} stroke={c} strokeWidth="1.6" />
+            <rect x="8" y="14" width="32" height="18" rx="1" fill="#38bdf8" fillOpacity="0.4" />
           </>
         );
       case 'tv_console':

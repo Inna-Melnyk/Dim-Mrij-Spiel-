@@ -66,7 +66,7 @@ export function openSpot(house: HouseLayout, from: { x: number; z: number }, nea
 
 // --- What a toddler can use --------------------------------------------------------------------------------
 
-const TOYS = /^(toddler_blocks|toy_box|teddy_bear|sandbox|kids_play_table|sofa_|loveseat|armchair|pouf|tv_console|coffee_table|baby_crib|bed_child|pet_|cat_tree|flower_bed)/;
+const TOYS = /^(toddler_blocks|toy_box|teddy_bear|sandbox|kids_play_table|sofa_|loveseat|armchair|pouf|tv_|coffee_table|baby_crib|bed_child|pet_|cat_tree|flower_bed)/;
 const ON_FEET = /^(rocking_horse|kids_slide|play_swing|garden_swing|dining_|kitchen_island|cafe_|picnic_table|patio_table|music_speaker)/;
 const GROWN_UP = /^(watch_cooking|read_|study_|phone_|play_solitaire|board_game|do_puzzles|play_chess|drink_|lamp_arc|tidy_|make_bed|fold_|warm_)/;
 /** Stoves, computers and tools are not for the little ones */
