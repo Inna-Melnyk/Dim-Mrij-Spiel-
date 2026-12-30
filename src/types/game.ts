@@ -706,6 +706,8 @@ export interface SimCharacter {
   traits: TraitId[];
   /** Feelings from the character that already came today */
   felt?: { day: number; ids: string[] };
+  /** Habits of the character that were already seen today (engine/habits.ts) */
+  ways?: { day: number; ids: string[] };
   appearance: SimAppearance;
   /** 0 dry .. 100 soaked, and -100 frozen .. 100 overheated (engine/weather.ts) */
   wet?: number;
@@ -928,6 +930,8 @@ export interface PlacedFurniture {
   petFood?: number;
   /** Out of order until somebody mends it */
   broken?: boolean;
+  /** Somebody got it ready to surprise the next one */
+  prankBy?: string;
   /** Made by hand: never breaks */
   sturdy?: boolean;
   /** Made better by hand: 1 good, 2 perfect */

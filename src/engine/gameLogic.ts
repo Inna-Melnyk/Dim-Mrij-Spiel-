@@ -28,6 +28,7 @@ import { SKILL_GUIDE } from '../data/skills';
 import { comfortOf, copySkills, learningPace, musicPay, QUALITY_PAY, rollQuality, skillsStep, studyPace, tiredness } from './skills';
 import { addTally, dailyLifeStep, hasPerk, leavesWithin, perkDecay, pressingNeed } from './dailyLife';
 import { homeCareStep, usableHouse } from './homeCare';
+import { habitsStep } from './habits';
 import { characterStep, has, paceOf, pastime, traitDecay } from './character';
 import { chooseSocial, defenders, friendIdea, incomingLetter, quarrelReason, TAKES_SIDES } from './autonomy';
 import {
@@ -1933,7 +1934,7 @@ function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   const res = toddlersSpeak(prev, stepWorld(prev, realDtSec));
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  const out = privacyStep(prev, bedStep(prev, weatherStep(prev, lakeStep(prev, findsStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt), dt), dt), dt)));
+  const out = privacyStep(prev, bedStep(prev, weatherStep(prev, lakeStep(prev, findsStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, habitsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt), dt), dt), dt)));
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   return { ...out, state: { ...out.state, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }
