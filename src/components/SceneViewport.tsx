@@ -4,6 +4,7 @@ import { cotOf } from '../engine/babies';
 import { followSeason, setSeason, Snowfall, underRoof } from '../three/season';
 import { PetActors } from '../three/pets';
 import { HomeEffects } from '../three/homeEffects';
+import { TwoFingers } from '../three/twoFingers';
 import { WeatherFx, type WeatherFrame } from '../three/weatherFx';
 import { hasUmbrella, isFrosty, isHot, puddlesLeft, puddleSpots } from '../engine/weather';
 import { FindsLayer } from '../three/finds';
@@ -810,6 +811,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     controls.maxDistance = 26;
     controls.minPolarAngle = 0.22;
     controls.maxPolarAngle = Math.PI / 2.22;
+    // Fingers are read below (onPointerDown and moveCameraByTwo): here only mouse and trackpad
+    controls.touches = { ONE: null, TWO: null };
     controls.panSpeed = 1.0;
     controls.rotateSpeed = 0.78;
     controls.update();
@@ -1219,10 +1222,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const touchPoints = new Map<number, { x: number; y: number }>();
     let touchGestureMoved = false;
     let touchWasMulti = false;
-    let prevSingleTouch: { id: number; x: number; y: number } | null = null;
-    let prevTwoTouch: { dist: number; angle: number; midY: number } | null = null;
-    const _camOffset = new THREE.Vector3();
-    const _camSpherical = new THREE.Spherical();
+    /** `rest`: what is left of a two-finger gesture, moves the picture only after a clear pull */
+    let prevSingleTouch: { id: number; x: number; y: number; rest?: boolean } | null = null;
+    let prevTwoTouch: TwoFingers | null = null;
+    let twoTouchMoved = false;
     const _camRight = new THREE.Vector3();
 
     const readSortedTwoTouches = (): [
@@ -1237,11 +1240,42 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       ];
     };
 
+    const startTwoTouch = () => {
+      const pair = readSortedTwoTouches();
+      prevTwoTouch = pair && new TwoFingers(...pair);
+    };
+    const moveCameraByTwo = () => {
+      twoTouchMoved = false;
+      const pair = readSortedTwoTouches();
+      if (pair) prevTwoTouch?.move(...pair, camera, controls);
+    };
+
+    /** Forgets fingers whose lifting never got here: a screenshot, a message of the system, another app */
+    const forgetTouches = (keep?: number) => {
+      for (const id of [...touchPoints.keys()]) {
+        if (id === keep) continue;
+        touchPoints.delete(id);
+        activePointers.delete(id);
+      }
+      prevTwoTouch = null;
+      if (touchPoints.size === 0) {
+        prevSingleTouch = null;
+        controls.enabled = true;
+      }
+    };
+    const onTouchesLeft = (ev: TouchEvent) => {
+      if (ev.touches.length === 0 && touchPoints.size > 0) forgetTouches();
+    };
+    const onAway = () => {
+      clearPendingLongPress();
+      dragMove = null;
+      forgetTouches();
+      activePointers.clear();
+    };
+
     const clampCameraTarget = () => {
-      const minB = -1.5;
-      const maxB = 13.5;
-      const clampedX = Math.max(minB, Math.min(maxB, controls.target.x));
-      const clampedZ = Math.max(minB, Math.min(maxB, controls.target.z));
+      const clampedX = THREE.MathUtils.clamp(controls.target.x, LOT.minX, LOT.maxX);
+      const clampedZ = THREE.MathUtils.clamp(controls.target.z, LOT.minZ, LOT.maxZ);
       const dx = clampedX - controls.target.x;
       const dz = clampedZ - controls.target.z;
       if (dx !== 0 || dz !== 0) {
@@ -1733,6 +1767,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const sweepPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
     const onPointerDown = (ev: PointerEvent) => {
+      // The first finger of a new gesture: whatever else is still noted down has long been lifted
+      if (ev.pointerType === 'touch' && ev.isPrimary && touchPoints.size > 0) forgetTouches();
       activePointers.add(ev.pointerId);
       downX = ev.clientX;
       downY = ev.clientY;
@@ -1769,15 +1805,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             lineStroke = null;
             strokePreview.clear();
           }
-          const pair = readSortedTwoTouches();
-          if (pair) {
-            const [p1, p2] = pair;
-            prevTwoTouch = {
-              dist: Math.hypot(p2.x - p1.x, p2.y - p1.y),
-              angle: Math.atan2(p2.y - p1.y, p2.x - p1.x),
-              midY: (p1.y + p2.y) * 0.5,
-            };
-          }
+          startTwoTouch();
           return;
         }
       } else if (activePointers.size > 1) {
@@ -2228,56 +2256,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         touchPoints.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
 
         if (touchPoints.size >= 2) {
-          const pair = readSortedTwoTouches();
-          if (pair) {
-            const [p1, p2] = pair;
-            const curDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-            const curAngle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
-            const curMidY = (p1.y + p2.y) * 0.5;
-
-            if (prevTwoTouch) {
-              _camOffset.copy(camera.position).sub(controls.target);
-              _camSpherical.setFromVector3(_camOffset);
-
-              // 1. Pinch / Spread Zoom
-              let scale = 1;
-              if (prevTwoTouch.dist > 14 && curDist > 14) {
-                scale = prevTwoTouch.dist / curDist;
-                scale = Math.max(0.84, Math.min(1.18, scale));
-                _camSpherical.radius = Math.max(
-                  controls.minDistance,
-                  Math.min(controls.maxDistance, _camSpherical.radius * scale)
-                );
-              }
-
-              // 2. Two-finger Twist / Pivot Rotate around the house
-              let dAngle = curAngle - prevTwoTouch.angle;
-              while (dAngle > Math.PI) dAngle -= Math.PI * 2;
-              while (dAngle < -Math.PI) dAngle += Math.PI * 2;
-              if (Math.abs(dAngle) < 0.45) {
-                _camSpherical.theta += dAngle * 1.32;
-              }
-
-              // 3. Gentle two-finger vertical tilt when not heavily pinching
-              const dMidY = curMidY - prevTwoTouch.midY;
-              if (Math.abs(scale - 1) < 0.035 && Math.abs(dAngle) < 0.06) {
-                _camSpherical.phi = Math.max(
-                  controls.minPolarAngle,
-                  Math.min(controls.maxPolarAngle, _camSpherical.phi - dMidY * 0.0042)
-                );
-              }
-
-              _camOffset.setFromSpherical(_camSpherical);
-              camera.position.copy(controls.target).add(_camOffset);
-              camera.lookAt(controls.target);
-            }
-
-            prevTwoTouch = { dist: curDist, angle: curAngle, midY: curMidY };
-          }
+          twoTouchMoved = true;
           return;
         }
 
         if (touchPoints.size === 1 && prevSingleTouch && prevSingleTouch.id === ev.pointerId) {
+          if (prevSingleTouch.rest && Math.hypot(ev.clientX - prevSingleTouch.x, ev.clientY - prevSingleTouch.y) < 12) return;
+          if (prevSingleTouch.rest) prevSingleTouch = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
           const dx = ev.clientX - prevSingleTouch.x;
           const dy = ev.clientY - prevSingleTouch.y;
           const totalDist = Math.hypot(ev.clientX - downX, ev.clientY - downY);
@@ -2300,8 +2285,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             const downXDir = -_camRight.z;
             const downZDir = _camRight.x;
 
-            const moveX = (-dx * _camRight.x - dy * downXDir * 1.15) * worldPerPx;
-            const moveZ = (-dx * _camRight.z - dy * downZDir * 1.15) * worldPerPx;
+            // The ground stays under the finger, however steep the view
+            const slant = Math.min(2.2, camDist / Math.max(0.01, camera.position.y - controls.target.y));
+            const moveX = (-dx * _camRight.x - dy * downXDir * slant) * worldPerPx;
+            const moveZ = (-dx * _camRight.z - dy * downZDir * slant) * worldPerPx;
 
             controls.target.x += moveX;
             controls.target.z += moveZ;
@@ -2352,6 +2339,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
     const releaseTouchPointer = (ev: PointerEvent) => {
       if (ev.pointerType !== 'touch') return;
+      if (twoTouchMoved) moveCameraByTwo();
       touchPoints.delete(ev.pointerId);
       if (touchPoints.size === 0) {
         prevSingleTouch = null;
@@ -2360,18 +2348,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       } else if (touchPoints.size === 1) {
         // Transition smoothly back to remaining finger without any camera jump
         const [[remId, remPt]] = Array.from(touchPoints.entries());
-        prevSingleTouch = { id: remId, x: remPt.x, y: remPt.y };
+        prevSingleTouch = { id: remId, x: remPt.x, y: remPt.y, rest: true };
         prevTwoTouch = null;
       } else {
-        const pair = readSortedTwoTouches();
-        if (pair) {
-          const [p1, p2] = pair;
-          prevTwoTouch = {
-            dist: Math.hypot(p2.x - p1.x, p2.y - p1.y),
-            angle: Math.atan2(p2.y - p1.y, p2.x - p1.x),
-            midY: (p1.y + p2.y) * 0.5,
-          };
-        }
+        startTwoTouch();
       }
     };
 
@@ -2755,6 +2735,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointercancel', onPointerCancel);
+    // Pointer events come first, so by now every finger should be gone
+    window.addEventListener('touchend', onTouchesLeft);
+    window.addEventListener('touchcancel', onTouchesLeft);
+    window.addEventListener('blur', onAway);
+    document.addEventListener('visibilitychange', onAway);
 
     const onContextLost = (e: Event) => {
       e.preventDefault();
@@ -5662,6 +5647,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const dt = Math.min(Math.max((nowMs - prevMs) / 1000, 0), 0.12);
       prevMs = nowMs;
       const elapsed = (nowMs - startMs) / 1000;
+      if (twoTouchMoved) moveCameraByTwo();
       syncSceneFromProps(elapsed, dt);
       if (touchPoints.size === 0) {
         controls.update();
@@ -5703,6 +5689,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+      window.removeEventListener('touchend', onTouchesLeft);
+      window.removeEventListener('touchcancel', onTouchesLeft);
+      window.removeEventListener('blur', onAway);
+      document.removeEventListener('visibilitychange', onAway);
       controls.dispose();
       envTex.dispose();
       disposeComposer();
