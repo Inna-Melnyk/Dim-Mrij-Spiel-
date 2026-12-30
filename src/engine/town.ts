@@ -1,4 +1,4 @@
-import { ASPIRATIONS, CATALOG_MAP, WALL_STYLES } from '../data/catalog';
+import { ASPIRATIONS, CATALOG_MAP, itemOf, WALL_STYLES } from '../data/catalog';
 import { createInitialGameState } from '../data/content';
 import { buildLotYard } from '../data/yard';
 import { BOARDS, buildEmptyLot, buildReadyHome } from '../data/homes';
@@ -177,7 +177,7 @@ export function lotOwner(town: TownState, lotId: string): Household | undefined 
 const SECOND_HAND = 0.75;
 
 const worth = (items: PlacedFurniture[]) =>
-  items.reduce((sum, f) => sum + (CATALOG_MAP[f.catalogId]?.price ?? 0) * SECOND_HAND, 0);
+  items.reduce((sum, f) => sum + (itemOf(f)?.price ?? 0) * SECOND_HAND, 0);
 
 /** What a home brings when it is sold: the ground and everything standing on it, second-hand */
 export function homeValue(lot: TownLotDef, house: HouseLayout): number {

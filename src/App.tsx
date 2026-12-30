@@ -180,6 +180,9 @@ import { HousingDialog } from './components/HousingDialog';
 import { auth, googleProvider, isQuotaExceededError } from './firebase';
 import {
   CATALOG_MAP,
+  itemOf,
+  baseOf,
+  placedAs,
   FLOOR_STYLES,
   GARDEN_CROPS,
   MEAL_RECIPES,
@@ -1055,7 +1058,7 @@ export default function App() {
         const target = cur.house.furniture.find((f) => f.instanceId === selectedFurnitureId);
         if (target) {
           pushBuildSnapshot();
-          const item = CATALOG_MAP[target.catalogId];
+          const item = itemOf(target);
           const left = settlePools(cur.house.furniture, cur.house.furniture.filter((f) => f.instanceId !== target.instanceId));
           const refund = refundOf(target) + left.refund;
           soundEngine.playSell();
@@ -2011,7 +2014,7 @@ export default function App() {
               ...prev.house.furniture,
               {
                 instanceId: newId,
-                catalogId: item.id,
+                ...placedAs(item.id),
                 gridX,
                 gridZ,
                 rotation: spot.rotation,
@@ -2174,7 +2177,7 @@ export default function App() {
       setContextMenu(null);
       setBuildTool({
         kind: 'move',
-        catalogId: placed.catalogId,
+        catalogId: placed.variant ?? placed.catalogId,
         color: placed.color,
         rotation: placed.rotation,
         movingInstanceId: instanceId,
@@ -2245,7 +2248,7 @@ export default function App() {
         return;
       }
       pushBuildSnapshot();
-      const item = CATALOG_MAP[target.catalogId];
+      const item = itemOf(target);
       const left = settlePools(cur.house.furniture, cur.house.furniture.filter((f) => f.instanceId !== instanceId));
       const refund = refundOf(target) + left.refund;
       soundEngine.playSell();
@@ -2491,7 +2494,7 @@ export default function App() {
       const inWay = fresh.map((e) => taken.get(`${e.orientation}_${e.x}_${e.z}`)).find(Boolean);
       if (inWay) {
         fresh = fresh.filter((e) => !taken.has(`${e.orientation}_${e.x}_${e.z}`));
-        pushToast('Стіна не пройде крізь меблі', `Спершу пересуньте: ${CATALOG_MAP[inWay.catalogId]?.name ?? 'меблі'}`, 'warning');
+        pushToast('Стіна не пройде крізь меблі', `Спершу пересуньте: ${itemOf(inWay)?.name ?? 'меблі'}`, 'warning');
       }
       if (fresh.length === 0) return;
       const affordable = Math.min(fresh.length, Math.floor(cur.money / 30));
@@ -2762,7 +2765,7 @@ export default function App() {
 
       const inWay = existing ? undefined : edgesTaken(stateRef.current.house).get(id);
       if (inWay) {
-        pushToast('Стіна не пройде крізь меблі', `Спершу пересуньте: ${CATALOG_MAP[inWay.catalogId]?.name ?? 'меблі'}`, 'warning');
+        pushToast('Стіна не пройде крізь меблі', `Спершу пересуньте: ${itemOf(inWay)?.name ?? 'меблі'}`, 'warning');
         return;
       }
 
@@ -3060,7 +3063,7 @@ export default function App() {
       const curHouse = getActiveHouse(stateRef.current);
       const placed = curHouse.furniture.find((f) => f.instanceId === instanceId);
       if (!placed) return;
-      const item = CATALOG_MAP[placed.catalogId];
+      const item = itemOf(placed);
       if (!item) return;
 
       soundEngine.playTap();
@@ -3555,7 +3558,7 @@ export default function App() {
     soundEngine.playTap();
     setBuildTool({
       kind: 'move',
-      catalogId: selectedFurniture.catalogId,
+      catalogId: selectedFurniture.variant ?? selectedFurniture.catalogId,
       color: selectedFurniture.color,
       rotation: selectedFurniture.rotation,
       movingInstanceId: selectedFurniture.instanceId,
@@ -4283,7 +4286,7 @@ export default function App() {
 
   const handleRemoveFloor = () => {
     const { house, things, refund } = removeSecondFloor(state.house);
-    const back = refund + things.reduce((sum, f) => sum + Math.round((CATALOG_MAP[f.catalogId]?.price ?? 0) / 2), 0);
+    const back = refund + things.reduce((sum, f) => sum + Math.round((itemOf(f)?.price ?? 0) / 2), 0);
     pushBuildSnapshot();
     soundEngine.playSell();
     setState((prev) => ({
@@ -4341,7 +4344,7 @@ export default function App() {
       return;
     }
     pushBuildSnapshot();
-    const item = CATALOG_MAP[selectedFurniture.catalogId];
+    const item = itemOf(selectedFurniture);
     const left = settlePools(state.house.furniture, state.house.furniture.filter((f) => f.instanceId !== selectedFurniture.instanceId));
     const refund = refundOf(selectedFurniture) + left.refund;
     soundEngine.playSell();
@@ -4802,13 +4805,13 @@ export default function App() {
     const list: ScenePin[] = [];
     for (const f of state.house.furniture) {
       if (state.fire?.furnitureId === f.instanceId) list.push(at(f, '🔥', 'Пожежа', 2.1, true));
-      else if (f.broken) list.push(at(f, '🔧', `Не працює: ${CATALOG_MAP[f.catalogId]?.name ?? ''}`, 1.5));
-      else if (state.bills?.due && CATALOG_MAP[f.catalogId]?.isMailbox) list.push(at(f, '🧾', 'Рахунок до сплати', 1.4, Boolean(state.bills.powerOff)));
+      else if (f.broken) list.push(at(f, '🔧', `Не працює: ${itemOf(f)?.name ?? ''}`, 1.5));
+      else if (state.bills?.due && itemOf(f)?.isMailbox) list.push(at(f, '🧾', 'Рахунок до сплати', 1.4, Boolean(state.bills.powerOff)));
     }
     // First steps: where to tap
     const target = guidePin(guide, mode);
     if (target === 'fridge') {
-      const fridge = state.house.furniture.find((f) => CATALOG_MAP[f.catalogId]?.isFridge);
+      const fridge = state.house.furniture.find((f) => itemOf(f)?.isFridge);
       if (fridge) list.push(at(fridge, '👆', 'Торкніться холодильника', 2.2));
     }
     const other = target === 'person' && state.sims.find((s) => s.id !== state.selectedSimId && !s.isVisitor && !awayPlace(s));
@@ -5223,7 +5226,7 @@ export default function App() {
           contextMenu.kind === 'furniture' && contextMenu.furnitureId
             ? activeHouse.furniture.find((f) => f.instanceId === contextMenu.furnitureId)
             : undefined;
-        const liveItem = liveFurn ? CATALOG_MAP[liveFurn.catalogId] : undefined;
+        const liveItem = liveFurn ? itemOf(liveFurn) : undefined;
         const liveTargetSim =
           contextMenu.kind === 'sim' && contextMenu.targetSimId
             ? state.sims.find((s) => s.id === contextMenu.targetSimId)

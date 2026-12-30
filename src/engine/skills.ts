@@ -1,4 +1,4 @@
-import { CAREERS, CATALOG_MAP, SKILL_META } from '../data/catalog';
+import { CAREERS, CATALOG_MAP, itemOf, SKILL_META } from '../data/catalog';
 import { TRAITS } from '../data/traits';
 import { SKILL_GUIDE, WRITING_MAP, WRITING_SITTING, WritingKind } from '../data/skills';
 import type { GameState, HouseLayout, PlacedFurniture, SimAction, SimCharacter, SimEmotionId, SimSkills, SkillKey } from '../types/game';
@@ -195,7 +195,7 @@ const BREAKABLE =
 const COMFORTABLE = /^bed_|sofa|loveseat|armchair|chair|pouf|bathtub|shower|tv_|computer|speaker|piano|treadmill|lounger|swing|fireplace/;
 
 export const craftPrice = (kind: CraftKind, f: PlacedFurniture): number => {
-  const price = CATALOG_MAP[f.catalogId]?.price ?? 0;
+  const price = itemOf(f)?.price ?? 0;
   const share = { upkeep: 0, sturdy: 0.1, comfy: 0.15, perfect: 0.2 }[kind];
   return kind === 'upkeep' ? 0 : 20 + Math.round((price * share) / 5) * 5;
 };
@@ -220,7 +220,7 @@ export function craftAction(kind: CraftKind, house: HouseLayout, f: PlacedFurnit
   const spot = findWalkableInteractionSpot(house, f, sim.x, sim.z);
   return {
     id: `craft_${Date.now()}`,
-    label: `${CRAFTS[kind].label}: ${CATALOG_MAP[f.catalogId]?.name ?? 'річ'}`,
+    label: `${CRAFTS[kind].label}: ${itemOf(f)?.name ?? 'річ'}`,
     furnitureId: f.instanceId,
     craft: kind,
     targetX: spot.x,
@@ -398,7 +398,7 @@ export function skillsStep(prev: GameState, res: SimulationStepResult, dt: numbe
         house = { ...house, furniture: house.furniture.map((x) => (x === f ? { ...x, ...better } : x)) };
         events.push({
           title: `${CRAFTS[done.craft].label}: готово`,
-          subtitle: `${CATALOG_MAP[f.catalogId]?.name ?? ''}${cost ? ` · матеріали §${cost}` : ''}`,
+          subtitle: `${itemOf(f)?.name ?? ''}${cost ? ` · матеріали §${cost}` : ''}`,
           kind: 'success',
         });
       }

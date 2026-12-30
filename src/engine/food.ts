@@ -1,4 +1,5 @@
 /** What is eaten: choice of dishes, favourites, food left on the table and in the fridge. */
+import { mealTable } from './tables';
 import { freshHours } from '../data/quality';
 import { CATALOG_MAP } from '../data/catalog';
 import { MEAL_RECIPES, recipeOf, type MealRecipeDef } from '../data/recipes';
@@ -88,7 +89,7 @@ export function leftoverActions(house: HouseLayout, fridge: PlacedFurniture, mea
   const chainId = `leftover_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
   const at = findWalkableInteractionSpot(house, fridge, s.x, s.z);
   const table =
-    house.furniture.find((f) => CATALOG_MAP[f.catalogId]?.isDiningSurface) ??
+    mealTable(house) ??
     house.furniture.find((f) => /^(kitchen_counter|kitchen_island|sofa_|armchair)/.test(f.catalogId));
   const seat = table ? findWalkableInteractionSpot(house, table, s.x, s.z) : at;
   const base = { chainId, elapsedSec: 0, recipeId: meal.recipeId, carryProp: 'plate' as const, carryColor: meal.color, leftover: { ...meal, servingsLeft: 1 } };

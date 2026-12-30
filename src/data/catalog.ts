@@ -1,3 +1,4 @@
+import { VARIANTS, variantItem } from './variants';
 import { EXTRA_FURNITURE } from './catalogExtra';
 import { MORE_INTERACTIONS, MORE_SOCIAL_INTERACTIONS } from './interactionsExtra';
 import {
@@ -30,6 +31,7 @@ import {
   SkillKey,
   SocialInteractionDef,
   WallStyle,
+  PlacedFurniture,
 } from '../types/game';
 
 export const NEED_META: Record<NeedKey, { label: string; color: string; lowWarning: string }> = {
@@ -2394,6 +2396,20 @@ for (const item of FURNITURE_CATALOG) {
   if (more) item.interactions = [...item.interactions, ...more];
 }
 
+for (const x of VARIANTS) {
+  const base = FURNITURE_CATALOG.find((item) => item.id === x.base);
+  if (base) FURNITURE_CATALOG.push(variantItem(x, base));
+}
+
 export const CATALOG_MAP: Record<string, FurnitureCatalogItem> = Object.fromEntries(
   FURNITURE_CATALOG.map((item) => [item.id, item])
 );
+
+/** The catalog entry of a placed piece: name, price and colours of its own model */
+export const itemOf = (f: Pick<PlacedFurniture, 'catalogId' | 'variant'>): FurnitureCatalogItem | undefined =>
+  CATALOG_MAP[f.variant ?? f.catalogId] ?? CATALOG_MAP[f.catalogId];
+/** The piece whose size and use an entry has */
+export const baseOf = (id: string): string => CATALOG_MAP[id]?.variantOf ?? id;
+/** How a bought entry is written down in the house */
+export const placedAs = (id: string): Pick<PlacedFurniture, 'catalogId' | 'variant'> =>
+  CATALOG_MAP[id]?.variantOf ? { catalogId: CATALOG_MAP[id].variantOf!, variant: id } : { catalogId: id };

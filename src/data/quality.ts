@@ -1,5 +1,6 @@
 import type { FurnitureCatalogItem, PlacedFurniture, SimAction, SimNeeds } from '../types/game';
 import { CATALOG_MAP } from './catalog';
+import { VARIANTS } from './variants';
 
 /**
  * How good a thing is at what it is for, 1..10. Five is ordinary: a bed with 10 gives the same rest in
@@ -51,6 +52,13 @@ export const RATINGS: Record<string, Ratings> = {
   dining_table_long: { comfort: 5, social: 6 },
   cafe_table: { comfort: 4, social: 4 },
   cafe_set: { comfort: 4, social: 5 },
+  table_round: { comfort: 5, social: 6 },
+  table_round_big: { comfort: 6, social: 9 },
+  table_square: { comfort: 4, social: 5 },
+  table_rect: { comfort: 5, social: 6 },
+  table_rect_long: { comfort: 6, social: 8 },
+  table_marble: { comfort: 8, social: 8, decor: 4 },
+  table_glass: { comfort: 6, social: 6, decor: 3 },
   picnic_table: { comfort: 3, social: 5 },
   patio_table: { comfort: 6, social: 6 },
   // Kitchen
@@ -147,8 +155,10 @@ export const RATINGS: Record<string, Ratings> = {
   find_case: { decor: 5 },
 };
 
+for (const x of VARIANTS) RATINGS[x.id] = x.ratings;
+
 const EMPTY: Ratings = {};
-export const ratingsOf = (f?: Pick<PlacedFurniture, 'catalogId'>): Ratings => (f && RATINGS[f.catalogId]) || EMPTY;
+export const ratingsOf = (f?: Pick<PlacedFurniture, 'catalogId' | 'variant'>): Ratings => (f && (RATINGS[f.variant ?? f.catalogId] ?? RATINGS[f.catalogId])) || EMPTY;
 
 /** 3 → ×0.86, 5 → ×1, 8 → ×1.21, 10 → ×1.35 */
 export const speedOf = (rating?: number): number => (rating ? 0.65 + 0.07 * rating : 1);
@@ -186,7 +196,7 @@ export function workPace(action: SimAction, f?: PlacedFurniture): number {
 }
 
 /** Hours the leftovers keep: 72 in an ordinary good fridge, five days in the best */
-export const freshHours = (f?: Pick<PlacedFurniture, 'catalogId'>): number => 12 * (ratingsOf(f).fresh ?? 6);
+export const freshHours = (f?: Pick<PlacedFurniture, 'catalogId' | 'variant'>): number => 12 * (ratingsOf(f).fresh ?? 6);
 
 const NEAR = 4;
 const MOST = 25;

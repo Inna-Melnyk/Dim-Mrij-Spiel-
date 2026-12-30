@@ -1,3 +1,4 @@
+import { chairsAt, isTable } from './tables';
 import { CATALOG_MAP } from '../data/catalog';
 import { HouseLayout, PlacedFurniture } from '../types/game';
 import { flat, hasUpper, isUp, lotAt, onStairs, stairsOf, UP_DX, upperFloor, type Stairs } from './levels';
@@ -183,7 +184,10 @@ export function reachableFrom(house: HouseLayout, x: number, z: number): Set<str
 export function reachesFurniture(house: HouseLayout, placed: PlacedFurniture, cells: Set<string>): boolean {
   if (CATALOG_MAP[placed.catalogId]?.isWalkable) return cellsOf(placed).some((c) => cells.has(`${c.x},${c.z}`));
   const at = findWalkableInteractionSpot(house, placed, undefined, undefined, cells);
-  return cells.has(`${Math.floor(at.x)},${Math.floor(at.z)}`);
+  if (cells.has(`${Math.floor(at.x)},${Math.floor(at.z)}`)) return true;
+  // Chairs all around a table: whoever gets to a chair gets to the table
+  const chairs = isTable(placed.catalogId) ? chairsAt(house.furniture, placed.instanceId) : [];
+  return chairs.some((id) => reachesFurniture(house, house.furniture.find((f) => f.instanceId === id)!, cells));
 }
 
 /** The nearest free cell that can be reached from `from` without crossing a wall or leaving through a door. */

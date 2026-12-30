@@ -42,6 +42,13 @@ const item = (
 
 const admire = (label = 'Помилуватися') => act('admire_' + label.length, label, 3, { comfort: 10, fun: 6 }, 'idle');
 
+/** What people do at a table with chairs around */
+const tableActs = () => [
+  act('board_game', 'Настільна гра', 6, { fun: 32, social: 20 }, 'sit', { skillGain: { skill: 'logic', xp: 28 } }),
+  act('tea_break', 'Випити чаю', 4, { comfort: 14, fun: 8, hunger: 6 }, 'sit'),
+  act('family_talk', 'Поговорити', 5, { social: 18, fun: 8 }, 'talk'),
+];
+
 export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('stairs_classic', 'Сходи класичні', 'living', 620, ['#a9713f', '#5c3a21', '#d6b48a', '#e7e5e4', '#334155'], 'Ведуть на другий поверх. Білі балясини, дерев’яні сходинки.', [], [1, 3]),
   item('stairs_modern', 'Сходи сучасні', 'living', 880, ['#d6b48a', '#a9713f', '#5c3a21', '#f1f5f9', '#1f2937'], 'Ведуть на другий поверх. Легкі сходинки на темному металі.', [], [1, 3]),
@@ -106,7 +113,7 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   ]),
   item('cafe_table', 'Круглий столик на двох', 'kitchen', 180, ['#f1f5f9', '#b8844c', '#334155'], 'Невеликий круглий стіл для кави вдвох.', [
     act('tea_break', 'Випити чаю', 4, { comfort: 14, fun: 8, hunger: 6 }, 'idle'),
-  ]),
+  ], [1, 1], { isDiningSurface: true }),
   item('kitchen_tall_cabinet', 'Шафа-пенал', 'kitchen', 220, ['#f1f5f9', '#b8844c', '#2f6f5e', '#334155'], 'Висока кухонна шафа для запасів.', [
     act('tidy_pantry', 'Розкласти продукти', 4, { comfort: 8, fun: 2 }, 'idle', { skillGain: { skill: 'cooking', xp: 8 } }),
   ]),
@@ -115,7 +122,15 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   ]),
   item('dining_table_long', 'Довгий обідній стіл', 'kitchen', 420, ['#b8844c', '#5c3a21', '#f1f5f9'], 'Великий стіл для всієї родини та гостей.', [
     act('family_talk', 'Поговорити', 5, { social: 18, fun: 8 }, 'talk'),
-  ], [2, 1]),
+  ], [2, 1], { isDiningSurface: true }),
+  // Tables without chairs: any chair that stands beside them is moved up to the table
+  item('table_square', 'Квадратний стіл', 'kitchen', 120, ['#b8844c', '#5c3a21', '#f1f5f9', '#334155'], 'На чотирьох: по стільцю з кожного боку.', tableActs(), [1, 1], { isDiningSurface: true }),
+  item('table_round', 'Круглий стіл', 'kitchen', 170, ['#b8844c', '#f1f5f9', '#5c3a21', '#334155'], 'На чотирьох: по стільцю з кожного боку.', tableActs(), [1, 1], { isDiningSurface: true }),
+  item('table_glass', 'Скляний круглий стіл', 'kitchen', 330, ['#d4a94e', '#1f2937', '#cbd5e1'], 'Прозора стільниця на золотій основі. На чотирьох.', tableActs(), [1, 1], { isDiningSurface: true }),
+  item('table_rect', 'Прямокутний стіл', 'kitchen', 260, ['#b8844c', '#5c3a21', '#f1f5f9', '#d6b48a', '#334155'], 'На шістьох: два стільці вздовж кожного боку й по одному з торців.', tableActs(), [2, 1], { isDiningSurface: true }),
+  item('table_rect_long', 'Довгий стіл «Родина»', 'kitchen', 480, ['#8a5a34', '#b8844c', '#f1f5f9', '#334155'], 'На вісьмох: вистачить місця всім гостям.', tableActs(), [3, 1], { isDiningSurface: true }),
+  item('table_round_big', 'Великий круглий стіл', 'kitchen', 560, ['#b8844c', '#f1f5f9', '#5c3a21', '#334155'], 'До восьми стільців навколо, усі бачать одне одного.', tableActs(), [2, 2], { isDiningSurface: true }),
+  item('table_marble', 'Мармуровий стіл «Палац»', 'kitchen', 1150, ['#f1f5f9', '#334155', '#dcd3c4'], 'Мармур і золоті опори. На шістьох.', tableActs(), [2, 1], { isDiningSurface: true }),
 
   // ---- Bedroom ----
   item('nightstand_simple', 'Проста тумбочка', 'bedroom', 70, ['#b8844c', '#f1f5f9', '#5c3a21', '#94a3b8'], 'Тумбочка з шухлядою біля ліжка.', [admire('Покласти телефон')]),

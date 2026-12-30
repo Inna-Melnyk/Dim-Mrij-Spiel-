@@ -1,4 +1,5 @@
-import { CATALOG_MAP } from '../data/catalog';
+import { faceTable } from './tables';
+import { CATALOG_MAP, itemOf } from '../data/catalog';
 import { HouseLayout, PlacedFurniture, PoolShape } from '../types/game';
 
 /**
@@ -116,8 +117,8 @@ export function snapToPool(
   rotation: Rot,
   fits: (x: number, z: number, r: Rot) => boolean
 ): { x: number; z: number; rotation: Rot } {
-  const asked = { x: gridX, z: gridZ, rotation };
-  if (!POOL_EDGE_IDS.has(catalogId)) return asked;
+  const asked = { x: gridX, z: gridZ, rotation: faceTable(house, catalogId, gridX, gridZ, rotation) };
+  if (!POOL_EDGE_IDS.has(catalogId)) return asked.rotation !== rotation && !fits(gridX, gridZ, asked.rotation) ? { ...asked, rotation } : asked;
   const water = waterCells(house);
   const long = CATALOG_MAP[catalogId]?.depth ?? 1;
   let best = asked;
@@ -155,7 +156,7 @@ export function turnShape(shape: PoolShape, delta: -1 | 1): PoolShape {
 
 export function priceOf(pf: PlacedFurniture): number {
   if (pf.catalogId === POOL_ID && pf.pool) return Object.keys(pf.pool).length * POOL_CELL_PRICE;
-  return CATALOG_MAP[pf.catalogId]?.price ?? 0;
+  return itemOf(pf)?.price ?? 0;
 }
 export const refundOf = (pf: PlacedFurniture) => (CATALOG_MAP[pf.catalogId] ? Math.round(priceOf(pf) * 0.75) : 50);
 

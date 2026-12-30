@@ -64,6 +64,7 @@ import { applyFace, bearingOf, FaceState } from '../three/simFace';
 import { sceneSound } from '../audio/sceneSound';
 import { soundEngine } from '../audio/soundEngine';
 import { seasonOf } from '../engine/seasons';
+import { tuckOf } from '../engine/tables';
 import { cellsOf, isPoolThing, isWater, LAKE_ID, POOL_CELL_PRICE, POOL_ID, poolOf, shapeOf, snapToPool, strokeCells, waterCells, type PoolStroke } from '../engine/pool';
 import { buildMattress, flatGeometry, outlineOf, Splashes, tickPool, WATER_Y, type PoolCorner } from '../three/poolModel';
 import { kidSlidePlace } from '../three/venueModels';
@@ -75,7 +76,7 @@ import { climbOut, POOL_KINDS, poolPlace, startTrip, type PoolPlace, type Trip }
 import { getUiPrefs } from '../ui/uiPrefs';
 import { createRoomLightMask } from '../three/roomLightMask';
 import { ALWAYS_ON_AT_NIGHT_IDS, FIRE_IDS, FIREPLACE_IDS, POOL_LIGHT_IDS, SWITCHABLE_LIGHT_IDS } from '../data/lighting';
-import { CATALOG_MAP, FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
+import { CATALOG_MAP, baseOf, FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
 import { faceAt, freeFaces, sortPictures, sourceArt } from '../engine/gallery';
 import type { PictureSource, WallFace } from '../engine/gallery';
 import type { Practising } from '../engine/skills';
@@ -145,6 +146,9 @@ import {
   WallDisplayMode,
   WeatherType,
 } from '../types/game';
+
+/** Pieces that move up to a table (engine/tables.ts) */
+const CHAIR_LIKE = /^(dining_chair|bar_stool)$/;
 
 export interface BuildToolState {
   kind: 'select' | 'move' | 'delete' | 'furniture' | 'floor' | 'wall' | 'wall_paint' | 'roof' | 'pool';
@@ -3949,7 +3953,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const hasMail =
           pf.catalogId === 'mailbox' && hasMailWaiting(pf.lastMailDay, p.day ?? 1, p.timeOfDay);
         const frozen = pf.catalogId === LAKE_ID && seasonOf(p.day ?? 1) === 'winter';
-        const sig = `${frozen ? 'ice|' : ''}${pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}${pf.catalogId === 'find_case' ? p.treasures?.join() : ''}${pf.pool ? `|${Object.entries(pf.pool).join(';')}` : ''}`;
+        const sig = `${frozen ? 'ice|' : ''}${pf.variant ?? pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}${pf.catalogId === 'find_case' ? p.treasures?.join() : ''}${pf.pool ? `|${Object.entries(pf.pool).join(';')}` : ''}`;
+        const tuck = tuckOf(p.house.furniture, pf);
         let existing = so.furnitureMap.get(pf.instanceId);
         if (!existing || existing.sig !== sig) {
           if (existing) {
@@ -3957,7 +3962,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             disposeObject3D(existing.group);
           }
           const model = buildFurnitureModel(
-            pf.catalogId,
+            pf.variant ?? pf.catalogId,
             pf.color,
             so.maxAniso,
             {
@@ -3981,6 +3986,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           (isUp(pf.gridX) ? furnitureUp : furnitureGroup).add(model);
           existing = { sig, group: model };
           so.furnitureMap.set(pf.instanceId, existing);
+        }
+        if (CHAIR_LIKE.test(pf.catalogId)) {
+          existing.group.position.x = pf.gridX + 0.5 + (tuck?.x ?? 0);
+          existing.group.position.z = pf.gridZ + 0.5 + (tuck?.z ?? 0);
+          existing.group.rotation.y = (pf.rotation * Math.PI) / 2 + (tuck?.rot ?? 0);
         }
         // Keep furniture ALWAYS visible! When moving, only hide original if hovering over a DIFFERENT cell
         const movingOrig = movingId
@@ -4024,12 +4034,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         effectiveGhostCell;
 
       if (isGhostActive && p.buildTool.catalogId && effectiveGhostCell) {
-        const ghostId = p.buildTool.catalogId;
+        const ghostId = baseOf(p.buildTool.catalogId);
         const fits = (x: number, z: number, r: 0 | 1 | 2 | 3) => canPlaceFurniture(p.house, ghostId, x, z, r, p.buildTool.movingInstanceId);
         const spot = snapToPool(p.house, ghostId, effectiveGhostCell.x, effectiveGhostCell.z, p.buildTool.rotation, fits);
         const ghostPool = ghostId === POOL_ID && movingTargetObj ? shapeOf(movingTargetObj) : undefined;
         const valid = fits(spot.x, spot.z, spot.rotation);
-        const gSig = `${ghostId}|${spot.rotation}|${valid}|${ghostPool ? movingId : ''}`;
+        const gSig = `${p.buildTool.catalogId}|${spot.rotation}|${valid}|${ghostPool ? movingId : ''}`;
         if (gSig !== so.ghostSig) {
           so.ghostSig = gSig;
           while (ghostGroup.children.length > 0) {
@@ -4395,9 +4405,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           rotOffset: number
         ) => {
           const fp = getFurnitureFootprint(furn.catalogId, furn.gridX, furn.gridZ, furn.rotation);
-          const cx = furn.gridX + fp.w / 2;
-          const cz = furn.gridZ + fp.d / 2;
-          const fRot = (furn.rotation * Math.PI) / 2;
+          const tuck = tuckOf(p.house.furniture, furn);
+          const cx = furn.gridX + fp.w / 2 + (tuck?.x ?? 0);
+          const cz = furn.gridZ + fp.d / 2 + (tuck?.z ?? 0);
+          const fRot = (furn.rotation * Math.PI) / 2 + (tuck?.rot ?? 0);
           const cosR = Math.cos(fRot);
           const sinR = Math.sin(fRot);
           posX = cx + lx * cosR + lz * sinR;

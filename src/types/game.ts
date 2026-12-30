@@ -879,6 +879,8 @@ export interface FurnitureCatalogItem {
   interactions: FurnitureInteraction[];
   packId?: string;
   eventRewardId?: string;
+  /** Another model of this piece (data/variants.ts) */
+  variantOf?: string;
   isEasel?: boolean;
   isGardenBed?: boolean;
   isComputer?: boolean;
@@ -940,6 +942,8 @@ export interface PlacedFurniture {
   serviced?: number;
   instanceId: string;
   catalogId: string;
+  /** Which model of `catalogId` it is (data/variants.ts); the plain one if missing */
+  variant?: string;
   gridX: number; // integer cell 0..11
   gridZ: number; // integer cell 0..11
   rotation: 0 | 1 | 2 | 3; // multiples of 90 deg

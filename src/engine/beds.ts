@@ -1,5 +1,5 @@
 /** Who sleeps where: every bed has its places, small beds are for toddlers, the others from school age on. */
-import { CATALOG_MAP } from '../data/catalog';
+import { CATALOG_MAP, itemOf } from '../data/catalog';
 import type { GameState, HouseLayout, PlacedFurniture, SimCharacter } from '../types/game';
 import { cotOf } from './babies';
 import { cancelSimCurrentAction, canPlaceFurniture, findPathOrStay, getEnclosedIndoorCells, getFurnitureFootprint, type SimulationStepResult } from './gameLogic';
@@ -95,7 +95,7 @@ function clearWay(house: HouseLayout, barred: PlacedFurniture[]): { house: House
   const at = freePlaceFor(rest, f.catalogId, { x: f.gridX, z: f.gridZ }, getEnclosedIndoorCells(house).has(`${f.gridX},${f.gridZ}`));
   if (!at || (at.x === f.gridX && at.z === f.gridZ)) return null;
   const furniture = house.furniture.map((o) => (o === f ? { ...f, gridX: at.x, gridZ: at.z, rotation: at.rotation } : o));
-  return { house: { ...house, furniture }, name: CATALOG_MAP[f.catalogId]?.name ?? '' };
+  return { house: { ...house, furniture }, name: itemOf(f)?.name ?? '' };
 }
 
 /** Sends surplus sleepers away, gives toddlers their bed and says when furniture bars the way */
@@ -124,7 +124,7 @@ export function bedStep(prev: GameState, res: SimulationStepResult): SimulationS
 
   // --- Things nobody can get to ---
   let barred = barredIn(house);
-  const namesOf = (list: PlacedFurniture[]) => [...new Set(list.map((f) => CATALOG_MAP[f.catalogId]!.name))].sort().join(', ');
+  const namesOf = (list: PlacedFurniture[]) => [...new Set(list.map((f) => itemOf(f)!.name))].sort().join(', ');
   // Tried once for every new muddle
   const moved = namesOf(barred) !== (state.barredNote ?? '') && barred.some((f) => VITAL.test(f.catalogId)) ? clearWay(house, barred) : null;
   if (moved) {
