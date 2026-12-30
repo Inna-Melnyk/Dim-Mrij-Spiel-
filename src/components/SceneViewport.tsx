@@ -61,6 +61,7 @@ class AoVisibilityPass extends Pass {
   }
 }
 import { applyFace, bearingOf, FaceState } from '../three/simFace';
+import { BURST_S, mannerOf, type Burst } from '../three/simFeelings';
 import { sceneSound } from '../audio/sceneSound';
 import { soundEngine } from '../audio/soundEngine';
 import { seasonOf } from '../engine/seasons';
@@ -610,7 +611,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         /** What is worn, what would be better and for how long already */
         clothes: Clothes;
         rig: SimRig;
-        face?: FaceState;
+        felt?: { levels: number; mood: ReturnType<typeof getSimEmotion>['id']; at: number };
+    burst?: { kind: Burst; since: number; waited?: number };
+    face?: FaceState;
         vx: number;
         vy: number;
         vz: number;
@@ -4293,14 +4296,14 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const riddenIds = new Set<string>();
       const easelTurn = new Map<string, number>();
       // Who is being talked to, hugged…: they answer with their own movement
-      const reactions = new Map<string, { kind: Kind; from: string }>();
+      const reactions = new Map<string, { kind: Kind; from: string; manner?: string }>();
       for (const s of p.sims) {
         const act = s.currentAction;
         const to = act?.socialPayload?.targetSimId;
         if (!act || !to || (s.path?.length ?? 0) > 0) continue;
         const k = kindOf({ id: act.id, animation: act.animation, hobbyKind: act.hobbyKind, socialId: act.socialPayload?.defId ?? act.id }, undefined);
         const back: Kind = /^(hug|kiss|slowdance|dance)$/.test(k) ? k : k === 'argue' ? 'defend' : k === 'backrub' ? 'relaxing' : 'listen';
-        reactions.set(to, { kind: back, from: s.id });
+        reactions.set(to, { kind: back, from: s.id, manner: mannerOf(act.socialPayload?.defId ?? act.id, true) });
       }
       const activeBabyCareByBabyId = new Map<
         string,
@@ -4860,19 +4863,23 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
         }
 
+        // How this conversation goes, or how it is taken
+        const feels = !isBabyStage && sim.appearance.ageGroup !== 'toddler';
+        const talk = sim.currentAction?.socialPayload;
+        const manner = !feels || isMoving ? undefined : reaction ? reaction.manner : talk ? mannerOf(talk.defId ?? sim.currentAction!.id, false) : undefined;
         // Friends come close for a hug or a kiss
         if (!isMoving && (kind === 'snowball' || kind === 'waterball')) {
           const mate = p.sims.find((o) => o.id === sim.currentAction?.targetSimId);
           if (mate) rotY = Math.atan2(mate.x - sim.x, mate.z - sim.z);
         }
-        const partner = !isMoving && /^(hug|kiss|backrub|slowdance|vows)$/.test(kind) ? p.sims.find((o) => o.id === partnerId) : undefined;
+        const partner = !isMoving && (/^(hug|kiss|backrub|slowdance|vows)$/.test(kind) || ((kind === 'talk' || kind === 'listen') && (manner === 'unload' || manner === 'console'))) ? p.sims.find((o) => o.id === partnerId) : undefined;
         if (partner) {
           const dx = partner.x - sim.x;
           const dz = partner.z - sim.z;
           const d = Math.hypot(dx, dz);
           if (d > 0.05 && d < 2) {
             const small = partner.appearance.ageGroup === 'toddler' || partner.appearance.ageGroup === 'child';
-            const want = kind === 'hug' ? (small ? 0.36 : 0.3) : kind === 'vows' ? 0.66 : 0.38;
+            const want = kind === 'hug' ? (manner && !(since > 6 && /^(sorry|forgive)$/.test(manner)) ? (/^(feelbelly|tender)$/.test(manner) ? 0.68 : 0.8) : small ? 0.36 : 0.3) : kind === 'talk' ? 0.62 : kind === 'vows' ? 0.66 : 0.38;
             // The one who does it walks up; two of them share the way
             const step = Math.max(0, d - want) * (reaction ? 0 : together ? 0.5 : 1);
             posX += (dx / d) * step;
@@ -5172,7 +5179,26 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             unhappy: (isBabyStage || little) && !activeBabyCare && sim.currentAction?.hobbyKind !== 'toddler_lesson' && Math.min(sim.needs.hunger, sim.needs.hygiene, sim.needs.energy, sim.needs.social) < 35,
           });
         }
+        const emo = getSimEmotion(sim, simHoursNow);
+        // A new skill level or a sudden change of mood shows at once
+        const levels = Object.values(sim.skills).reduce((n, k) => n + (k?.level ?? 1), 0);
+        const was = entry.felt;
+        if (was && feels && !isSimSleeping && rig.root.visible) {
+          if (levels > was.levels) entry.burst = { kind: 'win', since: 0 };
+          else if (emo.id !== was.mood && !entry.burst && elapsed - was.at > 6) entry.burst = { kind: emo.id, since: 0 };
+        }
+        if (!was || was.levels !== levels || was.mood !== emo.id) entry.felt = { levels, mood: emo.id, at: elapsed };
+        if (entry.burst) {
+          // Waits a little for free hands
+          if (kind === 'idle' || entry.burst.since >= 0.001) entry.burst.since += safeDt;
+          else entry.burst.waited = (entry.burst.waited ?? 0) + safeDt;
+          if (entry.burst.since > BURST_S || (entry.burst.waited ?? 0) > 12 || !feels) entry.burst = undefined;
+        }
         const pose = poseFor(kind, {
+          manner,
+          feel: feels ? emo.id : undefined,
+          urge: !feels || sim.isVisitor ? undefined : sim.needs.bladder < 18 ? 'toilet' : sim.needs.energy < 25 ? 'tired' : sim.needs.hunger < 25 ? 'hungry' : undefined,
+          burst: entry.burst && entry.burst.since > 0 ? { kind: entry.burst.kind, u: entry.burst.since / BURST_S } : undefined,
           ail,
           t: water && poolT ? poolT : elapsed,
           phase: throwPhase ?? water?.phase,
@@ -5192,7 +5218,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           canvas: canvasY,
           other: partner ? (AGE_SCALE[partner.appearance.ageGroup ?? ''] ?? 1) / simHeightScale : 1,
           toddlerWalk: sim.toddlerSkills?.walking?.level ?? 1,
-          mood: isBabyStage || sim.appearance.ageGroup === 'toddler' ? undefined : bearingOf(getSimEmotion(sim, simHoursNow).id, sim.traits, sim.needs.energy),
+          mood: isBabyStage || sim.appearance.ageGroup === 'toddler' ? undefined : bearingOf(emo.id, sim.traits, sim.needs.energy),
         });
         applyPose(rig, pose, safeDt, { scale: simHeightScale, slowTurn: isSimSleeping });
         holdProp(rig, pose.prop, UMBRELLAS[simIdx % UMBRELLAS.length]);
@@ -5228,7 +5254,6 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
 
         // Expressive real-time facial animations driven by Sim's current emotion & sleep state
-        const emo = getSimEmotion(sim, simHoursNow);
         const isAwakeBlink = ((elapsed + simIdx * 1.73) % 4.3) < 0.13;
         const eyesClosed = isSimSleeping || pose.closeEyes || isAwakeBlink;
         rig.openEyes.visible = !eyesClosed;
@@ -5258,6 +5283,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           speaking: sceneSound.mouth(sim.id),
           breath: sleepBreath,
           dt: safeDt,
+          face: pose.face,
+          partner: Boolean(partnerId),
         });
 
         const isSelected = sim.id === p.selectedSimId;
