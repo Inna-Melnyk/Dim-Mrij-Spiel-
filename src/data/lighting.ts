@@ -21,3 +21,6 @@ export const SWITCHABLE_LIGHT_IDS: ReadonlySet<string> = new Set([
 
 /** Outdoor lanterns light the yard all night in 'auto'; they don't wait for a Sim to walk by. */
 export const ALWAYS_ON_AT_NIGHT_IDS: ReadonlySet<string> = new Set(['garden_lamp']);
+
+/** Fireplaces: cold until somebody lights them ('on') or warms up in front of them */
+export const FIREPLACE_IDS: ReadonlySet<string> = new Set(['living_fireplace', 'fireplace_hygge']);

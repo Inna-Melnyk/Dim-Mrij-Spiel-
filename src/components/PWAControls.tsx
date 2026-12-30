@@ -14,10 +14,11 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={install}
+        aria-label="Встановити гру"
         className="flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
       >
         <Download className="w-4 h-4" />
-        Встановити гру
+        <span className="hidden sm:inline">Встановити гру</span>
       </button>
     );
   }
@@ -28,10 +29,11 @@ export const PWAInstallButton: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
+          aria-label="Додати гру на екран"
           className="flex items-center gap-2 min-h-[40px] px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold border border-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Download className="w-4 h-4 text-emerald-400" />
-          На екран iPad
+          <span className="hidden sm:inline">На екран iPad</span>
         </button>
 
         {showIOSGuide && (

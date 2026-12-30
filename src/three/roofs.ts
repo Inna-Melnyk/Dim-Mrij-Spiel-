@@ -1,6 +1,6 @@
 /** The roofs of the houses: the same ones in the garden and on the map of the town */
 import * as THREE from 'three';
-import { isUp } from '../engine/levels';
+import { isUp, UP_DX } from '../engine/levels';
 import { computeRoomIds } from '../engine/rooms';
 import { roofCoversRoom } from '../engine/roofSupport';
 import type { HouseLayout, RoofSection, RoofShapeId } from '../types/game';
@@ -11,10 +11,38 @@ export interface RoofMaterials {
   fascia: THREE.Material;
   /** A roof over open ground sits a little lower than those over rooms */
   porch?: boolean;
+  /** Sides that meet another roof or the wall of the second floor */
+  joins?: RoofJoins;
   /** Given for the one section that carries the chimney */
   chimney?: THREE.Material;
   /** The wall under the end of a gable; `atMin` = the west or north end */
   gable: (orient: 'x' | 'z', atMin: boolean) => { material: THREE.Material; faces: Array<{ wallId: string; side: 'A' | 'B' }> };
+}
+
+/** 0 = open side, 1 = something stands along a part of it, 2 = along all of it */
+export type RoofJoins = Record<'north' | 'south' | 'west' | 'east', 0 | 1 | 2>;
+
+/** Where a roof must stop at its own edge, or it would run into its neighbour */
+export function roofJoins(house: HouseLayout, sections: RoofSection[], sec: RoofSection, shape: RoofShapeId): RoofJoins {
+  const shell = new Set(house.walls.map((w) => w.id));
+  const taken = (x: number, z: number, wall: string) =>
+    // Sloped roofs run into each other on purpose: that closes the corner of a house
+    shell.has(wall) ||
+    (shape === 'flat' && sections.some((r) => r !== sec && x >= r.minX && x < r.maxX && z >= r.minZ && z < r.maxZ));
+  const side = (from: number, to: number, at: (i: number) => boolean) => {
+    let n = 0;
+    for (let i = from; i < to; i++) if (at(i)) n++;
+    return n === 0 ? 0 : n < to - from ? 1 : 2;
+  };
+  // Only the walls of the floor above count: the roof lies on those of its own
+  const h = (x: number, z: number) => (isUp(sec.minX) ? '' : `h_${x + UP_DX}_${z}`);
+  const v = (x: number, z: number) => (isUp(sec.minX) ? '' : `v_${x + UP_DX}_${z}`);
+  return {
+    north: side(sec.minX, sec.maxX, (x) => taken(x, sec.minZ - 1, h(x, sec.minZ))),
+    south: side(sec.minX, sec.maxX, (x) => taken(x, sec.maxZ, h(x, sec.maxZ))),
+    west: side(sec.minZ, sec.maxZ, (z) => taken(sec.minX - 1, z, v(sec.minX, z))),
+    east: side(sec.minZ, sec.maxZ, (z) => taken(sec.maxX, z, v(sec.maxX, z))),
+  };
 }
 
 const EAVE_Y = 2.42;
@@ -70,10 +98,16 @@ function hipGeometry(hw: number, hd: number, peakH: number): THREE.BufferGeometr
 export function buildRoofSection(sec: RoofSection, shape: RoofShapeId, mats: RoofMaterials): THREE.Group {
   const spanX = Math.max(1, sec.maxX - sec.minX);
   const spanZ = Math.max(1, sec.maxZ - sec.minZ);
-  const cx = (sec.minX + sec.maxX) / 2;
-  const cz = (sec.minZ + sec.maxZ) / 2;
-  const roofW = spanX + OVERHANG * 2;
-  const roofD = spanZ + OVERHANG * 2;
+  // The slopes of a gable keep their eaves; its ends and all other roofs stop at a neighbour
+  const alongRidge = shape === 'gable' ? (sec.orientation ?? (spanX >= spanZ ? 'x' : 'z')) : null;
+  const j = mats.joins;
+  // A porch begins at the face of the wall, a roof over rooms covers that wall
+  const out = (join: 0 | 1 | 2 | undefined, axis: 'x' | 'z') => (!join || (alongRidge && alongRidge !== axis) ? OVERHANG : mats.porch ? -0.09 : join === 2 ? 0 : 0.09);
+  const [ow, oe, on, os] = [out(j?.west, 'x'), out(j?.east, 'x'), out(j?.north, 'z'), out(j?.south, 'z')];
+  const cx = (sec.minX + sec.maxX + oe - ow) / 2;
+  const cz = (sec.minZ + sec.maxZ + os - on) / 2;
+  const roofW = spanX + ow + oe;
+  const roofD = spanZ + on + os;
   const group = new THREE.Group();
   const add = (to: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
     const m = new THREE.Mesh(geo, mat);
@@ -92,8 +126,8 @@ export function buildRoofSection(sec: RoofSection, shape: RoofShapeId, mats: Roo
     // Low parapet all round
     const [h, t] = [0.22, 0.14];
     for (const s of [-1, 1]) {
-      add(group, box(roofW, h, t), mats.ridge, cx, EAVE_Y + 0.22, cz + s * (roofD / 2 - t / 2));
-      add(group, box(t, h, roofD - t * 2), mats.ridge, cx + s * (roofW / 2 - t / 2), EAVE_Y + 0.22, cz);
+      if ((s < 0 ? j?.north : j?.south) !== 2) add(group, box(roofW, h, t), mats.ridge, cx, EAVE_Y + 0.22, cz + s * (roofD / 2 - t / 2));
+      if ((s < 0 ? j?.west : j?.east) !== 2) add(group, box(t, h, roofD - t * 2), mats.ridge, cx + s * (roofW / 2 - t / 2), EAVE_Y + 0.22, cz);
     }
   } else if (shape === 'hip') {
     const peak = Math.min(1.85, Math.max(0.68, Math.min(roofW, roofD) * 0.24));
@@ -105,9 +139,9 @@ export function buildRoofSection(sec: RoofSection, shape: RoofShapeId, mats: Roo
     add(group, box(alongX ? ridge : 0.22, 0.12, alongX ? 0.22 : ridge), mats.ridge, cx, EAVE_Y + peak + 0.06, cz);
   } else {
     // The ridge runs along the longer side, or as the player turned it
-    const orient = sec.orientation ?? (spanX >= spanZ ? 'x' : 'z');
+    const orient = alongRidge ?? 'x';
     const [along, across] = orient === 'x' ? [spanX, spanZ] : [spanZ, spanX];
-    const ridge = along + OVERHANG * 2;
+    const ridge = orient === 'x' ? roofW : roofD;
     const half = across / 2 + OVERHANG;
     const peak = Math.min(1.9, Math.max(0.68, half * 2 * 0.21));
     const slope = Math.hypot(half, peak);
@@ -120,6 +154,7 @@ export function buildRoofSection(sec: RoofSection, shape: RoofShapeId, mats: Roo
     // Triangular ends in the coating of the walls under them
     const wallHalf = Math.max(0.35, across / 2);
     const end = Math.max(0.35, along / 2 - 0.08);
+    const shift = orient === 'x' ? (oe - ow) / 2 : (on - os) / 2;
     const tri = new THREE.Shape();
     tri.moveTo(-wallHalf, 0);
     tri.lineTo(wallHalf, 0);
@@ -129,7 +164,7 @@ export function buildRoofSection(sec: RoofSection, shape: RoofShapeId, mats: Roo
     geo.rotateY(Math.PI / 2);
     for (const x of [-end - 0.07, end - 0.08]) {
       const under = mats.gable(orient, orient === 'x' ? x < 0 : x > 0);
-      const gable = add(sub, geo, under.material, x, -0.02, 0);
+      const gable = add(sub, geo, under.material, x - shift, -0.02, 0);
       if (under.faces.length > 0) gable.userData.gableFaces = under.faces;
     }
   }

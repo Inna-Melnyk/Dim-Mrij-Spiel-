@@ -62,7 +62,7 @@ import {
 } from './components/NotificationCenter';
 import { ScenariosDrawer } from './components/ScenariosDrawer';
 import { CloudSyncStatus, SettingsDrawer } from './components/SettingsDrawer';
-import { ALWAYS_ON_AT_NIGHT_IDS, LightMode, SWITCHABLE_LIGHT_IDS } from './data/lighting';
+import { ALWAYS_ON_AT_NIGHT_IDS, FIREPLACE_IDS, LightMode, SWITCHABLE_LIGHT_IDS } from './data/lighting';
 import { LiveHud } from './ui/hud/LiveHud';
 import { TopViewControls } from './ui/hud/TopViewControls';
 import { WorldRail } from './ui/hud/WorldRail';
@@ -5922,6 +5922,17 @@ export default function App() {
             nodes.unshift(...lightNodes);
           }
 
+          if (FIREPLACE_IDS.has(liveFurn.catalogId) && !visiting) {
+            const lit = liveFurn.lightMode === 'on';
+            nodes.unshift({
+              id: lit ? 'fire_out' : 'fire_on',
+              label: lit ? 'Загасити' : 'Розпалити',
+              title: lit ? 'Камін згасне' : 'Вогонь горітиме, доки не загасите',
+              icon: lit ? '🧯' : '🔥',
+              onSelect: () => handleSetLightMode(fid, lit ? 'auto' : 'on'),
+            });
+          }
+
           // Double bed shortcut: «Зачати дитину» with an eligible household partner
           if ((liveFurn.catalogId === 'bed_double' || liveFurn.catalogId === 'bed_queen') && !visiting && !activeSim.isVisitor) {
             const tryBabyDef = SOCIAL_INTERACTIONS.find((ia) => ia.id === 'try_for_baby');
@@ -6691,7 +6702,7 @@ export default function App() {
       )}
 
       {/* Compact toasts + notification board */}
-      {!notifOpen && <ToastStack toasts={toasts} />}
+      {!notifOpen && <ToastStack toasts={toasts} beside={hasUpper(activeHouse)} />}
       {notifOpen && (
         <NotificationPanel
           items={notifLog}
