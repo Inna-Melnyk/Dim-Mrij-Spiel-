@@ -9,6 +9,7 @@ import { eatServedAction, foodStep, freePlates, leftoverActions, oldestLeftover,
 import { findsStep } from './finds';
 import { weatherStep } from './weather';
 import { lakeStep, offeredNow } from './lake';
+import { outOfWater } from './swimming';
 import { crowdStep, sameRoom, talkSpot, together } from './company';
 import { facesTaken, hasWall, isTv, isWallThing, shareCell } from './layers';
 import { meetsWall, mendHouse } from './placement';
@@ -1937,6 +1938,9 @@ function awardSkillXp(
   return leveled;
 }
 
+/** On fast forward people hurry, but nobody shoots across the lot like an arrow */
+const RUSH: Record<number, number> = { 2: 0.85, 3: 0.6 };
+
 export function stepSimulation(prev: GameState, realDtSec: number): SimulationStepResult {
   const minutes = gameMinutesFor(realDtSec, prev.speed);
   if (prev.venue) return townFeastStep(prev, neighboursStep(prev, holidaysStep(prev, venueStep(prev, minutes, (s) => stepPlace(s, realDtSec)), minutes), minutes));
@@ -1950,7 +1954,7 @@ export function stepSimulation(prev: GameState, realDtSec: number): SimulationSt
 
 function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   if (input.speed === 0 || realDtSec <= 0) return stepWorld(input, realDtSec);
-  const prev = gatherToddlers(input);
+  const prev = outOfWater(gatherToddlers(input), gameMinutesFor(realDtSec, input.speed));
   const res = toddlersSpeak(prev, stepWorld(prev, realDtSec));
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
@@ -2204,7 +2208,10 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
 
     // Follow collision-free A* waypoints smoothly!
     let isWalkingNow = false;
-    if (path.length > 0) {
+    if ((sim.climbs ?? 0) > 0) {
+      // First back to the edge and over it, then on
+      isWalkingNow = true;
+    } else if (path.length > 0) {
       const simWalkStage = getSimAgeGroup(sim);
       const walkSpeed =
         simWalkStage === 'toddler'
@@ -2212,7 +2219,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
           : simWalkStage === 'elder'
           ? 1.6
           : 1.95;
-      let remainingStep = walkSpeed * (simWalkStage === 'toddler' ? 1 : paceOf(sim, currentEmotion.id)) * dt;
+      let remainingStep = walkSpeed * (simWalkStage === 'toddler' ? 1 : paceOf(sim, currentEmotion.id)) * dt * (RUSH[prev.speed] ?? 1);
       while (path.length > 0 && remainingStep > 0.0001) {
         const wp = path[0];
         const wdx = wp.x - x;

@@ -727,6 +727,10 @@ export interface SimCharacter {
   path?: Array<{ x: number; z: number }>;
   currentAction: SimAction | null;
   /** Stands at the door of a bathroom somebody is using: the action that has to wait, the room and since when */
+  /** In the pool or the lake just now (engine/swimming.ts) */
+  inWater?: boolean;
+  /** Game minutes until they are out of the water and may walk on */
+  climbs?: number;
   waitsFor?: string;
   waitsRoom?: number;
   waitsSince?: number;
