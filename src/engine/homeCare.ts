@@ -471,7 +471,7 @@ export function homeCareStep(prev: GameState, res: SimulationStepResult, dt: num
         return send(s, repairAction(house, broken, s));
       }
       const mess = well && house.mess?.find((m) => !taken.has(m.id));
-      if (mess && Math.random() < (s.traits.includes('neat') ? 0.06 : s.traits.includes('messy') ? 0 : 0.012)) {
+      if (mess && Math.random() < (s.traits.includes('neat') ? 0.25 : s.traits.includes('messy') ? 0 : s.traits.includes('lazy') ? 0.003 : 0.012)) {
         taken.add(mess.id);
         return send(s, cleanAction(mess));
       }
