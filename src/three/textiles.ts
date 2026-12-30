@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { tint } from './coverings';
+import { FOLK_KINDS } from './textilesFolk';
 
 /** Woven, embroidered, carved and painted ornament: drawn once per colour and shared by every model */
 type Ctx = CanvasRenderingContext2D;
@@ -68,6 +69,7 @@ const flower = (c: Ctx, x: number, y: number, r: number, n: number, col: string,
 
 type Draw = (c: Ctx, w: number, h: number, main: string) => void;
 const KINDS: Record<string, [number, number, Draw]> = {
+  ...FOLK_KINDS,
   rug: [768, 512, (c, w, h, main) => {
     strip(c, 0, h, w, DARK);
     for (let x = 0; x < 32; x++) for (const y of [16, h - 16]) kilim(c, 12 + x * 24, y, 2, 4, [x % 2 ? main : SAND]);
@@ -408,7 +410,7 @@ const KINDS: Record<string, [number, number, Draw]> = {
     }
   }],
 };
-const CLOTH = /^(rug|runner|blanket|throw|cushion|stitch|hang)/;
+const CLOTH = /^(rug|runner|blanket|throw|cushion|stitch|hang|patchwork|lightrug|waves)/;
 
 const made = new Map<string, THREE.CanvasTexture>();
 export function ornament(kind: string, main = RUST, aniso = 4, repeat: [number, number] = [1, 1]): THREE.CanvasTexture {
