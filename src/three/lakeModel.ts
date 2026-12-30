@@ -312,9 +312,13 @@ export function buildBeachThing(g: THREE.Group, id: string, color: string, maxAn
         const l = addPart(g, cyl(0.04, 0.045, 0.52, 9), bark, Math.cos(i * 1.57 + 0.4) * 0.1, 0.17, Math.sin(i * 1.57 + 0.4) * 0.1);
         l.rotation.set(Math.sin(i * 1.57 + 0.4) * -0.75, 0, Math.cos(i * 1.57 + 0.4) * 0.75);
       }
+      // Out of sight in the garden until somebody lights it
+      const fire = new THREE.Group();
+      g.add(fire);
+      g.userData.fire = fire;
       const flames = ['#f97316', '#fb923c', '#fde047'].map((c, i) => {
         const m = new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 1.6, transparent: true, opacity: 0.88 });
-        return addPart(g, new THREE.ConeGeometry(0.16 - i * 0.045, 0.52 - i * 0.12, 9), m, (i - 1) * 0.03, 0.34 - i * 0.05, (i % 2) * 0.03, false);
+        return addPart(fire, new THREE.ConeGeometry(0.16 - i * 0.045, 0.52 - i * 0.12, 9), m, (i - 1) * 0.03, 0.34 - i * 0.05, (i % 2) * 0.03, false);
       });
       g.userData.tick = (t: number) =>
         flames.forEach((f, i) => {
