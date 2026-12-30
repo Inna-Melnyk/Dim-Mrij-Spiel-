@@ -1,5 +1,5 @@
 import { ratingsOf, speedOf } from '../data/quality';
-import { CATALOG_MAP } from '../data/catalog';
+import { CATALOG_MAP, itemOf } from '../data/catalog';
 import { homeWorth } from '../data/wishes';
 import { FloatingFeedback, GameState, HomeMess, HouseLayout, PlacedFurniture, SimAction, SimCharacter } from '../types/game';
 import { finishedAction, hasPerk, withMood } from './dailyLife';
@@ -18,8 +18,8 @@ import { getWeekday } from './weekdays';
  */
 
 const first = (s: { name: string }) => s.name.split(' ')[0];
-const priceOf = (f: PlacedFurniture) => CATALOG_MAP[f.catalogId]?.price ?? 0;
-const nameOf = (f: PlacedFurniture) => CATALOG_MAP[f.catalogId]?.name ?? 'Річ';
+const priceOf = (f: PlacedFurniture) => itemOf(f)?.price ?? 0;
+const nameOf = (f: PlacedFurniture) => itemOf(f)?.name ?? 'Річ';
 const money = (n: number) => `§${Math.round(n).toLocaleString('uk-UA')}`;
 const centre = (f: PlacedFurniture) => {
   const item = CATALOG_MAP[f.catalogId];

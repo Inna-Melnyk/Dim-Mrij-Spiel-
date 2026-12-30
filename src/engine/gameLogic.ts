@@ -29,6 +29,7 @@ import { comfortOf, copySkills, learningPace, musicPay, QUALITY_PAY, rollQuality
 import { addTally, dailyLifeStep, hasPerk, leavesWithin, perkDecay, pressingNeed } from './dailyLife';
 import { homeCareStep, usableHouse } from './homeCare';
 import { habitsStep } from './habits';
+import { mealTable } from './tables';
 import { cosyAround, needPace, pickBetter, ratingForNeed, ratingsOf, speedOf, workPace } from '../data/quality';
 import { characterStep, has, paceOf, pastime, traitDecay } from './character';
 import { chooseSocial, defenders, friendIdea, incomingLetter, quarrelReason, TAKES_SIDES } from './autonomy';
@@ -147,7 +148,7 @@ import {
 } from './lifecycle';
 import {
   CAREERS,
-  CATALOG_MAP,
+  CATALOG_MAP, baseOf, placedAs,
   EMOTION_META,
   GARDEN_CROPS,
   MEAL_RECIPES,
@@ -994,6 +995,7 @@ export function canPlaceFurniture(
   rotation: 0 | 1 | 2 | 3,
   ignoreInstanceId?: string
 ): boolean {
+  catalogId = baseOf(catalogId);
   // A pool keeps the shape it was drawn in, and its ladders and rings come along
   const moving = catalogId === POOL_ID ? house.furniture.find((f) => f.instanceId === ignoreInstanceId) : undefined;
   if (moving) return canDig(house, cellsOf({ ...moving, gridX, gridZ }), ignoreInstanceId).ok;
@@ -1648,7 +1650,7 @@ export function buildCookAndEatActions(
     (options?.preferredDiningId
       ? house.furniture.find((f) => f.instanceId === options.preferredDiningId)
       : undefined) ??
-    house.furniture.find((f) => CATALOG_MAP[f.catalogId]?.isDiningSurface) ??
+    mealTable(house) ??
     counter;
   const fallbackSeat = house.furniture.find(
     (f) => f.catalogId === 'sofa_modern' || f.catalogId === 'sofa_lshape' || f.catalogId === 'armchair_fjord'
@@ -4858,7 +4860,7 @@ export function encodeHouseBlueprint(house: HouseLayout): string {
     h: { walls, floorTiles, wallStyleId, wallColor, doorColor, windowColor, roofStyle, roofColor, roofSections },
     f: house.furniture
       .filter((x) => !x.memorialSimName)
-      .map((x) => [x.catalogId, x.gridX, x.gridZ, x.rotation, x.color, x.materialFinish ?? 'default', ...(x.pool ? [x.pool] : [])]),
+      .map((x) => [x.variant ?? x.catalogId, x.gridX, x.gridZ, x.rotation, x.color, x.materialFinish ?? 'default', ...(x.pool ? [x.pool] : [])]),
   };
   return 'DM2:' + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
 }
@@ -4885,7 +4887,7 @@ export function decodeHouseBlueprint(code: string): HouseLayout | null {
       .filter((it) => Array.isArray(it) && Boolean(CATALOG_MAP[it[0]]) && cell(it[1]) && cell(it[2]) && it[0] !== 'memorial_urn')
       .map(([cid, gx, gz, rot, col, mf, pool], i) => ({
         instanceId: `imp_${Date.now()}_${i}`,
-        catalogId: cid,
+        ...placedAs(cid),
         gridX: Math.round(clampLotX(gx + 0.5, 0.5) - 0.5),
         gridZ: Math.max(LOT.minZ, Math.min(LOT.maxZ - 1, gz)),
         rotation: ([0, 1, 2, 3] as const).find((r) => r === rot) ?? 0,

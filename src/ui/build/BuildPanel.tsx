@@ -61,6 +61,7 @@ import {
 } from 'lucide-react';
 import {
   CATALOG_MAP,
+  itemOf,
   FLOOR_STYLES,
   MATERIAL_FINISHES,
   FURNITURE_CATALOG,
@@ -304,7 +305,7 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
   kitchen: [
     { id: 'cabinets', label: 'Шафки', icon: Archive, items: ['kitchen_counter', 'kitchen_island', 'kitchen_sink', 'kitchen_tall_cabinet'] },
     { id: 'appliances', label: 'Техніка', icon: Refrigerator, items: ['kitchen_stove', 'fridge_smart', 'kitchen_dishwasher', 'microwave_cabinet', 'coffee_bar'] },
-    { id: 'tables', label: 'Столи', icon: Utensils, items: ['dining_table', 'dining_table_long', 'cafe_table', 'cafe_set'] },
+    { id: 'tables', label: 'Столи', icon: Utensils, items: ['table_round', 'table_round_big', 'table_square', 'table_rect', 'table_rect_long', 'table_marble', 'table_glass', 'dining_table', 'dining_table_long', 'cafe_table', 'cafe_set'] },
     { id: 'chairs', label: 'Стільці', icon: Armchair, items: ['dining_chair', 'bar_stool'] },
     { id: 'light', label: 'Світло', icon: Lamp, items: ['ceiling_pendant', 'ceiling_globes', 'ceiling_flush', 'ceiling_chandelier'] },
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['fruit_bowl', 'vase_flowers', 'garden_pot_herb', 'plant_monstera', 'art_stand'] },
@@ -417,12 +418,12 @@ export const BuildPanel: React.FC<Props> = (props) => {
     const subs = ROOM_SUBS[room];
     if (subId !== 'all') {
       const ids = subs.find((sb) => sb.id === subId)?.items ?? [];
-      return byPrice(owned.filter((i) => ids.includes(i.id)));
+      return byPrice(owned.filter((i) => ids.includes(i.variantOf ?? i.id)));
     }
     const ids = new Set(subs.flatMap((sb) => sb.items));
     return byPrice(
       owned.filter(
-        (i) => ids.has(i.id) || (!MAPPED_IDS.has(i.id) && !FENCE_IDS.includes(i.id) && i.category === room)
+        (i) => ids.has(i.variantOf ?? i.id) || (!MAPPED_IDS.has(i.variantOf ?? i.id) && !FENCE_IDS.includes(i.id) && i.category === room)
       )
     );
   };
@@ -847,7 +848,7 @@ export const BuildPanel: React.FC<Props> = (props) => {
       );
   }
 
-  const selItem = selectedFurniture ? CATALOG_MAP[selectedFurniture.catalogId] : null;
+  const selItem = selectedFurniture ? itemOf(selectedFurniture) ?? null : null;
   const isPlacing = buildTool.kind === 'furniture';
   const placingItem = isPlacing && buildTool.catalogId ? CATALOG_MAP[buildTool.catalogId] : null;
   const isDeleteMode = buildTool.kind === 'delete';

@@ -13,6 +13,7 @@ import {
 } from '../types/game';
 import { shapeOf, shapeSize } from '../engine/pool';
 import { buildExtraFurniture } from './modelsExtra';
+import { buildVariant } from './modelsVariants';
 import { buildPartyThing } from './partyModels';
 import { buildLake } from './lakeModel';
 import { buildPool } from './poolModel';
@@ -169,7 +170,7 @@ export function getGardenStage(progress: number): 1 | 2 | 3 | 4 {
 /**
  * Adds a realistic 3D served meal platter & individual plates onto a dining table or counter.
  */
-function addServedMealDisplay(
+export function addServedMealDisplay(
   g: THREE.Group,
   meal: ServedMealState,
   y: number,
@@ -376,7 +377,7 @@ function addGardenPlants(
   });
 }
 
-function applyMaterialFinish(
+export function applyMaterialFinish(
   color: string | number,
   defaultKind: 'fabric' | 'wood' | 'ceramic' | 'metal',
   finish: MaterialFinishId | undefined,
@@ -449,6 +450,38 @@ function addFire(g: THREE.Group, flames: Array<[string, string, number, number, 
   return fire;
 }
 
+/** The frying pan with the dish of the cook in it */
+export function addSizzle(g: THREE.Group, food: string) {
+    addPart(g, new THREE.CylinderGeometry(0.145, 0.12, 0.05, 20), makeMetalMat('#1f2937', 0.32), 0.22, 0.955, 0.18);
+    addPart(g, new THREE.BoxGeometry(0.18, 0.022, 0.028), makeStandard('#4a311e', 0.6), 0.22, 0.975, 0.38);
+    const sizzleFood = addPart(
+      g,
+      new THREE.CylinderGeometry(0.115, 0.11, 0.032, 16),
+      makeStandard(food, 0.45, 0.05),
+      0.22,
+      0.975,
+      0.18
+    );
+    sizzleFood.scale.set(1, 0.85, 1);
+    const steamMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.48,
+      roughness: 1,
+      depthWrite: false,
+    });
+    addPart(g, new THREE.SphereGeometry(0.055, 10, 8), steamMat, 0.2, 1.12, 0.18, false);
+    addPart(g, new THREE.SphereGeometry(0.07, 10, 8), steamMat, 0.25, 1.24, 0.15, false);
+}
+
+/** A screen the scene can switch on */
+export function addTvScreen(g: THREE.Group, w: number, h: number, y: number, z: number) {
+  const mat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.14, metalness: 0.14, emissive: new THREE.Color('#000000'), emissiveIntensity: 0 });
+  const screen = addPart(g, new THREE.BoxGeometry(w, h, 0.02), mat, 0, y, z, false);
+  screen.userData.isTvScreen = true;
+  g.userData.tvScreenMat = mat;
+}
+
 export function buildFurnitureModel(
   catalogId: string,
   primaryColor: string,
@@ -456,6 +489,8 @@ export function buildFurnitureModel(
   dynamicState?: FurnitureDynamicState,
   materialFinish?: MaterialFinishId
 ): THREE.Group {
+  const own = buildVariant(catalogId, primaryColor, maxAniso, dynamicState, materialFinish);
+  if (own) return own;
   const g = new THREE.Group();
   const fabricMain = applyMaterialFinish(primaryColor, 'fabric', materialFinish, maxAniso);
   const woodMain = applyMaterialFinish(primaryColor, 'wood', materialFinish, maxAniso);
@@ -608,16 +643,7 @@ export function buildFurnitureModel(
       addPart(g, new RoundedBoxGeometry(0.46, 0.035, 0.22, 2, 0.01), chromeMat, 0, 0.555, -0.02);
       addPart(g, new THREE.BoxGeometry(0.08, 0.14, 0.05), chromeMat, 0, 0.64, -0.04);
       addPart(g, new RoundedBoxGeometry(1.38, 0.78, 0.05, 2, 0.015), makeMetalMat('#1e293b', 0.3), 0, 1.04, -0.04);
-      const tvScreenMat = new THREE.MeshStandardMaterial({
-        color: '#111827',
-        roughness: 0.14,
-        metalness: 0.14,
-        emissive: new THREE.Color('#000000'),
-        emissiveIntensity: 0,
-      });
-      const tvScreen = addPart(g, new THREE.BoxGeometry(1.32, 0.72, 0.02), tvScreenMat, 0, 1.04, -0.01, false);
-      tvScreen.userData.isTvScreen = true;
-      g.userData.tvScreenMat = tvScreenMat;
+      addTvScreen(g, 1.32, 0.72, 1.04, -0.01);
       break;
     }
 
@@ -851,26 +877,7 @@ export function buildFurnitureModel(
       addPart(g, new THREE.BoxGeometry(0.16, 0.02, 0.03), woodDark, -0.36, 1.01, -0.18);
       // Active sizzling frying pan with real colored meal + steam when Sim is cooking!
       if (dynamicState?.activeCookingColor) {
-        addPart(g, new THREE.CylinderGeometry(0.145, 0.12, 0.05, 20), makeMetalMat('#1f2937', 0.32), 0.22, 0.955, 0.18);
-        addPart(g, new THREE.BoxGeometry(0.18, 0.022, 0.028), woodDark, 0.22, 0.975, 0.38);
-        const sizzleFood = addPart(
-          g,
-          new THREE.CylinderGeometry(0.115, 0.11, 0.032, 16),
-          makeStandard(dynamicState.activeCookingColor, 0.45, 0.05),
-          0.22,
-          0.975,
-          0.18
-        );
-        sizzleFood.scale.set(1, 0.85, 1);
-        const steamMat = new THREE.MeshStandardMaterial({
-          color: '#ffffff',
-          transparent: true,
-          opacity: 0.48,
-          roughness: 1,
-          depthWrite: false,
-        });
-        addPart(g, new THREE.SphereGeometry(0.055, 10, 8), steamMat, 0.2, 1.12, 0.18, false);
-        addPart(g, new THREE.SphereGeometry(0.07, 10, 8), steamMat, 0.25, 1.24, 0.15, false);
+        addSizzle(g, dynamicState.activeCookingColor);
       }
       addPart(g, new RoundedBoxGeometry(0.68, 0.44, 0.04, 2, 0.01), makeCeramicMat('#0f172a'), 0, 0.39, 0.42);
       addPart(g, new THREE.CylinderGeometry(0.018, 0.018, 0.56, 10), chromeMat, 0, 0.68, 0.46).rotation.z = Math.PI / 2;
