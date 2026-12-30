@@ -3,12 +3,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { TownDecor } from '../types/game';
 import { buildTownBase, buildTownDecor, buildTownLots, TownLotView } from './townScene';
+import { TwoFingers, type Finger } from './twoFingers';
 
 export interface TownMapEvents {
   /** The view moved: pins have to follow */
   onView: () => void;
   /** Tap on the ground, with the thing standing there, if any */
-  onTap: (x: number, z: number, decorId: string | null) => void;
+  onTap: (x: number, z: number, decorId: string | null, clientX: number, clientY: number) => void;
   /** Whether a drag that starts on this thing moves it instead of the map */
   canDrag: (decorId: string) => boolean;
   /** Something is being dragged; answers whether it could stand here */
@@ -56,6 +57,9 @@ export class TownMap {
   private press: { id: number; x: number; y: number; moved: boolean; drag: TownDecor | null; dx: number; dz: number } | null =
     null;
   private touches = 0;
+  private readonly fingers = new Map<number, Finger>();
+  private two: TwoFingers | null = null;
+  private twoMoved = false;
 
   constructor(
     private readonly host: HTMLElement,
@@ -127,7 +131,7 @@ export class TownMap {
     controls.dampingFactor = 0.09;
     controls.screenSpacePanning = false;
     controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
-    controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+    controls.touches = { ONE: THREE.TOUCH.PAN, TWO: null };
     controls.minDistance = 30;
     controls.maxDistance = 130;
     controls.minPolarAngle = 0.35;
@@ -237,6 +241,7 @@ export class TownMap {
 
   private readonly loop = (): void => {
     this.frame = requestAnimationFrame(this.loop);
+    this.moveByTwo();
     this.controls.update();
     if (!this.dirty) return;
     this.dirty = false;
@@ -279,7 +284,20 @@ export class TownMap {
   }
 
   private readonly onDown = (e: PointerEvent): void => {
+    // A finger whose lifting never got here would turn every next one into a second finger
+    if (e.pointerType === 'touch' && e.isPrimary && this.touches > 0) {
+      this.touches = 0;
+      this.fingers.clear();
+      this.press = null;
+      this.controls.enabled = true;
+      this.controls.disconnect();
+      this.controls.connect(this.renderer.domElement);
+    }
     this.touches++;
+    if (e.pointerType === 'touch') {
+      this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.startTwo();
+    }
     if (this.touches > 1 || (e.pointerType === 'mouse' && e.button !== 0)) {
       if (this.press) this.press.moved = true;
       return;
@@ -302,7 +320,29 @@ export class TownMap {
     }
   };
 
+  private startTwo(): void {
+    const [a, b] = [...this.fingers.values()];
+    this.two = a && b && !this.press?.drag ? new TwoFingers(a, b) : null;
+  }
+
+  private moveByTwo(): void {
+    if (!this.twoMoved) return;
+    this.twoMoved = false;
+    const [a, b] = [...this.fingers.values()];
+    if (a && b) this.two?.move(a, b, this.camera, this.controls);
+  }
+
+  private lift(e: PointerEvent): void {
+    this.touches = Math.max(0, this.touches - 1);
+    this.moveByTwo();
+    if (this.fingers.delete(e.pointerId)) this.startTwo();
+  }
+
   private readonly onMove = (e: PointerEvent): void => {
+    if (this.fingers.has(e.pointerId)) {
+      this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.twoMoved = this.two !== null;
+    }
     const p = this.press;
     if (!p || p.id !== e.pointerId) return;
     if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 9) return;
@@ -323,7 +363,7 @@ export class TownMap {
   };
 
   private readonly onUp = (e: PointerEvent): void => {
-    this.touches = Math.max(0, this.touches - 1);
+    this.lift(e);
     const p = this.press;
     if (!p || p.id !== e.pointerId) return;
     this.press = null;
@@ -335,11 +375,11 @@ export class TownMap {
       if (at) this.events.onDrop(p.drag.id, at.x + p.dx, at.z + p.dz);
       return;
     }
-    if (at) this.events.onTap(at.x, at.z, (p.drag ?? this.pick(e))?.id ?? null);
+    if (at) this.events.onTap(at.x, at.z, (p.drag ?? this.pick(e))?.id ?? null, e.clientX, e.clientY);
   };
 
   private readonly onCancel = (e: PointerEvent): void => {
-    this.touches = Math.max(0, this.touches - 1);
+    this.lift(e);
     if (this.press?.id !== e.pointerId) return;
     const { drag, moved } = this.press;
     this.press = null;

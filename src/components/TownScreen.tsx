@@ -290,9 +290,15 @@ export const TownScreen: React.FC<Props> = ({
         const back = items.find((d) => d.id === id);
         map.setMarker(ok ? { x, z } : (back ?? null));
       },
-      onTap: (x, z, id) => {
+      onTap: (x, z, id, px, py) => {
         const { mode: m, tool: t, decor: items } = liveRef.current;
         if (m !== 'build') {
+          // Fingers go through the signs to the map, so that they never get in the way of moving it
+          const sign = [...pinRefs.current].reverse().find(([, el]) => {
+            const r = el.getBoundingClientRect();
+            return el.style.visibility !== 'hidden' && px >= r.left && px <= r.right && py >= r.top && py <= r.bottom;
+          });
+          if (sign) return sign[1].click();
           setOpenLot(null);
           return;
         }
@@ -412,7 +418,7 @@ export const TownScreen: React.FC<Props> = ({
               data-height={look ? 6 : 1.2}
               onClick={() => tapLot(lot, owner)}
               aria-label={owner ? `Родина ${owner.name}` : lot.name}
-              className="absolute left-0 top-0 z-10 flex flex-col items-center cursor-pointer"
+              className="absolute left-0 top-0 z-10 flex flex-col items-center cursor-pointer pointer-coarse:pointer-events-none"
               style={{ visibility: 'hidden', opacity: mode === 'move' && friend ? 0.55 : 1 }}
             >
               {label && (
