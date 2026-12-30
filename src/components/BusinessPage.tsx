@@ -166,7 +166,7 @@ export const BusinessPage: React.FC<{ state: GameState; activeSim: SimCharacter 
 
       <section>
         <Head>Виготовити · {activeSim.name.split(' ')[0]}</Head>
-        {!station && <p className="mb-1.5 px-0.5 text-[12px] text-amber-300">{def.stationName ? `Потрібна ${def.stationName}, до якої можна підійти` : 'Потрібен прилавок, до якого можна підійти'}</p>}
+        {!station && <p className="mb-1.5 px-0.5 text-[12px] text-amber-300">{def.stationName ? `Потрібна справна ${def.stationName}, до якої можна підійти` : 'Потрібен прилавок, до якого можна підійти'}</p>}
         <div className="space-y-1.5">
           {def.products.map((p) => {
             const why = !station ? 'Немає де' : makeLock(state, p, activeSim);

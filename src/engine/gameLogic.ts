@@ -426,7 +426,8 @@ export function paintingPrice(p: PaintingChoice, level: number, quality: EaselPa
   const subject = PAINTING_STYLES.find((x) => x.id === p.style) ?? PAINTING_STYLES[0];
   const technique = PAINTING_TECHNIQUES.find((x) => x.id === (p.technique ?? 'oil'))!;
   const size = PAINTING_SIZES.find((x) => x.id === (p.size ?? 'medium'))!;
-  const base = (subject.baseValue + level * 32) * technique.price * size.price * (level >= 10 ? 1.2 : 1);
+  // An hour at the easel brings a little more than an hour of work at the same level
+  const base = (subject.baseValue * 0.55 + level * 5) * technique.price * size.price * (level >= 10 ? 1.2 : 1);
   return Math.max(10, Math.round(base * QUALITY_PAY[quality] * luck));
 }
 
@@ -485,7 +486,7 @@ export function calculateCropDetails(
     mult = 1.25;
   }
 
-  const value = Math.round((def.baseValue + skillLevel * 28) * mult * (skillLevel >= 10 ? 1.2 : 1));
+  const value = Math.round((def.baseValue * 0.35 + skillLevel * 4) * mult * (skillLevel >= 10 ? 1.2 : 1));
   return { quality, qualityLabel, value, cropName: def.label };
 }
 
@@ -535,7 +536,7 @@ export function calculateComputerProjectDetails(
     mult = 1.25;
   }
 
-  const value = Math.round((def.baseValue + skillLevel * 42) * mult * (skillLevel >= 10 ? 1.2 : 1));
+  const value = Math.round((def.baseValue * 0.35 + skillLevel * 6) * mult * (skillLevel >= 10 ? 1.2 : 1));
   return { quality, qualityLabel, value, title: def.sampleTitle, xpReward: def.xpReward };
 }
 
