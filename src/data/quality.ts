@@ -1,0 +1,220 @@
+import type { FurnitureCatalogItem, PlacedFurniture, SimAction, SimNeeds } from '../types/game';
+import { CATALOG_MAP } from './catalog';
+
+/**
+ * How good a thing is at what it is for, 1..10. Five is ordinary: a bed with 10 gives the same rest in
+ * two thirds of the night, one with 3 needs a long morning.
+ */
+export type RatingId = 'sleep' | 'comfort' | 'fun' | 'hygiene' | 'toilet' | 'cook' | 'fresh' | 'hunger' | 'energy' | 'social' | 'skill' | 'decor';
+export type Ratings = Partial<Record<RatingId, number>>;
+
+export const RATING_META: Record<RatingId, { label: string; icon: string; hint: string }> = {
+  sleep: { label: 'Сон', icon: '🌙', hint: 'Швидше висипаються' },
+  comfort: { label: 'Комфорт', icon: '🛋️', hint: 'Швидше відпочивають' },
+  fun: { label: 'Розваги', icon: '🎉', hint: 'Швидше веселішають' },
+  hygiene: { label: 'Гігієна', icon: '🫧', hint: 'Швидше стають чистими' },
+  toilet: { label: 'Зручність', icon: '🚽', hint: 'Справи робляться швидше' },
+  cook: { label: 'Готування', icon: '🍳', hint: 'Готується швидше, рідше горить' },
+  fresh: { label: 'Свіжість', icon: '❄️', hint: 'Залишки довше не псуються' },
+  hunger: { label: 'Ситість', icon: '🍽️', hint: 'Швидше наїдаються' },
+  energy: { label: 'Бадьорість', icon: '⚡', hint: 'Більше сил' },
+  social: { label: 'Спілкування', icon: '💬', hint: 'Приємніше разом' },
+  skill: { label: 'Навичка', icon: '🎓', hint: 'Швидше вчаться' },
+  decor: { label: 'Затишок', icon: '✨', hint: 'Поруч приємніше відпочивати' },
+};
+
+/** Ratings of the furniture in the catalog; variants bring their own (data/variants.ts) */
+export const RATINGS: Record<string, Ratings> = {
+  // Beds
+  bed_single: { sleep: 4, comfort: 4 },
+  bed_double: { sleep: 6, comfort: 6 },
+  bed_queen: { sleep: 8, comfort: 8 },
+  bed_child: { sleep: 6, comfort: 5 },
+  baby_crib: { sleep: 5, comfort: 5 },
+  baby_bassinet: { sleep: 5, comfort: 5 },
+  // Seats
+  sofa_modern: { comfort: 5, sleep: 3 },
+  sofa_lshape: { comfort: 8, sleep: 5 },
+  loveseat: { comfort: 4, sleep: 2 },
+  armchair_fjord: { comfort: 5 },
+  armchair_classic: { comfort: 4 },
+  pouf_round: { comfort: 2 },
+  dining_chair: { comfort: 3 },
+  bar_stool: { comfort: 2 },
+  outdoor_bench: { comfort: 4 },
+  sun_lounger: { comfort: 7, fun: 4 },
+  garden_swing: { comfort: 6, fun: 5 },
+  camp_log: { comfort: 2 },
+  beach_towel: { comfort: 3, fun: 3 },
+  // Tables
+  dining_table: { comfort: 5, social: 5 },
+  dining_table_long: { comfort: 5, social: 6 },
+  cafe_table: { comfort: 4, social: 4 },
+  cafe_set: { comfort: 4, social: 5 },
+  picnic_table: { comfort: 3, social: 5 },
+  patio_table: { comfort: 6, social: 6 },
+  // Kitchen
+  kitchen_stove: { cook: 6 },
+  bbq_grill: { cook: 5, fun: 5 },
+  microwave_cabinet: { hunger: 4 },
+  fridge_smart: { fresh: 6, hunger: 5 },
+  coffee_bar: { energy: 6, fun: 4 },
+  kitchen_sink: { hygiene: 3 },
+  kitchen_dishwasher: { comfort: 6 },
+  kitchen_island: { cook: 6 },
+  fruit_bowl: { hunger: 3, decor: 2 },
+  // Bathroom
+  bathtub_spa: { hygiene: 7, comfort: 8 },
+  shower_cabin: { hygiene: 6 },
+  vanity_sink: { hygiene: 4 },
+  double_sink: { hygiene: 6 },
+  bath_mirror: { hygiene: 4, decor: 2 },
+  towel_rack: { hygiene: 3, decor: 1 },
+  toilet_classic: { toilet: 4 },
+  toilet_modern: { toilet: 7 },
+  toddler_potty: { toilet: 4 },
+  // Fun
+  tv_console: { fun: 6 },
+  music_speaker: { fun: 6 },
+  desk_computer: { fun: 6, skill: 6 },
+  wardrobe_oak: { comfort: 4 },
+  kids_wardrobe: { comfort: 4 },
+  kitchen_counter: { cook: 4 },
+  garden_planter: { skill: 5 },
+  pet_bed: { comfort: 5 },
+  cat_tree: { fun: 6 },
+  desk_simple: { skill: 4 },
+  school_desk: { skill: 5 },
+  bookshelf_tall: { fun: 5, skill: 6 },
+  wall_shelf_books: { fun: 4, skill: 4, decor: 2 },
+  office_shelf: { skill: 5, decor: 3 },
+  globe_stand: { skill: 4, decor: 3 },
+  easel_art: { skill: 5, fun: 5 },
+  guitar_stand: { skill: 5, fun: 6 },
+  piano_grand: { skill: 8, fun: 7, decor: 3 },
+  drum_kit: { skill: 6, fun: 8 },
+  chess_table: { skill: 6, fun: 5 },
+  yoga_mat: { skill: 4, comfort: 4 },
+  dumbbell_rack: { skill: 5 },
+  treadmill_pro: { skill: 8 },
+  toy_box: { fun: 5 },
+  rocking_horse: { fun: 6 },
+  kids_play_table: { fun: 6, skill: 5 },
+  toddler_blocks: { fun: 5, skill: 5 },
+  play_swing: { fun: 6 },
+  kids_slide: { fun: 8 },
+  sandbox: { fun: 5 },
+  pool_board: { fun: 7 },
+  pool_slide: { fun: 9 },
+  pool_ring: { fun: 5 },
+  pool_mattress: { fun: 4, comfort: 6 },
+  pool_ball: { fun: 5 },
+  // Warmth and looks
+  living_fireplace: { comfort: 6, decor: 4 },
+  fireplace_hygge: { comfort: 7, decor: 5 },
+  camp_fire: { comfort: 4, fun: 5 },
+  vase_flowers: { decor: 3 },
+  teddy_bear: { decor: 2, comfort: 3 },
+  art_stand: { decor: 5, fun: 3 },
+  rug_woven: { decor: 3, comfort: 3 },
+  plant_monstera: { decor: 4 },
+  festive_tree: { decor: 7, fun: 4 },
+  golden_trophy: { decor: 8 },
+  garden_pot_herb: { decor: 2 },
+  coffee_table: { decor: 2 },
+  side_table: { decor: 1 },
+  nightstand_simple: { decor: 1 },
+  nightstand_lamp: { decor: 2 },
+  dresser_vanity: { comfort: 4, decor: 3 },
+  mirror_floor: { decor: 2 },
+  floor_lamp: { decor: 2 },
+  floor_lamp_arc: { decor: 4 },
+  floor_lamp_tripod: { decor: 3 },
+  lamp_globe: { decor: 2 },
+  table_lamp: { decor: 1 },
+  lamp_mushroom: { decor: 2 },
+  ceiling_flush: { decor: 1 },
+  ceiling_pendant: { decor: 2 },
+  ceiling_globes: { decor: 4 },
+  ceiling_chandelier: { decor: 6 },
+  garden_fountain: { decor: 8, fun: 4 },
+  garden_arch: { decor: 6 },
+  flower_bed: { decor: 3 },
+  garden_gnome: { decor: 2 },
+  birdhouse: { decor: 2, fun: 3 },
+  garden_tree: { decor: 4 },
+  garden_hedge: { decor: 2 },
+  find_case: { decor: 5 },
+};
+
+const EMPTY: Ratings = {};
+export const ratingsOf = (f?: Pick<PlacedFurniture, 'catalogId'>): Ratings => (f && RATINGS[f.catalogId]) || EMPTY;
+
+/** 3 → ×0.86, 5 → ×1, 8 → ×1.21, 10 → ×1.35 */
+export const speedOf = (rating?: number): number => (rating ? 0.65 + 0.07 * rating : 1);
+
+/** Which rating speeds up which need */
+const FOR_NEED: Partial<Record<keyof SimNeeds, RatingId>> = {
+  comfort: 'comfort',
+  fun: 'fun',
+  hygiene: 'hygiene',
+  social: 'social',
+  hunger: 'hunger',
+  energy: 'energy',
+};
+
+/** How much faster this need fills up on these things (the TV and the sofa in front of it) */
+export function needPace(need: keyof SimNeeds, action: SimAction, things: PlacedFurniture[]): number {
+  // A bed's rest is counted when the night is planned (engine/gameTime.ts), a cooked meal feeds by its recipe
+  if ((need === 'energy' && action.animation === 'sleep') || (need === 'hunger' && action.hobbyKind)) return 1;
+  const id = FOR_NEED[need];
+  if (!id) return 1;
+  let best: number | undefined;
+  for (const f of things) {
+    const r = ratingsOf(f)[id];
+    if (r && (best === undefined || r > best)) best = r;
+  }
+  return speedOf(best);
+}
+
+/** A good stove or toilet simply takes less time */
+export function workPace(action: SimAction, f?: PlacedFurniture): number {
+  if (!f) return 1;
+  if (action.hobbyKind === 'cook_stove') return speedOf(ratingsOf(f).cook);
+  if ((action.needEffects.bladder ?? 0) > 0) return speedOf(ratingsOf(f).toilet);
+  return 1;
+}
+
+/** Hours the leftovers keep: 72 in an ordinary good fridge, five days in the best */
+export const freshHours = (f?: Pick<PlacedFurniture, 'catalogId'>): number => 12 * (ratingsOf(f).fresh ?? 6);
+
+const NEAR = 4;
+const MOST = 25;
+/** Pretty things around make resting nicer, up to a quarter */
+export function cosyAround(at: { x: number; z: number }, furniture: PlacedFurniture[]): number {
+  let sum = 0;
+  for (const f of furniture) {
+    const d = ratingsOf(f).decor;
+    if (d && Math.abs(f.gridX + 0.5 - at.x) <= NEAR && Math.abs(f.gridZ + 0.5 - at.z) <= NEAR) sum += d;
+    if (sum >= MOST) return 1.25;
+  }
+  return 1 + sum / 100;
+}
+
+/** What the shop card says about it, the best side first */
+export function ratingList(item: FurnitureCatalogItem): Array<{ id: RatingId; value: number; label: string; icon: string; hint: string }> {
+  const r = RATINGS[item.id] ?? EMPTY;
+  return (Object.keys(r) as RatingId[]).map((id) => ({ id, value: r[id]!, ...RATING_META[id] }));
+}
+
+/** Good things are chosen more often */
+export function pickBetter<T extends { pf: PlacedFurniture }>(list: T[], id: RatingId | undefined): T {
+  const weight = (e: T) => ((id && ratingsOf(e.pf)[id]) || 4) ** 2;
+  let left = Math.random() * list.reduce((s, e) => s + weight(e), 0);
+  return list.find((e) => (left -= weight(e)) <= 0) ?? list[list.length - 1];
+}
+export const ratingForNeed = (need: string): RatingId | undefined =>
+  need === 'energy' ? 'sleep' : need === 'bladder' ? 'toilet' : FOR_NEED[need as keyof SimNeeds];
+
+/** Things in the catalog that nobody rated (checked by tests) */
+export const unrated = () => Object.keys(CATALOG_MAP).filter((id) => !RATINGS[id]);

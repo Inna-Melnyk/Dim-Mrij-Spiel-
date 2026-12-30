@@ -1,4 +1,5 @@
 /** Menu entries around food: what to cook, what stands on the table, what is left in the fridge */
+import { freshHours } from '../data/quality';
 import { DISH_KINDS, MEAL_RECIPES, type DishKind, type MealRecipeDef } from '../data/recipes';
 import { cookLock, favoriteDish, hungryOnes, isEdible, keepsFor, keepsLabel, mealKey, portions } from '../engine/food';
 import { dishCost, foodName, ownFor } from '../engine/pantry';
@@ -53,7 +54,7 @@ export function leftoversNode(state: GameState, fridge: PlacedFurniture, onEat: 
     children: list.map((m) => ({
       id: mealKey(m),
       label: m.dishName,
-      hint: `${portions(m.servingsLeft)} · ${keepsLabel(keepsFor(m, now))}`,
+      hint: `${portions(m.servingsLeft)} · ${keepsLabel(keepsFor(m, now, freshHours(fridge)))}`,
       title: `Якість: ${getMealQualityLabel(m.quality)} · розігріти й поїсти`,
       onSelect: () => onEat(m),
     })),

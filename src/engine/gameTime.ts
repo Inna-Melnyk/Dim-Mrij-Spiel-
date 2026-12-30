@@ -1,3 +1,4 @@
+import { ratingsOf, speedOf } from '../data/quality';
 import { HouseLayout, SimAction, SimNeeds, SkillKey } from '../types/game';
 
 /**
@@ -238,11 +239,13 @@ export function applyTimeRules(action: SimAction, house: HouseLayout): SimAction
   // Sleep / nap
   if (action.animation === 'sleep' && !action.id.startsWith('lie_in')) {
     const fullNight = isBed(furn?.catalogId) && (effects.energy ?? 0) >= 60;
-    const minutes = fullNight ? FULL_SLEEP_MINUTES : isBed(furn?.catalogId) ? BED_NAP_MINUTES : SOFA_NAP_MINUTES;
+    // A better bed gives the same night's rest sooner
+    const pace = speedOf(ratingsOf(furn).sleep);
+    const minutes = fullNight ? Math.round(FULL_SLEEP_MINUTES / pace) : isBed(furn?.catalogId) ? BED_NAP_MINUTES : SOFA_NAP_MINUTES;
     return {
       ...action,
       durationSec: minutes,
-      needEffects: { ...effects, energy: (SLEEP_ENERGY_PER_HOUR * minutes) / MINUTES_PER_HOUR },
+      needEffects: { ...effects, energy: (SLEEP_ENERGY_PER_HOUR * pace * minutes) / MINUTES_PER_HOUR },
     };
   }
 

@@ -1,4 +1,5 @@
 /** What is eaten: choice of dishes, favourites, food left on the table and in the fridge. */
+import { freshHours } from '../data/quality';
 import { CATALOG_MAP } from '../data/catalog';
 import { MEAL_RECIPES, recipeOf, type MealRecipeDef } from '../data/recipes';
 import type { GameState, HouseLayout, MealRecipeId, PlacedFurniture, ServedMealState, SimAction, SimCharacter } from '../types/game';
@@ -14,6 +15,7 @@ import { findWalkableInteractionSpot } from './pathfinding';
 /** Hours food keeps on the table and in the fridge */
 export const TABLE_H = 8;
 const CAKE_H = 24;
+/** `cold`: how many hours this fridge keeps food (data/quality.ts) */
 export const FRIDGE_H = 72;
 /** Dishes one fridge holds */
 export const FRIDGE_DISHES = 6;
@@ -78,7 +80,7 @@ export function storeMeal(furniture: PlacedFurniture[], meal: ServedMealState): 
 export const mealKey = (m: ServedMealState) => `${m.recipeId}@${Math.round((m.cookedAt ?? 0) * 100)}`;
 
 /** Hours until a dish in the fridge goes off */
-export const keepsFor = (m: ServedMealState, now: number) => Math.max(0, (m.cookedAt ?? now) + FRIDGE_H - now);
+export const keepsFor = (m: ServedMealState, now: number, cold = FRIDGE_H) => Math.max(0, (m.cookedAt ?? now) + cold - now);
 export const keepsLabel = (h: number) => (h >= 24 ? `ще ${Math.floor(h / 24)} дн.` : `ще ${Math.max(1, Math.ceil(h))} год`);
 
 /** Takes a portion out of the fridge, warms it up and sits down to eat */
@@ -292,7 +294,7 @@ export function foodStep(prev: GameState, res: SimulationStepResult, dt: number)
       if (f.leftovers?.length) {
         let list = f.leftovers;
         if (warm(f)) list = list.map((o) => ({ ...o, cookedAt: (o.cookedAt ?? now) - (minutes / 60) * 5 }));
-        const good = list.filter((o) => keepsFor(o, now) > 0);
+        const good = list.filter((o) => keepsFor(o, now, freshHours(f)) > 0);
         list.forEach((o) => !good.includes(o) && gone.push(o.dishName));
         if (warm(f) || good.length !== list.length) next = { ...next, leftovers: good };
       }

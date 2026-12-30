@@ -1,3 +1,4 @@
+import { ratingsOf, speedOf } from '../data/quality';
 import { CATALOG_MAP } from '../data/catalog';
 import { homeWorth } from '../data/wishes';
 import { FloatingFeedback, GameState, HomeMess, HouseLayout, PlacedFurniture, SimAction, SimCharacter } from '../types/game';
@@ -321,7 +322,7 @@ export function homeCareStep(prev: GameState, res: SimulationStepResult, dt: num
     }
     if (f && done.hobbyKind === 'cook_stove' && !fire && state.day > 2) {
       const level = s.skills.cooking.level;
-      if (Math.random() < (level >= 10 ? 0 : (FIRE_CHANCE[level - 1] ?? 0.002))) {
+      if (Math.random() < (level >= 10 ? 0 : (FIRE_CHANCE[level - 1] ?? 0.002) / speedOf(ratingsOf(f).cook) ** 3)) {
         fire = startFire(state, f).fire;
         events.push({ title: 'Пожежа!', subtitle: `Горить: ${nameOf(f)}`, kind: 'warning' });
       }
