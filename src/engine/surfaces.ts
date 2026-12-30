@@ -54,6 +54,12 @@ const SMALL: Record<string, number> = {
   decor_triitsia: 0.13,
   decor_easter: 0.14,
   decor_willow: 0.13,
+  toy_animals: 0.14,
+  toy_rainbow: 0.14,
+  toy_castle: 0.14,
+  toy_dolls: 0.13,
+  toy_cart: 0.11,
+  books_kids: 0.14,
 };
 export const isSmallDecor = (id: string) => id in SMALL;
 
@@ -92,6 +98,14 @@ const SURFACES: Record<string, Surface> = {
   nightstand_simple: box(0.541, 0.24, 0.21),
   nightstand_lamp: { y: 0.561, box: [0, 0.27, -0.24, 0.24] },
   night_scandi: box(0.535, 0.24, 0.21),
+  night_soft: box(0.541, 0.2, 0.19),
+  desk_hutch: { y: 0.761, box: [-0.45, 0.45, -0.28, 0.1] },
+  desk_cork: { y: 0.761, box: [-0.45, 0.45, -0.25, 0.1] },
+  desk_shelves: { y: 0.761, box: [-0.45, 0.45, -0.2, 0.1] },
+  desk_peg: { y: 0.761, box: [-0.46, 0.46, -0.3, 0.1] },
+  desk_double: { y: 0.761, box: [-0.93, 0.93, -0.46, 0.1] },
+  desk_corner: { y: 0.762, box: [-0.9, 0.9, -0.9, -0.42] },
+  toy_chest: box(0.463, 0.39, 0.22),
   night_round: { y: 0.531, r: 0.25 },
   dresser_vanity: { y: 0.776, box: [-0.75, 0.75, -0.28, 0.18] },
   dresser_chest: box(0.921, 0.47, 0.25),

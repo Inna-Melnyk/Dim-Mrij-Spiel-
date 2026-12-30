@@ -7,7 +7,7 @@ import type { HouseLayout, PlacedFurniture } from '../types/game';
 import { cellsOf, isPoolThing, isWater } from './pool';
 
 type Turn = 0 | 1 | 2 | 3;
-type Spot = Pick<PlacedFurniture, 'catalogId' | 'gridX' | 'gridZ' | 'rotation'>;
+type Spot = Pick<PlacedFurniture, 'catalogId' | 'gridX' | 'gridZ' | 'rotation' | 'variant'>;
 type Layer = 'floor' | 'ceiling' | 'wall' | 'rug';
 
 export const layerOf = (id: string): Layer => {
@@ -26,7 +26,7 @@ export function hangsHigher(furniture: PlacedFurniture[], f: Spot): number {
 }
 
 /** Too tall to hang something above */
-const TALL = /wardrobe|fridge|bookshelf|office_shelf|shower|bath_mirror|mirror_floor|vanity_sink|double_sink|dresser_vanity|tall_cabinet|fireplace_round|coffee_bar|biz_shelf|find_case|stairs_|cat_tree|column_|festive_tree/;
+const TALL = /wardrobe|fridge|bookshelf|office_shelf|shower|bath_mirror|mirror_floor|vanity_sink|double_sink|dresser_vanity|tall_cabinet|fireplace_round|coffee_bar|biz_shelf|find_case|stairs_|cat_tree|column_|festive_tree|desk_shelves|shelf_kids/;
 /** Reach far into the room: two of them cannot meet in a corner */
 const DEEP = /^(cab_|shelf_wall)/;
 /** Hang on two walls at once: the one behind them and the one on their left */
@@ -37,10 +37,11 @@ export function shareCell(a: Spot, b: Spot): boolean {
   const [la, lb] = [layerOf(a.catalogId), layerOf(b.catalogId)];
   if (la === lb) return la === 'wall' && a.rotation !== b.rotation && !CORNER.test(a.catalogId) && !CORNER.test(b.catalogId) && !(DEEP.test(a.catalogId) && DEEP.test(b.catalogId));
   if (la === 'ceiling' || lb === 'ceiling') return true;
-  const other = la === 'rug' || la === 'wall' ? b.catalogId : a.catalogId;
+  const piece = la === 'rug' || la === 'wall' ? b : a;
+  const other = piece.catalogId;
   // One screen in front of another
   if (isTv(a.catalogId) && isTv(b.catalogId)) return false;
-  if (la === 'wall' || lb === 'wall') return !TALL.test(other);
+  if (la === 'wall' || lb === 'wall') return !TALL.test(other) && !TALL.test(piece.variant ?? '');
   return !isWater(other) && !isPoolThing(other) && !other.startsWith('stairs_');
 }
 

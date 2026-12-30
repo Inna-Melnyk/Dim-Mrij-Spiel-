@@ -3979,7 +3979,7 @@ export default function App() {
       return;
     }
     const house = getActiveHouse(cur);
-    const studyIds = ['school_desk', 'desk_simple', 'desk_computer', 'dining_table', 'dining_table_long', 'cafe_table'];
+    const studyIds = ['school_desk', 'desk_double', 'desk_corner', 'desk_simple', 'desk_computer', 'dining_table', 'dining_table_long', 'cafe_table'];
     const desk =
       (preferredFurnId ? house.furniture.find((f) => f.instanceId === preferredFurnId) : undefined) ??
       house.furniture.find((f) => f.catalogId === 'school_desk') ??
@@ -4024,7 +4024,7 @@ export default function App() {
       return;
     }
     const house = getActiveHouse(cur);
-    const studyIds = ['school_desk', 'desk_simple', 'desk_computer', 'dining_table', 'dining_table_long', 'cafe_table'];
+    const studyIds = ['school_desk', 'desk_double', 'desk_corner', 'desk_simple', 'desk_computer', 'dining_table', 'dining_table_long', 'cafe_table'];
     const desk =
       (preferredFurnId ? house.furniture.find((f) => f.instanceId === preferredFurnId) : undefined) ??
       house.furniture.find((f) => f.catalogId === 'school_desk') ??
@@ -5943,7 +5943,7 @@ export default function App() {
             nodes.push({ id: 'textbook', label: 'Підручник…', icon: '📘', tone: 'skill', children: studyNodes(false) });
           if (learner && liveItem.isComputer && canCode(activeSim))
             nodes.push({ id: 'course', label: 'Онлайн-курс…', icon: '🎓', tone: 'skill', children: studyNodes(true) });
-          if (learner && ((liveItem.isComputer && canCode(activeSim)) || liveFurn.catalogId === 'desk_simple')) {
+          if (learner && ((liveItem.isComputer && canCode(activeSim)) || /^desk_(simple|double|corner)$/.test(liveFurn.catalogId))) {
             const draft = activeSim.writing;
             const write = (kind: keyof typeof WRITING_MAP) => {
               soundEngine.playTap();
@@ -6086,6 +6086,8 @@ export default function App() {
           const STUDY_FURN_IDS = [
             'school_desk',
             'desk_simple',
+            'desk_double',
+            'desk_corner',
             'desk_computer',
             'dining_table',
             'dining_table_long',
@@ -6126,7 +6128,7 @@ export default function App() {
                 }
               );
             } else if (
-              liveFurn.catalogId === 'school_desk' &&
+              ['school_desk', 'desk_double'].includes(liveFurn.catalogId) &&
               (activeSt === 'young_adult' || activeSt === 'adult' || activeSt === 'elder')
             ) {
               const student = state.sims.find(
