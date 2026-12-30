@@ -340,6 +340,26 @@ export class FindsLayer {
     return new THREE.ShapeGeometry(new THREE.Shape(pts));
   })();
 
+  /** The find nearest to the finger, if one is within its reach. `px`: how far off the finger is */
+  near(pointer: THREE.Vector2, camera: THREE.Camera, w: number, h: number): { find: Find; screen: THREE.Vector2; distance: number; px: number } | null {
+    let best: { find: Find; screen: THREE.Vector2; distance: number; px: number } | null = null;
+    const at = new THREE.Vector3();
+    this.group.children.forEach((g, i) => {
+      const { body } = g.userData as { body: THREE.Group };
+      at.copy(body.position).applyMatrix4(g.matrixWorld);
+      at.y += 0.1;
+      const distance = at.distanceTo(camera.position);
+      const top = at.clone().setY(at.y + 0.2).project(camera).y;
+      at.project(camera);
+      if (at.z > 1) return;
+      const px = Math.hypot(((at.x - pointer.x) * w) / 2, ((at.y - pointer.y) * h) / 2);
+      // A fingertip, or more when the camera is close to it
+      const reach = Math.max(30, (Math.abs(top - at.y) * h) / 2);
+      if (px < reach && (!best || px < best.px)) best = { find: this.shown![i], screen: new THREE.Vector2(at.x, at.y), distance, px };
+    });
+    return best;
+  }
+
   update(finds: Find[], elapsed: number, camera: THREE.Camera) {
     if (finds !== this.shown) {
       this.shown = finds;

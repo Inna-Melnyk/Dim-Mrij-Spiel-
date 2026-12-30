@@ -1702,34 +1702,90 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       return '';
     };
 
+    /** Really there to be touched: not a touch area, a shadow on the ground or a pane of glass */
+    const isTouchable = (o: THREE.Object3D): boolean => {
+      const mat = (o as THREE.Mesh).material as THREE.Material | undefined;
+      return isShownSolid(o) && !(mat && !Array.isArray(mat) && mat.transparent && !mat.depthWrite);
+    };
+    const _near = new THREE.Vector2();
+    /** Does the finger, as wide as it is, touch the thing itself? */
+    const touches = (thing: THREE.Object3D, px: number): boolean => {
+      const { clientWidth: w, clientHeight: h } = renderer.domElement;
+      let found = false;
+      for (let i = 0; i < 8 && !found; i++) {
+        const a = (i * Math.PI) / 4;
+        raycaster.setFromCamera(_near.set(pointer.x + (Math.cos(a) * px * 2) / w, pointer.y + (Math.sin(a) * px * 2) / h), camera);
+        found = raycaster.intersectObject(thing, true).some((hit) => isTouchable(hit.object));
+      }
+      raycaster.setFromCamera(pointer, camera);
+      return found;
+    };
+
+    /**
+     * What is seen under the finger counts. The invisible touch area around a thing only helps where the finger is
+     * next to the thing itself, or points at the ground it stands on; what lies flat comes last.
+     */
     const findFurnitureHit = (): string | null => {
       const hits = raycaster.intersectObjects(shown(furnitureGroup, furnitureUp), true);
+      if (!hits.length) return null;
       // Nothing inside can be picked through the roof or a wall
-      const blockAt = hits.length > 0 ? nearestHouseBlocker() : Infinity;
+      const blockAt = nearestHouseBlocker();
+      const lookup = furnLookup(propsRef.current.house.furniture).byId;
+      const list: Array<{ o: THREE.Object3D; f?: PlacedFurniture; id: string; direct: boolean; flat: boolean }> = [];
       for (const hit of hits) {
         if (hit.distance > blockAt + 0.02) break;
         let cur: THREE.Object3D | null = hit.object;
         while (cur && !cur.userData.furnitureId) cur = cur.parent;
         // A ceiling light hidden with the walls lowered can't be tapped
-        if (cur?.userData.ceilingShown === false) continue;
-        if (cur?.userData.furnitureId) {
-          let id = cur.userData.furnitureId as string;
-          // People want to sit down, not to use the cushion
-          const live = propsRef.current.mode === 'live';
-          const hitThing = furnLookup(propsRef.current.house.furniture).byId.get(id);
-          if (live && hitThing?.on && isCushion(hitThing.catalogId)) id = hitThing.on.id;
-          // The generous touch area of a table reaches over the vase on it
-          const riders = ridersOf(propsRef.current.house.furniture, id);
-          if (riders.length)
-            for (const h of hits) {
-              let on: THREE.Object3D | null = h.object;
-              while (on && !on.userData.furnitureId) on = on.parent;
-              if (on && riders.some((f) => f.instanceId === on!.userData.furnitureId && !(live && isCushion(f.catalogId)))) return on.userData.furnitureId as string;
-            }
-          return id;
-        }
+        if (!cur || cur.userData.ceilingShown === false) continue;
+        const id = cur.userData.furnitureId as string;
+        const f = lookup.get(id);
+        list.push({ o: cur, f, id, direct: isTouchable(hit.object), flat: Boolean(f && layerOf(f.catalogId) === 'rug') });
       }
-      return null;
+      if (!list.length) return null;
+      const tried = new Map<string, boolean>();
+      const beside = (c: (typeof list)[number], px: number) => {
+        const key = `${c.id}|${px}`;
+        if (!tried.has(key)) tried.set(key, touches(c.o, px));
+        return tried.get(key)!;
+      };
+      let ground: string | null = null;
+      const onItsGround = (f?: PlacedFurniture) => {
+        if (!f) return true;
+        ground ??= pick(groundPlane) ? `${Math.floor(_vec3A.x)},${Math.floor(_vec3A.z)}` : '-';
+        return cellsOf(f).some((c) => `${c.x},${c.z}` === ground);
+      };
+      const found =
+        list.find((c) => !c.flat && (c.direct || beside(c, 7))) ?? list.find((c) => !c.flat && (beside(c, 18) || onItsGround(c.f))) ?? list.find((c) => c.flat);
+      if (!found) return null;
+      let { id } = found;
+      // People want to sit down, not to use the cushion
+      const live = propsRef.current.mode === 'live';
+      if (live && found.f?.on && isCushion(found.f.catalogId)) id = found.f.on.id;
+      // The generous touch area of a table reaches over the vase on it
+      const riders = ridersOf(propsRef.current.house.furniture, id);
+      if (riders.length) {
+        const on = list.find((c) => riders.some((r) => r.instanceId === c.id && !(live && isCushion(r.catalogId))));
+        if (on) return on.id;
+      }
+      return id;
+    };
+
+    /** A cone or a shell in the grass is small: the finger takes the nearest one that can be seen */
+    const findOnLawn = (): Find | null => {
+      const { clientWidth: w, clientHeight: h } = renderer.domElement;
+      const near = findsLayer.near(pointer, camera, w, h);
+      if (!near) return null;
+      const inFront = (at: THREE.Vector2, far: number) => {
+        raycaster.setFromCamera(at, camera);
+        const hits = raycaster.intersectObjects([...shown(furnitureGroup, furnitureUp), ...shown(wallGroup, wallUp), ...shown(simGroup, simUp).filter((c) => c.visible)], true);
+        return hits.some((hit) => hit.distance < far && isTouchable(hit.object));
+      };
+      const hidden = inFront(near.screen, near.distance - 0.15);
+      // The finger on something else needs to be closer to the find than one on the open lawn
+      const busy = !hidden && near.px > 16 && inFront(pointer, Infinity);
+      raycaster.setFromCamera(pointer, camera);
+      return hidden || busy ? null : near.find;
     };
 
     /** Small decor in hand and a table under the finger: where on its top it goes. 'full': no room left there */
@@ -2870,6 +2926,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
       // 5. Live Mode: Sim clicks
       if (p.mode === 'live') {
+        const treasure = findOnLawn();
+        if (treasure) {
+          p.onFloorClick(Math.floor(treasure.x), Math.floor(treasure.z), treasure.x, treasure.z);
+          return;
+        }
         const petHit = raycaster.intersectObjects(petActors.group.children.filter((c) => c.visible), true)[0];
         const simNear = petHit && raycaster.intersectObjects(shown(simGroup, simUp).filter((c) => c.visible), true)[0];
         if (petHit && !(simNear && simNear.distance < petHit.distance - 0.25)) {
@@ -2884,7 +2945,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const passer = p.onPasserClick && street.hit(raycaster);
         if (passer && !(simHits[0]?.distance < passer.distance)) {
           // Not through the house or its furniture
-          const inFront = raycaster.intersectObjects([...shown(wallGroup, wallUp), ...shown(furnitureGroup, furnitureUp)], true)[0];
+          const inFront = raycaster.intersectObjects([...shown(wallGroup, wallUp), ...shown(furnitureGroup, furnitureUp)], true).find((h) => isTouchable(h.object));
           if (!inFront || inFront.distance > passer.distance) {
             street.hold(passer.id, 7);
             p.onPasserClick!(passer.id, ev.clientX, ev.clientY, passer.z);
