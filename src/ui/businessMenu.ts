@@ -18,7 +18,7 @@ export function counterNodes(state: GameState, active: SimCharacter, on: { open:
       label: 'Виготовити…',
       icon: def.icon,
       tone: 'skill',
-      locked: station ? undefined : def.stationName ? `Потрібна ${def.stationName}` : 'Не підійти',
+      locked: station ? undefined : def.stationName ? `Потрібна справна ${def.stationName}` : 'Не підійти',
       children: def.products.map((p) => ({
         id: p.id,
         label: `${p.name} ×${p.batch}`,

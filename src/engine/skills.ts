@@ -32,7 +32,7 @@ export const byLevel = (level: number, steps: Record<number, number>, base = 1):
 
 export const socialBoost = (charisma: number) => byLevel(charisma, { 3: 1.1, 5: 1.2, 7: 1.3, 10: 1.4 });
 export const tiredness = (fitness: number) => byLevel(fitness, { 3: 0.92, 5: 0.85, 7: 0.78, 10: 0.7 });
-export const musicPay = (music: number) => byLevel(music, { 3: 1.25, 5: 1.5, 7: 1.8, 10: 2 });
+export const musicPay = (music: number) => byLevel(music, { 3: 1.4, 5: 2, 7: 3, 10: 4.5 });
 export const repairMinutes = (sim: SimCharacter) =>
   Math.round((hasPerk(sim, 'golden_hands') ? 20 : 45) * byLevel(skillLevel(sim, 'handiness'), { 3: 0.8, 7: 0.5 }));
 
