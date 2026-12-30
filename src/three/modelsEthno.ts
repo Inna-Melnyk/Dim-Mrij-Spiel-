@@ -771,6 +771,18 @@ export const ETHNO: Record<string, Build> = {
   },
 
   // ---- On the wall ----
+  tv_wall: (g, k) => {
+    const y = 1.45;
+    k.put(rb(0.5, 0.34, 0.03, 0.006), k.black, 0, y, WALL + 0.015);
+    k.put(rb(1.5, 0.87, 0.035, 0.008), k.black, 0, y, WALL + 0.047);
+    const rim = k.color === OAK || k.color === '#5c3a21' ? k.wood : k.metal;
+    for (const s of [-1, 1]) {
+      k.put(rb(1.54, 0.022, 0.05, 0.005), rim, 0, y + s * 0.434, WALL + 0.048);
+      k.put(rb(0.022, 0.87, 0.05, 0.005), rim, s * 0.759, y, WALL + 0.048);
+    }
+    addTvScreen(g, 1.46, 0.82, y, WALL + 0.058);
+    return [1.56, 0.92, 0.12, y - 0.46, WALL + 0.06];
+  },
   wall_kilim: (_g, k) => tapestry(k, 'hangBig', 0.72, 1.0, 1.92, 0.12),
   wall_kilim_small: (_g, k) => tapestry(k, 'hangSmall', 0.52, 0.56, 1.82, 0.1),
   wall_kilim_tri: (_g, k) => tapestry(k, 'hangTri', 0.46, 0.84, 1.88, 0.1),

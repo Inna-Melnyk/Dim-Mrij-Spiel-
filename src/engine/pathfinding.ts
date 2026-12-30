@@ -1,3 +1,4 @@
+import { isTv } from './layers';
 import { chairsAt, isTable } from './tables';
 import { CATALOG_MAP } from '../data/catalog';
 import { HouseLayout, PlacedFurniture } from '../types/game';
@@ -184,7 +185,7 @@ export function reachableFrom(house: HouseLayout, x: number, z: number): Set<str
 export function reachesFurniture(house: HouseLayout, placed: PlacedFurniture, cells: Set<string>): boolean {
   const carrier = placed.on && house.furniture.find((f) => f.instanceId === placed.on!.id);
   if (carrier) return reachesFurniture(house, carrier, cells);
-  if (CATALOG_MAP[placed.catalogId]?.isWalkable) return cellsOf(placed).some((c) => cells.has(`${c.x},${c.z}`));
+  if (CATALOG_MAP[placed.catalogId]?.isWalkable && !isTv(placed.catalogId)) return cellsOf(placed).some((c) => cells.has(`${c.x},${c.z}`));
   const at = findWalkableInteractionSpot(house, placed, undefined, undefined, cells);
   if (cells.has(`${Math.floor(at.x)},${Math.floor(at.z)}`)) return true;
   // Chairs all around a table: whoever gets to a chair gets to the table
@@ -520,7 +521,7 @@ export function findWalkableInteractionSpot(
   const { w, d } = getFootprint(placed);
 
   // Walkable items (rugs, yoga mats) can be stood directly on top of!
-  if (item?.isWalkable) {
+  if (item?.isWalkable && !isTv(placed.catalogId)) {
     if (placed.catalogId === 'rug_woven') {
       const [a, b] = yogaMats(placed);
       return Math.hypot(a.x - (fromX ?? a.x), a.z - (fromZ ?? a.z)) <= Math.hypot(b.x - (fromX ?? a.x), b.z - (fromZ ?? a.z)) ? a : b;
@@ -596,7 +597,7 @@ export function findWalkableInteractionSpot(
     if (within) chosen = candidates.find((c) => within!.has(`${c.cx},${c.cz}`)) ?? chosen;
 
     // Nobody watches TV with the nose at the screen: a step back if there is room
-    if (placed.catalogId === 'tv_console') {
+    if (isTv(placed.catalogId)) {
       const bx = chosen.cx + (chosen.cx - chosen.fx);
       const bz = chosen.cz + (chosen.cz - chosen.fz);
       if ((!within || within.has(`${bx},${bz}`)) && isCellWalkable(nav, bx, bz) && canCrossOrthogonal(nav, chosen.cx, chosen.cz, bx, bz) && !crossesDoor(nav, chosen.cx, chosen.cz, bx, bz)) {

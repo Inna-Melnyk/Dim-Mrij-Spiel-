@@ -9,7 +9,7 @@ import { eatServedAction, foodStep, freePlates, leftoverActions, oldestLeftover,
 import { findsStep } from './finds';
 import { weatherStep } from './weather';
 import { lakeStep, offeredNow } from './lake';
-import { facesTaken, hasWall, isWallThing, shareCell } from './layers';
+import { facesTaken, hasWall, isTv, isWallThing, shareCell } from './layers';
 import { meetsWall, mendHouse } from './placement';
 import { renewVilla } from './villa';
 import { bathroomTaken, privacyStep, undisturbed } from './privacy';
@@ -1410,7 +1410,7 @@ const COMFY_SEATS: Record<string, number> = {
  * Nothing suitable: undefined, and the Sim makes do without.
  */
 export function findBestSeatFor(house: HouseLayout, thing: PlacedFurniture, sims: SimCharacter[] = [], simId?: string): PlacedFurniture | undefined {
-  const screen = thing.catalogId === 'tv_console';
+  const screen = isTv(thing.catalogId);
   if (!screen && thing.catalogId !== 'coffee_table') return undefined;
   const at = getFurnitureCenterWorld(thing);
   const angle = (thing.rotation * Math.PI) / 2;

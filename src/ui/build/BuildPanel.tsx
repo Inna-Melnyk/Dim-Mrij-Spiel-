@@ -295,13 +295,13 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
   living: [
     { id: 'seats', label: 'Дивани й крісла', icon: Sofa, items: ['sofa_modern', 'sofa_lshape', 'loveseat', 'armchair_fjord', 'armchair_classic', 'pouf_round', 'outdoor_bench'] },
     { id: 'tables', label: 'Столики', icon: Coffee, items: ['coffee_table', 'side_table', 'console_ethno'] },
-    { id: 'media', label: 'ТВ і музика', icon: Tv, items: ['tv_console', 'music_speaker'] },
+    { id: 'media', label: 'ТВ і музика', icon: Tv, items: ['tv_console', 'tv_wall', 'music_speaker'] },
     { id: 'fire', label: 'Каміни', icon: Flame, items: ['living_fireplace', 'fireplace_hygge'] },
     { id: 'storage', label: 'Стелажі', icon: Library, items: ['wall_shelf_books', 'bookshelf_tall'] },
     { id: 'light', label: 'Світло', icon: LampFloor, items: ['ceiling_chandelier', 'ceiling_pendant', 'ceiling_globes', 'ceiling_flush', 'floor_lamp', 'floor_lamp_arc', 'floor_lamp_tripod', 'lamp_globe', 'table_lamp', 'sconce_brass'] },
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['vase_flowers', 'decor_candles', 'decor_frame', 'decor_clock', 'decor_books', 'decor_cactus', 'decor_ivy', 'decor_cat', 'decor_radio', 'decor_fish', 'decor_ship', 'art_stand', 'plant_monstera', 'festive_tree', 'golden_trophy', 'decor_wheat', 'decor_geranium', 'decor_trailing', 'decor_sansevieria', 'decor_vases_clay', 'decor_sheaf', 'decor_candle_clay', 'decor_laptop', 'basket_wicker', 'cushions_ethno', 'plant_hang_ivy', 'plant_hang_white'] },
     { id: 'rugs', label: 'Килими', icon: RectangleHorizontal, items: ['rug_cozy', 'rug_ethno', 'rug_runner'] },
-    { id: 'wall', label: 'На стіну', icon: Frame, items: ['wall_kilim', 'wall_kilim_small', 'wall_kilim_tri', 'wall_mirror_sun', 'wall_mirror_arch', 'wall_clock_clay', 'wall_plates', 'wall_wreath', 'wall_wreath_small', 'wall_wheat', 'shelf_wall_vases', 'shelf_wall_candles', 'shelf_wall_books', 'curtain_linen'] },
+    { id: 'wall', label: 'На стіну', icon: Frame, items: ['tv_wall', 'wall_kilim', 'wall_kilim_small', 'wall_kilim_tri', 'wall_mirror_sun', 'wall_mirror_arch', 'wall_clock_clay', 'wall_plates', 'wall_wreath', 'wall_wreath_small', 'wall_wheat', 'shelf_wall_vases', 'shelf_wall_candles', 'shelf_wall_books', 'curtain_linen'] },
     { id: 'pets', label: 'Для тварин', icon: PawPrint, items: ['pet_bowl', 'pet_bed', 'cat_tree'] },
     { id: 'safe', label: 'Безпека й чистота', icon: ShieldCheck, items: ['smoke_detector', 'alarm_sensor', 'robot_vacuum'] },
   ],
@@ -313,7 +313,7 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
     { id: 'light', label: 'Світло', icon: Lamp, items: ['ceiling_pendant', 'ceiling_globes', 'ceiling_flush', 'ceiling_chandelier', 'sconce_brass'] },
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['fruit_bowl', 'vase_flowers', 'decor_tea', 'decor_candles', 'decor_cactus', 'decor_ivy', 'decor_radio', 'decor_cat', 'garden_pot_herb', 'plant_monstera', 'art_stand', 'decor_jug_tall', 'decor_jug_small', 'decor_pot_wide', 'decor_bowl_clay', 'decor_bowls', 'decor_boards', 'decor_spoons', 'decor_pot_lid', 'decor_pot_white', 'decor_cup', 'decor_mugs', 'decor_fruit_basket', 'decor_wheat', 'decor_geranium', 'plant_hang_ivy', 'plant_hang_white'] },
     { id: 'rugs', label: 'Килими', icon: RectangleHorizontal, items: ['rug_cozy', 'rug_ethno', 'rug_runner'] },
-    { id: 'wall', label: 'На стіну', icon: Frame, items: ['wall_plates', 'wall_clock_clay', 'wall_wreath', 'wall_wreath_small', 'wall_wheat', 'wall_kilim_small', 'shelf_wall_vases', 'shelf_wall_candles', 'curtain_linen'] },
+    { id: 'wall', label: 'На стіну', icon: Frame, items: ['tv_wall', 'wall_plates', 'wall_clock_clay', 'wall_wreath', 'wall_wreath_small', 'wall_wheat', 'wall_kilim_small', 'shelf_wall_vases', 'shelf_wall_candles', 'curtain_linen'] },
     { id: 'safe', label: 'Безпека й чистота', icon: ShieldCheck, items: ['smoke_detector', 'alarm_sensor', 'robot_vacuum'] },
   ],
   bedroom: [
@@ -323,7 +323,7 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
     { id: 'mirrors', label: 'Дзеркала', icon: Frame, items: ['mirror_floor', 'wall_mirror_sun', 'wall_mirror_arch'] },
     { id: 'light', label: 'Світло', icon: Lamp, items: ['ceiling_pendant', 'ceiling_flush', 'ceiling_globes', 'ceiling_chandelier', 'table_lamp', 'lamp_mushroom', 'floor_lamp', 'floor_lamp_tripod', 'lamp_globe', 'floor_lamp_arc', 'sconce_brass'] },
     { id: 'rugs', label: 'Килими', icon: RectangleHorizontal, items: ['rug_cozy', 'rug_ethno', 'rug_runner'] },
-    { id: 'wall', label: 'На стіну', icon: Frame, items: ['wall_kilim', 'wall_kilim_small', 'wall_kilim_tri', 'wall_mirror_sun', 'wall_mirror_arch', 'wall_clock_clay', 'wall_plates', 'wall_wreath', 'wall_wreath_small', 'wall_wheat', 'shelf_wall_vases', 'shelf_wall_candles', 'shelf_wall_books', 'curtain_linen'] },
+    { id: 'wall', label: 'На стіну', icon: Frame, items: ['tv_wall', 'wall_kilim', 'wall_kilim_small', 'wall_kilim_tri', 'wall_mirror_sun', 'wall_mirror_arch', 'wall_clock_clay', 'wall_plates', 'wall_wreath', 'wall_wreath_small', 'wall_wheat', 'shelf_wall_vases', 'shelf_wall_candles', 'shelf_wall_books', 'curtain_linen'] },
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['vase_flowers', 'decor_jewels', 'decor_frame', 'decor_clock', 'decor_books', 'decor_candles', 'decor_ivy', 'decor_cat', 'art_stand', 'plant_monstera', 'decor_wheat', 'decor_geranium', 'decor_trailing', 'decor_sansevieria', 'decor_vases_clay', 'decor_candle_clay', 'basket_wicker', 'cushions_ethno', 'plant_hang_ivy', 'plant_hang_white'] },
   ],
   kids: [
@@ -334,7 +334,7 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
     { id: 'storage', label: 'Шафи', icon: Shirt, items: ['kids_wardrobe', 'bookshelf_tall'] },
     { id: 'light', label: 'Світло', icon: Lamp, items: ['ceiling_pendant', 'ceiling_flush', 'ceiling_globes', 'ceiling_chandelier', 'table_lamp', 'lamp_mushroom', 'floor_lamp', 'floor_lamp_tripod', 'lamp_globe', 'floor_lamp_arc', 'sconce_brass'] },
     { id: 'rugs', label: 'Килими', icon: RectangleHorizontal, items: ['rug_cozy', 'rug_ethno', 'rug_runner'] },
-    { id: 'wall', label: 'На стіну', icon: Frame, items: ['wall_clock_clay', 'wall_kilim', 'wall_kilim_small', 'wall_kilim_tri', 'shelf_wall_books', 'curtain_linen'] },
+    { id: 'wall', label: 'На стіну', icon: Frame, items: ['tv_wall', 'wall_clock_clay', 'wall_kilim', 'wall_kilim_small', 'wall_kilim_tri', 'shelf_wall_books', 'curtain_linen'] },
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['teddy_bear', 'decor_fish', 'decor_ship', 'decor_clock', 'decor_books', 'plant_monstera', 'basket_wicker', 'cushions_ethno', 'decor_sansevieria'] },
   ],
   bath: [
@@ -351,7 +351,7 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
     { id: 'sport', label: 'Спорт', icon: Dumbbell, items: ['treadmill_pro', 'dumbbell_rack', 'yoga_mat', 'rug_woven'] },
     { id: 'light', label: 'Світло', icon: Lamp, items: ['ceiling_pendant', 'ceiling_flush', 'floor_lamp_arc', 'table_lamp'] },
     { id: 'rugs', label: 'Килими', icon: RectangleHorizontal, items: ['rug_cozy', 'rug_ethno', 'rug_runner'] },
-    { id: 'wall', label: 'На стіну', icon: Frame, items: ['wall_clock_clay', 'wall_kilim', 'wall_kilim_small', 'wall_kilim_tri', 'shelf_wall_books', 'shelf_wall_vases', 'curtain_linen'] },
+    { id: 'wall', label: 'На стіну', icon: Frame, items: ['tv_wall', 'wall_clock_clay', 'wall_kilim', 'wall_kilim_small', 'wall_kilim_tri', 'shelf_wall_books', 'shelf_wall_vases', 'curtain_linen'] },
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['decor_books', 'decor_frame', 'decor_clock', 'decor_cactus', 'decor_ship', 'globe_stand', 'plant_monstera', 'art_stand', 'table_lamp', 'decor_sansevieria', 'decor_vases_clay'] },
   ],
   garden: [
@@ -516,7 +516,7 @@ export const BuildPanel: React.FC<Props> = (props) => {
     tiles = (
       <>
         <CatalogTile
-          title="Звести стіну: проведіть по лінії сітки"
+          title="Звести стіну: торкніться місця, тоді ведіть по лінії сітки"
           price="§30"
           active={wMode === 'build'}
           onClick={() => onSetBuildTool({ kind: 'wall', wallOpeningMode: 'build', rotation: 0 })}
@@ -527,7 +527,7 @@ export const BuildPanel: React.FC<Props> = (props) => {
           </span>
         </CatalogTile>
         <CatalogTile
-          title="Знести стіну: проведіть по стіні"
+          title="Знести стіну: торкніться її, тоді ведіть далі"
           price="+§20"
           priceTone="good"
           active={wMode === 'erase'}

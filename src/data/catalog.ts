@@ -2411,6 +2411,9 @@ for (const item of FURNITURE_CATALOG) {
   if (more) item.interactions = [...item.interactions, ...more];
 }
 
+const watch = FURNITURE_CATALOG.find((item) => item.id === 'tv_console')!.interactions;
+FURNITURE_CATALOG.find((item) => item.id === 'tv_wall')!.interactions = watch;
+
 for (const x of VARIANTS) {
   const base = FURNITURE_CATALOG.find((item) => item.id === x.base);
   if (base) FURNITURE_CATALOG.push(variantItem(x, base));
