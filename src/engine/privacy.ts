@@ -55,6 +55,13 @@ function welcome(g: Pick<GameState, 'relationships'>, s: SimCharacter, user: Sim
   return s.id === user.id || little(user) || carried(s) || !!s.isBurglar || getRelationship(g.relationships, s.id, user.id).familyRole === 'spouse';
 }
 
+/** Does `s` stand in the bathroom that `user` is coming to? Waiting there for a chat they would keep each other from everything */
+export function inTheWay(g: Pick<GameState, 'relationships'>, house: HouseLayout, s: SimCharacter, user: SimCharacter): boolean {
+  const ids = roomsOf(house);
+  const room = privateRoom(house, ids, user.currentAction);
+  return room > 0 && roomIdAt(ids, s.x, s.z) === room && !welcome(g, s, user);
+}
+
 /** Is somebody using the bathroom this thing stands in? Then a Sim who may choose goes elsewhere */
 export function bathroomTaken(g: Pick<GameState, 'relationships' | 'sims'>, house: HouseLayout, s: SimCharacter, f: PlacedFurniture): boolean {
   if (CATALOG_MAP[f.catalogId]?.category !== 'bath') return false;

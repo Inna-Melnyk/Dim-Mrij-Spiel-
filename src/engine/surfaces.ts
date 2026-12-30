@@ -3,6 +3,8 @@
  * keeps its place in the frame of what carries it (`on`), so it travels and turns with it, takes no cell of the
  * floor, and is sold together with it.
  */
+import { EXTENT } from '../data/extents';
+import { stepsOver } from './byStairs';
 import type { HouseLayout, PlacedFurniture } from '../types/game';
 
 /** Small enough for a table; half its width */
@@ -224,6 +226,9 @@ export function placeOn(furniture: PlacedFurniture[], carrier: PlacedFurniture, 
   const s = topFor(id, carrier);
   if (!s || !isSmallDecor(id) || carrier.instanceId === ignoreId) return null;
   const p = nearestFree(s, radiusOf(id), x, z, around(furniture, carrier.instanceId, ignoreId));
+  // Under the stairs a tall vase would reach into the steps
+  const over = p && stepsOver(furniture, carrier);
+  if (p && over && Math.min(over(p.x - radiusOf(id), p.z), over(p.x + radiusOf(id), p.z)) - 0.06 < s.y + (EXTENT[id]?.[5] ?? 0.3)) return null;
   return p && { id: carrier.instanceId, x: +p.x.toFixed(3), z: +p.z.toFixed(3) };
 }
 
