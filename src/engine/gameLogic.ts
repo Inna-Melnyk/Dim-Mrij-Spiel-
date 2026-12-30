@@ -29,6 +29,7 @@ import { comfortOf, copySkills, learningPace, musicPay, QUALITY_PAY, rollQuality
 import { addTally, dailyLifeStep, hasPerk, leavesWithin, perkDecay, pressingNeed } from './dailyLife';
 import { homeCareStep, usableHouse } from './homeCare';
 import { habitsStep } from './habits';
+import { cosyAround, needPace, pickBetter, ratingForNeed, ratingsOf, speedOf, workPace } from '../data/quality';
 import { characterStep, has, paceOf, pastime, traitDecay } from './character';
 import { chooseSocial, defenders, friendIdea, incomingLetter, quarrelReason, TAKES_SIDES } from './autonomy';
 import {
@@ -2332,7 +2333,9 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
               emotion: currentEmotion.id,
               sims: prev.sims,
               doubleXp: activeScenario?.rules.doubleXp,
-            }).mult * studyPace(sim, currentAction, prev.sims);
+            }).mult *
+            studyPace(sim, currentAction, prev.sims) *
+            (working || schooling || partTiming ? 1 : speedOf(ratingsOf(houseFurniture.find((f) => f.instanceId === (currentAction!.lookAtFurnitureId ?? currentAction!.furnitureId))).skill));
           for (let m = 0; m < minutesTicked; m++) {
             const gain = xpPerPracticeMinute(skills[practiced].level) * efficiency;
             if (awardSkillXp(sim, skills, practiced, gain, pace, stats, events, feedbacks)) celebrated = true;
@@ -2352,17 +2355,22 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         currentAction = { ...currentAction, durationSec: Math.max(30, Math.round((end - timeOfDay) * 60)) };
       }
 
-      const nextElapsed = currentAction.elapsedSec + dt;
-      const frac = Math.min(dt, currentAction.durationSec - currentAction.elapsedSec) / currentAction.durationSec;
+      const things = isVisiting
+        ? []
+        : houseFurniture.filter((f) => f.instanceId === currentAction!.furnitureId || f.instanceId === currentAction!.lookAtFurnitureId);
+      const step = dt * workPace(currentAction, things[0]);
+      const nextElapsed = currentAction.elapsedSec + step;
+      const frac = Math.min(step, currentAction.durationSec - currentAction.elapsedSec) / currentAction.durationSec;
 
       // Apply continuous need effects
-      const comfort = isVisiting ? 1 : comfortOf(houseFurniture.find((f) => f.instanceId === currentAction!.furnitureId));
+      const comfort = comfortOf(things.find((f) => f.instanceId === currentAction!.furnitureId));
+      const cosy = isVisiting ? 1 : cosyAround({ x, z }, houseFurniture);
       for (const [k, delta] of Object.entries(currentAction.needEffects)) {
         const key = k as keyof typeof needs;
         if (typeof delta === 'number') {
           let adjusted = delta;
           if (key === 'hunger' && delta > 0 && skills.cooking.level >= 5) adjusted *= 1.3;
-          if (delta > 0) adjusted *= comfort;
+          if (delta > 0) adjusted *= comfort * needPace(key, currentAction, things) * (key === 'comfort' || key === 'fun' ? cosy : 1);
           needs[key] = Math.max(0, Math.min(100, needs[key] + adjusted * frac));
         }
       }
@@ -3647,7 +3655,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
           const beds = pressing === 'energy' ? candidates.filter((c) => /^(bed_|baby_crib)/.test(c.pf.catalogId)) : [];
           if (beds.length > 0) candidates.splice(0, candidates.length, ...bestBeds(sim, beds));
           if (candidates.length > 0) {
-            const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+            const chosen = pickBetter(candidates, ratingForNeed(pressing));
             const interaction = chosen.item!.interactions.find((ia) => suits(chosen.pf.catalogId, ia))!;
             const tvSeat = findBestSeatFor(navHouse, chosen.pf, prev.sims, sim.id);
             const mountFurn = tvSeat ?? chosen.pf;

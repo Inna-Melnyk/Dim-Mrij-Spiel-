@@ -72,6 +72,7 @@ import { BuildToolState } from '../../components/SceneViewport';
 import { POOL_CELL_PRICE, POOL_ID, type PoolStroke } from '../../engine/pool';
 import { buildSecondFloor, hasUpper } from '../../engine/levels';
 import { CatalogTile, FurnitureThumb, surfaceBackground } from './CatalogTile';
+import { ItemCard } from './ItemCard';
 
 interface Props {
   state: GameState;
@@ -848,6 +849,7 @@ export const BuildPanel: React.FC<Props> = (props) => {
 
   const selItem = selectedFurniture ? CATALOG_MAP[selectedFurniture.catalogId] : null;
   const isPlacing = buildTool.kind === 'furniture';
+  const placingItem = isPlacing && buildTool.catalogId ? CATALOG_MAP[buildTool.catalogId] : null;
   const isDeleteMode = buildTool.kind === 'delete';
   const isMoving = buildTool.kind === 'move';
   const designOn = paletteOn && (buildTool.kind === 'select' || isMoving);
@@ -959,7 +961,8 @@ export const BuildPanel: React.FC<Props> = (props) => {
         )}
         {/* Turn buttons: while placing a new object, dragging one, or while one stays picked */}
         {(isPlacing || isMoving || (selectedFurniture && buildTool.kind === 'select')) && (
-          <div className="flex justify-center">
+          <div className="flex justify-center items-end flex-wrap gap-1.5">
+            {placingItem && <ItemCard item={placingItem} color={buildTool.color ?? placingItem.defaultColor} money={state.money} />}
             <div className="hud-panel hud-fade rounded-2xl p-1 flex items-center gap-0.5">
               <button type="button" className={iconBtn(false)} onClick={() => props.onRotateSelected(-1)} aria-label="Повернути ліворуч" title="Повернути ліворуч">
                 <RotateCcw className="w-4 h-4" />
