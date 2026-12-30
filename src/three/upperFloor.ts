@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { isUp, onStairs, openEdges, UP_DX, UP_Y, upperFloor } from '../engine/levels';
 import type { HouseLayout } from '../types/game';
 import { addPart, makeMetalMat, makeStandard, makeWoodMat } from './models';
@@ -21,8 +22,10 @@ const RAIL_H = 0.92;
 export function buildSlabs(house: HouseLayout): THREE.Object3D | null {
   const cells = [...upperFloor(house)];
   if (!cells.length) return null;
+  // The narrower core reaches up and down into the walls: without it the sky shone through the joints
+  const core = new THREE.BoxGeometry(1.14, 0.2065, 1.14).translate(0, -0.0018, 0);
   const slab = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1.15, 0.18, 1.15),
+    mergeGeometries([new THREE.BoxGeometry(1.15, 0.18, 1.15), core])!,
     new THREE.MeshStandardMaterial({ color: '#e8e4dc', roughness: 0.82, metalness: 0.02 }),
     cells.length
   );

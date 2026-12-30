@@ -63,6 +63,8 @@ export function followSeason<M extends THREE.MeshStandardMaterial>(material: M, 
     );
   };
   material.customProgramCacheKey = () => `season-${kind}`;
+  // The batcher may join meshes with this shader: it asks only for the direction and height in the world
+  material.userData.canBatch = true;
   return material;
 }
 
