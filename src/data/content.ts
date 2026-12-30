@@ -11,7 +11,8 @@ import {
   SimSkills,
   WallSegment,
 } from '../types/game';
-import { LOT, LOT_GATE_CELL } from '../engine/lot';
+import { buildNeighbourHome } from './homes';
+import { buildLotYard, LOT_LAYOUT_VERSION } from './yard';
 
 export function createEmptySkills(overrides?: Partial<Record<keyof SimSkills, number>>): SimSkills {
   return {
@@ -88,44 +89,6 @@ function buildStarterFloors(): Record<string, string> {
 }
 
 /** Current yard layout version; bump when the default lot structures change. */
-export const LOT_LAYOUT_VERSION = 1;
-
-/**
- * Default yard: a wooden fence around the whole lot with a gate at the walkway,
- * a mailbox and a large trash container by the road, ornamental trees and lamps.
- */
-export function buildLotYard(prefix: string): PlacedFurniture[] {
-  const items: PlacedFurniture[] = [];
-  const add = (catalogId: string, gridX: number, gridZ: number, rotation: 0 | 1 | 2 | 3, color: string) => {
-    items.push({ instanceId: `${prefix}_${catalogId}_${gridX}_${gridZ}`, catalogId, gridX, gridZ, rotation, color });
-  };
-  const fence = '#b79772';
-  const { minX, minZ, maxX, maxZ } = LOT;
-  const gate = LOT_GATE_CELL;
-  for (let x = minX + 1; x < maxX - 1; x++) {
-    add('fence_wood', x, minZ, 0, fence);
-    if (x === gate.x) add('fence_gate', x, maxZ - 1, 2, '#8e6c4b');
-    else add('fence_wood', x, maxZ - 1, 2, fence);
-  }
-  for (let z = minZ + 1; z < maxZ - 1; z++) {
-    add('fence_wood', minX, z, 1, fence);
-    add('fence_wood', maxX - 1, z, 3, fence);
-  }
-  add('fence_corner', minX, minZ, 0, fence);
-  add('fence_corner', minX, maxZ - 1, 1, fence);
-  add('fence_corner', maxX - 1, maxZ - 1, 2, fence);
-  add('fence_corner', maxX - 1, minZ, 3, fence);
-  // By the road, next to the gate
-  add('mailbox', gate.x + 1, maxZ - 2, 0, '#2563eb');
-  add('trash_container', gate.x + 3, maxZ - 2, 0, '#3f6f4a');
-  // Ornamental trees and walkway lamps (previously fixed scenery)
-  add('garden_tree', -1, 4, 0, '#d98f22');
-  add('garden_tree', -1, 8, 0, '#e2a32b');
-  add('garden_tree', 12, 4, 0, '#d1841d');
-  add('garden_lamp', gate.x - 1, 12, 0, '#1f2937');
-  add('garden_lamp', gate.x + 1, 12, 0, '#1f2937');
-  return items;
-}
 
 export const STARTER_HOUSE: HouseLayout = {
   name: 'Сонячна Оселя',
@@ -254,45 +217,6 @@ export const STARTER_SIMS: SimCharacter[] = [
   },
 ];
 
-function createFriendHouse(
-  name: string,
-  wallStyleId: string,
-  mainFloor: string,
-  accentFloor: string,
-  sofaColor: string,
-  bedColor: string,
-  extraItems: HouseLayout['furniture']
-): HouseLayout {
-  const floorTiles: Record<string, string> = {};
-  for (let x = 1; x <= 9; x++) {
-    for (let z = 1; z <= 8; z++) {
-      floorTiles[`${x},${z}`] = z <= 3 ? accentFloor : mainFloor;
-    }
-  }
-  for (let x = 2; x <= 8; x++) {
-    for (let z = 9; z <= 10; z++) floorTiles[`${x},${z}`] = 'patio_stone';
-  }
-  return {
-    name,
-    gridSize: 12,
-    floorTiles,
-    wallStyleId,
-    walls: buildStandardWalls(),
-    furniture: [
-      { instanceId: `${name}_bed`, catalogId: 'bed_double', gridX: 1, gridZ: 1, rotation: 0, color: bedColor },
-      { instanceId: `${name}_bath`, catalogId: 'bathtub_spa', gridX: 8, gridZ: 1, rotation: 0, color: '#f8fafc' },
-      { instanceId: `${name}_sofa`, catalogId: 'sofa_modern', gridX: 2, gridZ: 6, rotation: 2, color: sofaColor },
-      { instanceId: `${name}_tv`, catalogId: 'tv_console', gridX: 2, gridZ: 4, rotation: 0, color: '#334155' },
-      { instanceId: `${name}_stove`, catalogId: 'kitchen_stove', gridX: 8, gridZ: 4, rotation: 0, color: '#e2e8f0' },
-      { instanceId: `${name}_fridge`, catalogId: 'fridge_smart', gridX: 9, gridZ: 4, rotation: 0, color: '#cbd5e1' },
-      { instanceId: `${name}_dining`, catalogId: 'dining_table', gridX: 7, gridZ: 7, rotation: 0, color: '#a67b51' },
-      ...extraItems,
-      ...buildLotYard(`${name}_lot`),
-    ],
-    lotVersion: LOT_LAYOUT_VERSION,
-  };
-}
-
 export const INITIAL_FRIENDS: FriendProfile[] = [
   {
     id: 'friend_olena',
@@ -310,11 +234,7 @@ export const INITIAL_FRIENDS: FriendProfile[] = [
       outfitStyle: 'formal',
       accessory: 'none',
     },
-    house: createFriendHouse('Ательє Олени', 'sage', 'marble', 'carpet_sage', '#c26d53', '#7c65a8', [
-      { instanceId: 'olena_easel', catalogId: 'easel_art', gridX: 4, gridZ: 5, rotation: 1, color: '#b08458' },
-      { instanceId: 'olena_piano', catalogId: 'piano_grand', gridX: 4, gridZ: 7, rotation: 0, color: '#f8fafc' },
-      { instanceId: 'olena_plant', catalogId: 'plant_monstera', gridX: 1, gridZ: 7, rotation: 0, color: '#f8fafc' },
-    ]),
+    house: buildNeighbourHome('friend_olena')!,
   },
   {
     id: 'friend_maksym',
@@ -332,11 +252,7 @@ export const INITIAL_FRIENDS: FriendProfile[] = [
       outfitStyle: 'sporty',
       accessory: 'hat',
     },
-    house: createFriendHouse('Лофт Максима', 'terracotta_brick', 'oak', 'carpet_sand', '#475569', '#3b7a6c', [
-      { instanceId: 'max_tread', catalogId: 'treadmill_pro', gridX: 1, gridZ: 5, rotation: 0, color: '#b91c1c' },
-      { instanceId: 'max_bbq', catalogId: 'bbq_grill', gridX: 7, gridZ: 9, rotation: 0, color: '#1e293b' },
-      { instanceId: 'max_desk', catalogId: 'desk_computer', gridX: 4, gridZ: 1, rotation: 0, color: '#1e293b' },
-    ]),
+    house: buildNeighbourHome('friend_maksym')!,
   },
   {
     id: 'friend_sofiia',
@@ -354,12 +270,7 @@ export const INITIAL_FRIENDS: FriendProfile[] = [
       outfitStyle: 'cozy',
       accessory: 'glasses',
     },
-    house: createFriendHouse('Оранжерея Софії', 'cream', 'terracotta', 'carpet_sage', '#3b7a6c', '#c26d53', [
-      { instanceId: 'sof_planter1', catalogId: 'garden_planter', gridX: 2, gridZ: 9, rotation: 0, color: '#8c6239' },
-      { instanceId: 'sof_planter2', catalogId: 'garden_planter', gridX: 6, gridZ: 9, rotation: 0, color: '#8c6239' },
-      { instanceId: 'sof_fountain', catalogId: 'garden_fountain', gridX: 7, gridZ: 12, rotation: 0, color: '#cbd5e1' },
-      { instanceId: 'sof_plant', catalogId: 'plant_monstera', gridX: 5, gridZ: 4, rotation: 0, color: '#c47b5c' },
-    ]),
+    house: buildNeighbourHome('friend_sofiia')!,
   },
   {
     id: 'friend_dmytro',
@@ -377,11 +288,7 @@ export const INITIAL_FRIENDS: FriendProfile[] = [
       outfitStyle: 'casual',
       accessory: 'glasses',
     },
-    house: createFriendHouse('Студія Дмитра', 'warm_gray', 'oak', 'marble', '#3b5998', '#4f7cac', [
-      { instanceId: 'dmy_desk', catalogId: 'desk_computer', gridX: 4, gridZ: 1, rotation: 0, color: '#1e293b' },
-      { instanceId: 'dmy_books1', catalogId: 'bookshelf_tall', gridX: 1, gridZ: 4, rotation: 0, color: '#334155' },
-      { instanceId: 'dmy_books2', catalogId: 'bookshelf_tall', gridX: 1, gridZ: 5, rotation: 0, color: '#334155' },
-    ]),
+    house: buildNeighbourHome('friend_dmytro')!,
   },
 ];
 

@@ -760,6 +760,8 @@ export function buildTownLots(views: TownLotView[]): THREE.Group {
       trim = '#2f3640';
     box(g, w + 0.25, 0.28, d + 0.25, '#a8a39a', 0, 0.25, hz);
     box(g, w, h, d, wall, 0, h / 2 + 0.3, hz);
+    // The second floor in a colour of its own
+    if (h > 4 && l.accent) box(g, w + 0.06, h / 2, d + 0.06, l.accent, 0, h * 0.75 + 0.3, hz);
     const y = h + 0.3,
       front = hz + d / 2,
       glass = mat('#7fb0c8', 0.25);

@@ -71,6 +71,7 @@ import { isUntouchedFreshState, isValidRawSave } from './engine/persistence';
 import {
   adoptNeighbour,
   clearLot,
+  comeToHouse,
   createFamily,
   memberRelationship,
   moveHousehold,
@@ -435,10 +436,17 @@ const busyness = (a: SimCharacter, b: SimCharacter) => {
 export default function App() {
   const [state, setRawState] = useState<GameState>(() => loadGameState());
   const levelProblemRef = useRef<(why: string) => void>(() => {});
-  /** Every change of the house passes here: nothing may hang in the air upstairs */
+  /** What is true now, also between two renders */
+  const stateRef = useRef(state);
+  const settledRef = useRef(state);
+  /**
+   * Every change passes here and counts at once: a step of the clock that comes before the next render
+   * would undo it otherwise. And nothing may hang in the air upstairs.
+   */
   const setState = useCallback((update: React.SetStateAction<GameState>) => {
-    setRawState((prev) => {
-      const next = typeof update === 'function' ? update(prev) : update;
+    const settle = (): GameState => {
+      const prev = settledRef.current;
+      const next = typeof update === 'function' ? update(stateRef.current) : update;
       if (next.house === prev.house || modeRef.current !== 'build') return next;
       if (next.house.walls === prev.house.walls && next.house.floorTiles === prev.house.floorTiles && next.house.furniture === prev.house.furniture) return next;
       const { house, problem } = settleLevels(prev.house, next.house);
@@ -447,7 +455,11 @@ export default function App() {
         return prev;
       }
       return house === next.house ? next : { ...next, house };
-    });
+    };
+    const now = settle();
+    stateRef.current = now;
+    settledRef.current = now;
+    setRawState(now);
   }, []);
   const [mode, setMode] = useState<GameMode>('live');
   /** The game opens on the map of the town; a family's life runs only while its home is on screen */
@@ -501,8 +513,6 @@ export default function App() {
   const chanceOpen = chanceShown ?? chanceDue;
   birthModalOpenRef.current = Boolean(activeBirthMother || state.housingChoice || chanceOpen);
 
-  const stateRef = useRef(state);
-  stateRef.current = state;
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const screenRef = useRef(screen);
@@ -4544,14 +4554,7 @@ export default function App() {
             const next = changeRel(prev, visitorIdOf(friendId), { friendship: 3 });
             return { ...next, friends: next.friends.map((f) => (f.id === friendId ? { ...f, lastVisitDay: prev.day } : f)) };
           })()),
-      sims: prev.sims.filter((s) => !s.isNanny && !s.isDaycareTeacher && !s.isDoctor).map((s, idx) => ({
-        ...s,
-        x: 4 + idx * 1.1,
-        z: 6.5,
-        targetX: 4 + idx * 1.1,
-        targetZ: 6.5,
-        currentAction: null,
-      })),
+      sims: comeToHouse(prev.sims.filter((s) => !s.isNanny && !s.isDaycareTeacher && !s.isDoctor), friend.house),
     }));
     setActiveDrawer(null);
     pushToast(`У гостях: ${friend.house.name}`, friend.lastVisitDay === state.day ? undefined : `Дружба з ${friend.name.split(' ')[0]} +3`, 'info');
@@ -4564,14 +4567,7 @@ export default function App() {
       ? {
           ...prev,
           visitingFriendId: null,
-          sims: prev.sims.map((s, idx) => ({
-            ...s,
-            x: 4.2 + idx * 1.2,
-            z: 6.2,
-            targetX: 4.2 + idx * 1.2,
-            targetZ: 6.2,
-            currentAction: null,
-          })),
+          sims: comeToHouse(prev.sims, prev.house),
         }
       : prev;
 

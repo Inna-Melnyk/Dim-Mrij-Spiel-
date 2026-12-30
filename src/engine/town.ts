@@ -1,5 +1,6 @@
 import { ASPIRATIONS, CATALOG_MAP, WALL_STYLES } from '../data/catalog';
-import { buildLotYard, createInitialGameState } from '../data/content';
+import { createInitialGameState } from '../data/content';
+import { buildLotYard } from '../data/yard';
 import { BOARDS, buildEmptyLot, buildReadyHome } from '../data/homes';
 import { DEFAULT_TOWN_DECOR, FIRST_LOT_ID, TOWN_DECOR_LIMIT, TOWN_LOTS, TOWN_NAME, TownHouseLook, TownLotDef, NEW_FAMILY_MONEY } from '../data/town';
 import {
@@ -16,11 +17,12 @@ import {
   TownState,
 } from '../types/game';
 import { neighbourSim, visitorIdOf } from './contacts';
-import { canPlaceFurniture } from './gameLogic';
+import { canPlaceFurniture, getEnclosedIndoorCells } from './gameLogic';
 import { awayPlace } from './gameTime';
 import { getSimAgeGroup } from './lifecycle';
 import { hasUpper, isUp } from './levels';
 import { LOT_GATE_CELL } from './lot';
+import { reachableFrom } from './pathfinding';
 import { mendHouse } from './placement';
 
 /**
@@ -215,10 +217,10 @@ export function familyFunds(state: GameState, h: Household): { cash: number; hom
   return { cash: h.parked?.money ?? state.money, home: house && lot ? homeValue(lot, house) : 0 };
 }
 
-/** Everybody by the gate of the new home; who is at work or at school comes back there */
-function arriveAtGate(sims: SimCharacter[]): SimCharacter[] {
+/** Everybody by the gate of the home they come to; who is at work or at school comes back there */
+function arriveAtGate(sims: SimCharacter[], withGuests = false): SimCharacter[] {
   return sims
-    .filter((s) => !s.isVisitor)
+    .filter((s) => withGuests || !s.isVisitor)
     .map((s, i) => {
       const x = LOT_GATE_CELL.x - 0.7 + (i % 3) * 1.2;
       const z = LOT_GATE_CELL.z - 5.2 - Math.floor(i / 3) * 1.1;
@@ -237,6 +239,19 @@ function arriveAtGate(sims: SimCharacter[]): SimCharacter[] {
         daycareTrip: trip,
       };
     });
+}
+
+/** Going to see somebody, and coming home again: on foot from the gate, only babies are carried inside */
+export function comeToHouse(sims: SimCharacter[], house: HouseLayout): SimCharacter[] {
+  const open = reachableFrom(house, LOT_GATE_CELL.x + 0.5, LOT_GATE_CELL.z + 0.5);
+  const inside = [...getEnclosedIndoorCells(house)]
+    .filter((k) => open.has(k) && !isUp(parseInt(k, 10)))
+    .map((k) => k.split(',').map(Number))
+    .sort((a, b) => Math.hypot(a[0] - 4, a[1] - 6) - Math.hypot(b[0] - 4, b[1] - 6));
+  return arriveAtGate(sims, true).map((s) => {
+    const at = ['newborn', 'infant'].includes(getSimAgeGroup(s)) && !awayPlace(s) ? inside.shift() : undefined;
+    return at ? { ...s, x: at[0] + 0.5, z: at[1] + 0.5, targetX: at[0] + 0.5, targetZ: at[1] + 0.5 } : s;
+  });
 }
 
 /** Urns of family members and own paintings move along; everything else is sold with the home */
