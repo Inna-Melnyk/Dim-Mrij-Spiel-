@@ -129,6 +129,7 @@ import {
   getGrassTextureSet,
   getWallTextureSet,
 } from '../three/textures';
+import { fitWallPattern } from '../three/wallUv';
 import {
   CameraPreset,
   Find,
@@ -3742,6 +3743,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
           wallGroup.add(mesh);
         }
+
+        fitWallPattern(wallBase);
+        fitWallPattern(wallUp);
 
         // Dynamic Welcome Doormat placed outside the actual exterior front door
         if (frontDoormatCandidate) {

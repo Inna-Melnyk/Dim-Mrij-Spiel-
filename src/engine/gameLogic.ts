@@ -159,10 +159,11 @@ import {
 import { createEmptySkills,
   ACHIEVEMENTS,
   BUILTIN_SCENARIOS,
-  LOT_LAYOUT_VERSION,
-  buildLotYard,
   createInitialGameState,
 } from '../data/content';
+import { renewNeighbourHome } from '../data/homes';
+import { TOWN_LOTS } from '../data/town';
+import { buildLotYard, LOT_LAYOUT_VERSION } from '../data/yard';
 import { LOT, LOT_GATE_CELL, MAIL_ARRIVAL_HOUR, clampLotX, clampLotZ, hasMailWaiting, isCellInLot } from './lot';
 import { hasUpper, isLanding, isStairs, isUp, lotAt, onStairs, stairsFrom, stairsProblem, UP_DX, upperFloor } from './levels';
 import {
@@ -718,16 +719,6 @@ export function migrateLotYard(house: HouseLayout): HouseLayout {
   return { ...house, furniture: [...house.furniture, ...additions], lotVersion: LOT_LAYOUT_VERSION };
 }
 
-/** Things that stood in the way at a friend's home in older saves: id -> new cell, old cells */
-const FRIEND_MOVES: Record<string, Array<[number, number]>> = { sof_fountain: [[7, 12], [4, 9], [4, 11]], dmy_desk: [[4, 1], [4, 4]] };
-function clearFriendDoors(house: HouseLayout): HouseLayout {
-  const move = (f: PlacedFurniture) => {
-    const [to, ...old] = FRIEND_MOVES[f.instanceId] ?? [];
-    return old.some(([x, z]) => f.gridX === x && f.gridZ === z) ? { ...f, gridX: to[0], gridZ: to[1] } : f;
-  };
-  return { ...house, furniture: house.furniture.map(move) };
-}
-
 /** The first home had an easel that shut the corner behind the sofa; it moves one step aside */
 function openStarterCorner(house: HouseLayout): HouseLayout {
   const has = (id: string, x: number, z: number) => house.furniture.find((f) => f.catalogId === id && f.gridX === x && f.gridZ === z);
@@ -813,7 +804,7 @@ export function hydrateGameState(saved: GameState): GameState {
     sims: migratedSims,
     relationships: migratedRels,
     house: renewVilla(mendHouse(openStarterCorner(migratedHouse)), town.households.find((h) => h.id === town.activeId)?.lotId),
-    friends: friendsList.map((f) => ({ ...f, house: mendHouse(clearFriendDoors(migrateLotYard(f.house))) })),
+    friends: friendsList.map((f) => ({ ...f, house: mendHouse(renewNeighbourHome(migrateLotYard(f.house), f.id)) })),
     stats: {
       ...fresh.stats,
       ...(parsed.stats ?? {}),
@@ -830,7 +821,7 @@ export function hydrateGameState(saved: GameState): GameState {
     const own = parkFamily(hydrateGameState(unparkFamily(hydrated, h.parked, fresh.house)));
     return { ...h, parked: h.parked.house ? { ...own, house: own.house && renewVilla(own.house, h.lotId) } : { ...own, house: null } };
   });
-  const vacant = town.vacant && Object.fromEntries(Object.entries(town.vacant).map(([id, h]) => [id, renewVilla(mendHouse(h), id)]));
+  const vacant = town.vacant && Object.fromEntries(Object.entries(town.vacant).map(([id, h]) => [id, renewVilla(mendHouse(renewNeighbourHome(h, TOWN_LOTS.find((l) => l.id === id)?.friendId)), id)]));
   return { ...hydrated, town: { ...town, households, ...(vacant ? { vacant } : {}) } };
 }
 
