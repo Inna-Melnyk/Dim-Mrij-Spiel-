@@ -33,7 +33,8 @@ import { BURST_S, mannerOf, type Burst } from '../three/simFeelings';
 import { sceneSound } from '../audio/sceneSound';
 import { soundEngine } from '../audio/soundEngine';
 import { seasonOf } from '../engine/seasons';
-import { tuckOf } from '../engine/tables';
+import { isComputer, isOpenDesk } from '../engine/desks';
+import { chairsAt, seatX, tuckOf } from '../engine/tables';
 import { carrierOf, isCushion, isSmallDecor, placeOn, ridersOf, standsAt, topFor } from '../engine/surfaces';
 import { openBetween } from '../engine/company';
 import { elbowRoom, type Body } from '../three/elbowRoom';
@@ -4630,9 +4631,11 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const hasPath = (sim.path?.length ?? 0) > 0;
         const isMoving = hasPath || Math.hypot(sim.targetX - sim.x, sim.targetZ - sim.z) > 0.14;
         const anim = isMoving ? 'walk' : sim.currentAction?.animation ?? 'idle';
-        const activeFurn = !isMoving && sim.currentAction?.furnitureId
+        const usedFurn = !isMoving && sim.currentAction?.furnitureId
           ? furnLookup(p.house.furniture).byId.get(sim.currentAction?.furnitureId ?? '')
           : undefined;
+        // At a computer on a desk one sits at the desk
+        const activeFurn = usedFurn && isComputer(usedFurn.catalogId) ? carrierOf(p.house.furniture, usedFurn) ?? usedFurn : usedFurn;
         const lookAtFurn = !isMoving && sim.currentAction?.lookAtFurnitureId
           ? furnLookup(p.house.furniture).byId.get(sim.currentAction?.lookAtFurnitureId ?? '')
           : undefined;
@@ -4642,8 +4645,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         } else if (activeFurn && isTv(activeFurn.catalogId)) {
           activeTvIds.add(activeFurn.instanceId);
         }
-        if (activeFurn?.catalogId === 'desk_computer') {
-          activeDeskIds.add(activeFurn.instanceId);
+        if (usedFurn && isComputer(usedFurn.catalogId)) {
+          activeDeskIds.add(usedFurn.instanceId);
         }
 
         // Compute realistic furniture-mounted position & orientation when interacting!
@@ -4668,10 +4671,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
                 hobbyKind: sim.currentAction.hobbyKind,
                 socialId: sim.currentAction.socialPayload ? sim.currentAction.socialPayload.defId ?? sim.currentAction.id : undefined,
               },
-              activeFurn?.catalogId
+              usedFurn?.catalogId
             );
         // How long this has been going on (somebody we have just met has been at it for ages)
-        const stage = `${kind}|${activeFurn?.instanceId ?? ''}`;
+        const stage = `${kind}|${usedFurn?.instanceId ?? ''}`;
         if (entry.stage !== stage) {
           entry.since = entry.inited ? 0 : 99;
           entry.stage = stage;
@@ -5010,17 +5013,21 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               const n = own ? takeSlot(activeFurn.instanceId, own.length) : 0;
               if (own?.[n]) sitAt(activeFurn, seatsUnder(p.house.furniture, activeFurn, own)[n]);
               else if (isBedLike) sitAt(activeFurn, bedEdge());
-              else if (cid.includes('table') || cid === 'kitchen_counter') {
+              else if (cid.includes('table') || cid === 'kitchen_counter' || isOpenDesk(cid)) {
                 // A table without a seat of its own: a chair that stands next to it
                 let best: { furn: typeof activeFurn; d: number } | null = null;
+                const atDesk = isOpenDesk(cid) ? chairsAt(p.house.furniture, activeFurn.instanceId) : null;
+                // The chair before the computer that is used
+                const screenX = atDesk && usedFurn !== activeFurn ? usedFurn?.on?.x : undefined;
                 for (const c of p.house.furniture) {
+                  if (atDesk && !atDesk.includes(c.instanceId)) continue;
                   if (!LOOSE_CHAIRS.has(c.catalogId)) continue;
                   const dx = c.gridX + 0.5 - (activeFurn.gridX + fp.w / 2 + (activeFurn.off?.x ?? 0));
                   const dz = c.gridZ + 0.5 - (activeFurn.gridZ + fp.d / 2 + (activeFurn.off?.z ?? 0));
                   if (Math.abs(dx) > fp.w / 2 + 0.6 || Math.abs(dz) > fp.d / 2 + 0.6) continue;
                   let used = false;
                   for (const o of so.simMap.values()) if (o !== entry && o.slot?.id === c.instanceId) used = true;
-                  const d = Math.hypot(c.gridX + 0.5 - sim.x, c.gridZ + 0.5 - sim.z);
+                  const d = screenX !== undefined ? Math.abs(seatX(p.house.furniture, activeFurn, c.instanceId) - screenX) : Math.hypot(c.gridX + 0.5 - sim.x, c.gridZ + 0.5 - sim.z);
                   if (!used && (!best || d < best.d)) best = { furn: c, d };
                 }
                 if (best) {
@@ -5821,13 +5828,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             1.8,
             11
           );
-        } else if (cid === 'desk_computer') {
+        } else if (isComputer(cid)) {
           // Only a working screen gives light: a soft cool glow just in front of it, not a lamp
           if (activeDeskIds.has(fid)) {
+            const turn = fEntry.group.rotation.y;
+            const side = furnObj.on ? 0 : -0.1;
             pushFixtureLight(
-              fx - cosR * 0.1 + sinR * 0.05,
-              1.1,
-              fz + sinR * 0.1 + cosR * 0.05,
+              fx + Math.cos(turn) * side + Math.sin(turn) * 0.05,
+              furnObj.on ? up + 0.3 : 1.1,
+              fz - Math.sin(turn) * side + Math.cos(turn) * 0.05,
               0xcfe0ff,
               0.55 * (0.35 + lampPower * 0.65),
               2.2,

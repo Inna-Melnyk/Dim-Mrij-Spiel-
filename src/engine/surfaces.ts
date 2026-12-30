@@ -46,6 +46,9 @@ const SMALL: Record<string, number> = {
   decor_toaster: 0.15,
   decor_microwave: 0.2,
   decor_laptop: 0.18,
+  decor_computer: 0.24,
+  computer_candy: 0.24,
+  computer_player: 0.24,
   decor_wheat: 0.13,
   decor_geranium: 0.13,
   decor_trailing: 0.14,
@@ -81,7 +84,20 @@ interface Surface {
   r?: number;
 }
 const box = (y: number, x: number, z: number): Surface => ({ y, box: [-x, x, -z, z] });
+/** Empty writing desks */
+const DESK_1: Surface = { y: 0.761, box: [-0.46, 0.46, -0.45, 0.13] };
+const DESK_2: Surface = { y: 0.761, box: [-0.93, 0.93, -0.45, 0.19] };
 const SURFACES: Record<string, Surface> = {
+  desk_open: DESK_1,
+  desk_nord: DESK_1,
+  desk_folk: DESK_1,
+  desk_glass: DESK_1,
+  desk_wide: DESK_2,
+  desk_loft: DESK_2,
+  desk_marble: DESK_2,
+  desk_cabinet: DESK_2,
+  desk_neon: DESK_2,
+  desk_round: { y: 0.761, box: [-0.86, 0.86, -0.45, 0.19] },
   coffee_table: box(0.412, 0.41, 0.33),
   coffee_glass: { y: 0.412, r: 0.39 },
   coffee_stump: { y: 0.415, r: 0.35 },
@@ -245,7 +261,9 @@ export function placeOn(furniture: PlacedFurniture[], carrier: PlacedFurniture, 
 /** Room for something that is not furniture (a notebook) near (x, z), and the height of the top */
 export function roomOn(furniture: PlacedFurniture[], carrier: PlacedFurniture, r: number, x: number, z: number, more: Array<{ x: number; z: number; r: number }>): { x: number; y: number; z: number } | null {
   const s = surfaceOf(carrier) ?? (carrier.catalogId === 'school_desk' ? { y: 0.763, box: [-0.45, 0.45, -0.1, 0.3] as Box } : undefined);
-  const p = s && nearestFree(s, r, x, z, [...around(furniture, carrier.instanceId), ...more]);
+  // Not on the keyboard and the mouse
+  const things = around(furniture, carrier.instanceId).map((o) => (o.r === SMALL.decor_computer ? { ...o, r: 0.34 } : o));
+  const p = s && nearestFree(s, r, x, z, [...things, ...more]);
   return p ? { ...p, y: s.y } : null;
 }
 

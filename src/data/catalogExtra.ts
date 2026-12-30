@@ -21,6 +21,11 @@ const ON_WALL: Partial<FurnitureCatalogItem> = { layer: 'wall', isWalkable: true
 const HANGING: Partial<FurnitureCatalogItem> = { isCeiling: true, isWalkable: true };
 /** Two arms of a square; the cell between them is floor */
 const IN_CORNER: Partial<FurnitureCatalogItem> = { gaps: [[1, 1]] };
+/** At a desk without a computer */
+const DESK_WORK: FurnitureInteraction[] = [
+  act('write_notes', 'Писати нотатки', 6, { fun: 10 }, 'type', { skillGain: { skill: 'writing', xp: 22 } }),
+  act('study_desk', 'Вчитися', 5, { fun: 4 }, 'type', { skillGain: { skill: 'logic', xp: 20 } }),
+];
 const OAKS = ['#b98549', '#8a5a34', '#d6b48a', '#5c3a21', '#ece2d0'];
 /** The main colour of the pattern */
 const ETHNO = ['#b5532f', '#7f2f39', '#2f6f5e', '#3b5a80', '#8a5a34'];
@@ -209,6 +214,8 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('desk_simple', 'Письмовий стіл', 'skills', 150, ['#b8844c', '#f1f5f9', '#334155', '#5c3a21'], 'Стіл зі стільцем для навчання та записів.', [
     act('write_notes', 'Писати нотатки', 6, { fun: 10 }, 'type', { skillGain: { skill: 'writing', xp: 22 } }),
   ]),
+  item('desk_open', 'Порожній стіл «Лінія»', 'skills', 140, OAKS, 'Дубова стільниця, тонка шухляда й чорні ніжки. Стілець, лампу чи комп’ютер став сам.', DESK_WORK),
+  item('desk_wide', 'Великий порожній стіл «Хвиля»', 'skills', 340, OAKS, 'Два метри дуба, три шухляди й місце для двох. Декор, стільці й техніку обирай сам.', DESK_WORK, [2, 1]),
   item('desk_double', 'Подвійний стіл для навчання', 'skills', 480, OAKS, 'Два стільці, шухляди посередині: уроки вдвох.', [
     act('write_notes', 'Писати нотатки', 6, { fun: 10 }, 'type', { skillGain: { skill: 'writing', xp: 22 } }),
     act('study_desk', 'Вчитися', 5, { fun: 4 }, 'type', { skillGain: { skill: 'logic', xp: 20 } }),
@@ -490,9 +497,10 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('decor_microwave', 'Мікрохвильовка', 'kitchen', 130, ['#f4f1ea', '#1f2937', '#cbd5e1'], 'Компактна, стає на будь-яку стільницю.', [
     act('heat_snack', 'Розігріти перекус', 3, { hunger: 22 }, 'cook'),
   ]),
-  item('decor_laptop', 'Ноутбук', 'skills', 420, ['#cbd5e1', '#475569', '#d9a78f'], 'Фільми, новини та листи — на будь-якому столі.', [
-    act('laptop_browse', 'Подивитися новини', 4, { fun: 20, social: 4 }, 'idle', { skillGain: { skill: 'logic', xp: 6 } }),
-  ]),
+  item('decor_laptop', 'Ноутбук', 'skills', 420, ['#cbd5e1', '#475569', '#d9a78f'], 'Ігри, новини, код і листи — на будь-якому столі.', [
+    act('laptop_browse', 'Подивитися новини', 4, { fun: 20, social: 4 }, 'type', { skillGain: { skill: 'logic', xp: 6 } }),
+  ], [1, 1], { isComputer: true }),
+  item('decor_computer', 'Комп’ютер на стіл', 'skills', 540, ['#cbd5e1', '#1f2937', '#c9a14e'], 'Монітор, клавіатура й миша. Постав на порожній стіл і присунь стілець.', [], [1, 1], { isComputer: true }),
   item('decor_wheat', 'Глечик із колосками', 'living', 40, CLAYS, 'Пшениця й польові квіти.', [
     act('smell_flowers', 'Понюхати', 2, { comfort: 10, fun: 8 }, 'idle'),
   ]),

@@ -1,4 +1,5 @@
 import { treadBeat } from './poolMotion';
+import { isComputer } from '../engine/desks';
 import * as THREE from 'three';
 import { ALONE, burst, MANNERS, type Burst, type FaceId, type Urge } from './simFeelings';
 import type { SimRig } from './simModel';
@@ -178,6 +179,8 @@ const WORK: Record<string, [number, number, number?]> = {
   dining_table_long: [0.8, 0.22],
   patio_table: [0.8, 0.4],
   cafe_table: [0.8, 0.25],
+  desk_open: [0.79, 0.24],
+  desk_wide: [0.79, 0.24],
   table_round: [0.8, 0.25],
   table_glass: [0.8, 0.25],
   table_square: [0.8, 0.25],
@@ -359,7 +362,8 @@ export function kindOf(
     if (a === 'dance') return 'slowdance';
   }
   if (h === 'paint_easel') return 'paint';
-  if (h === 'code_project' || h === 'writing') return 'type';
+  if (h === 'code_project') return 'type';
+  if (h === 'writing') return isComputer(cid) ? 'type' : 'write';
   if (h === 'do_homework') return 'write';
   if (h === 'school_project') return 'draw';
   if (h === 'tend_garden') return 'water';
@@ -373,7 +377,7 @@ export function kindOf(
     return 'stir';
   }
   if (a === 'sit' && cid && !SEATS[cid] && !cid.startsWith('bed_')) return 'floor';
-  if (a === 'type' && cid !== 'desk_computer') return 'write';
+  if (a === 'type' && !isComputer(cid)) return 'write';
   if (a === 'wash') return 'washhands';
   if (a === 'workout') return 'exercise';
   if (a === 'play') return cid && SEATS[cid] ? 'boardgame' : 'blocks';

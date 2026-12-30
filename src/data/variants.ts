@@ -176,6 +176,20 @@ export const VARIANTS: Variant[] = [
   v('lamp_pleated', 'table_lamp', 'Лампа з плісе', 95, ['#b3603c', '#ece2d0', '#8f9a86'], 'Абажур у складочку на теракотовій ніжці.', { decor: 3 }),
   v('sconce_hourglass', 'sconce_brass', 'Бра «Пісочний годинник»', 95, ['#1f2937', '#c9a14e', '#f1f5f9'], 'Світить і вгору, і вниз.', { decor: 3 }),
   v('sconce_fluted', 'sconce_brass', 'Керамічне бра', 120, ['#ece2d0', '#d9a78f', '#b3603c'], 'Рифлена кераміка м’яко сяє.', { decor: 4 }),
+  // ---- Empty desks, chairs on castors, computers ----
+  v('desk_nord', 'desk_open', 'Порожній стіл «Норд»', 190, ['#f4f1ea', '#cfd8d3', '#d9a78f', '#334155'], 'Світлий, легкий, із двома шухлядами на шкіряних петельках.', { skill: 5, decor: 3 }),
+  v('desk_folk', 'desk_open', 'Різьблений порожній стіл', 260, OAKS, 'Точені ніжки й різьблена шухляда, як у бабусиній світлиці.', { skill: 5, decor: 5 }),
+  v('desk_glass', 'desk_open', 'Скляний стіл «Повітря»', 310, ['#c9a14e', '#1f2937', '#cbd5e1'], 'Скло на тонкій латуні: кімната здається більшою.', { skill: 5, decor: 5 }),
+  v('desk_loft', 'desk_wide', 'Великий стіл «Лофт»', 420, WOOD, 'Товста дошка на схрещених сталевих прутах.', { skill: 6, decor: 4 }),
+  v('desk_round', 'desk_wide', 'Стіл «Галька»', 560, OAKS, 'М’які кути й дві рифлені опори.', { skill: 7, decor: 6 }),
+  v('desk_neon', 'desk_wide', 'Ігровий стіл «Неон»', 590, ['#38bdf8', '#a855f7', '#f43f5e', '#4ade80'], 'Чорна стільниця зі світловою лінією по краю.', { fun: 4, skill: 7, decor: 3 }),
+  v('desk_cabinet', 'desk_wide', 'Кабінетний стіл «Професор»', 780, ['#5c3a21', '#7a4a2b', '#8a5a34', '#2b211b'], 'Зелена шкіра, латунь і десять шухляд.', { skill: 8, decor: 6 }),
+  v('desk_marble', 'desk_wide', 'Мармуровий стіл «Перлина»', 980, ['#2f6f5e', '#f3f0ea', '#d9a78f', '#3b4a7a'], 'Білий мармур на латунних ніжках.', { skill: 8, decor: 8 }),
+  v('chair_swivel', 'dining_chair', 'Крісло на коліщатках', 140, CLOTH, 'М’яка вигнута спинка: зручно за письмовим столом.', { comfort: 5 }),
+  v('chair_gamer', 'dining_chair', 'Ігрове крісло', 290, ['#f43f5e', '#38bdf8', '#a855f7', '#f1f5f9'], 'Висока спинка тримає навіть у фінальному бою.', { comfort: 7 }),
+  v('chair_boss', 'dining_chair', 'Крісло «Директор»', 390, LEATHER, 'Стьобана спинка й латунна основа.', { comfort: 8, decor: 3 }),
+  v('computer_candy', 'decor_computer', 'Моноблок «Льодяник»', 690, ['#7fb7a6', '#d9a78f', '#5b8db8', '#facc15', '#f4f1ea'], 'Тонкий, яскравий, усе в одному корпусі.', { fun: 7, skill: 7, decor: 3 }),
+  v('computer_player', 'decor_computer', 'Вигнутий ігровий монітор', 990, ['#38bdf8', '#a855f7', '#f43f5e', '#4ade80'], 'Широка картинка й підсвічена клавіатура.', { fun: 9, skill: 7 }),
 ];
 
 export const variantItem = (x: Variant, base: FurnitureCatalogItem): FurnitureCatalogItem => ({

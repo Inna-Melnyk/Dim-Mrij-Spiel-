@@ -5,6 +5,7 @@ import { ball, cyl, rb, type Kit } from './modelsVariants';
 import { FOLK, folkBed } from './modelsFolk';
 import { FOLK_DECOR } from './modelsFolkDecor';
 import { FOLK_KIDS, kidsBed } from './modelsFolkKids';
+import { DESKS } from './modelsDesks';
 import { ornament } from './textiles';
 
 /**
@@ -1315,7 +1316,7 @@ export function bake(g: THREE.Group) {
 }
 
 export function buildEthno(id: string, g: THREE.Group, k: Kit, dyn?: FurnitureDynamicState): EthnoHit | null {
-  const build = ETHNO[id] ?? FOLK[id] ?? FOLK_DECOR[id] ?? FOLK_KIDS[id];
+  const build = ETHNO[id] ?? FOLK[id] ?? FOLK_DECOR[id] ?? FOLK_KIDS[id] ?? DESKS[id];
   if (!build) return null;
   lastKit = k;
   const hit = build(g, k, dyn);

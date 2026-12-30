@@ -1,5 +1,5 @@
 import { isTv } from './layers';
-import { chairsAt, isTable } from './tables';
+import { chairsAt, isTable, underDesk } from './tables';
 import { CATALOG_MAP } from '../data/catalog';
 import { HouseLayout, PlacedFurniture } from '../types/game';
 import { flat, hasUpper, isUp, lotAt, onStairs, stairsOf, UP_DX, upperFloor, type Stairs } from './levels';
@@ -58,6 +58,8 @@ export function buildNavGrid(house: HouseLayout, ignoreFurnitureId?: string): Na
     if (pf.instanceId === ignoreFurnitureId) continue;
     const item = CATALOG_MAP[pf.catalogId];
     if (item?.isWalkable) continue;
+    // Pushed under a desk, a chair leaves its cell free
+    if (underDesk(house.furniture, pf)) continue;
     for (const { x: cx, z: cz } of cellsOf(pf)) {
       if (cx >= minX && cx < minX + w && cz >= minZ && cz < minZ + d) {
         blocked[(cz - minZ) * w + (cx - minX)] = true;
@@ -506,11 +508,13 @@ export function findWalkableInteractionSpot(
   fromX?: number,
   fromZ?: number,
   /** Only these cells count, if there are any beside it */
-  within?: Set<string>
+  within?: Set<string>,
+  /** What is used stands on this cell of a long top */
+  by?: { x: number; z: number }
 ): GridPoint {
   // A vase on a table is reached where the table is
   const carrier = placed.on && house.furniture.find((f) => f.instanceId === placed.on!.id);
-  if (carrier) return findWalkableInteractionSpot(house, carrier, fromX, fromZ, within);
+  if (carrier) return findWalkableInteractionSpot(house, carrier, fromX, fromZ, within, { x: placed.gridX, z: placed.gridZ });
   // Whatever floats in the water is reached from the edge of its pool
   if (POOL_FLOAT_IDS.has(placed.catalogId)) {
     const pool = poolOf(house, placed);
@@ -588,6 +592,8 @@ export function findWalkableInteractionSpot(
     candidates.sort((a, b) => {
       if (a.away !== b.away) return a.away ? 1 : -1;
       if (a.isFront !== b.isFront) return a.isFront ? -1 : 1;
+      const [na, nb] = [a, b].map((c) => !!by && c.fx === by.x && c.fz === by.z);
+      if (na !== nb) return na ? -1 : 1;
       return a.dist - b.dist;
     });
 
