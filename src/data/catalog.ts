@@ -2453,6 +2453,10 @@ for (const item of FURNITURE_CATALOG) {
   if (more) item.interactions = [...item.interactions, ...more];
 }
 
+// Every computer can do the same, on a desk of its own or put on another one
+const online = FURNITURE_CATALOG.find((item) => item.id === 'desk_computer')!.interactions;
+for (const item of FURNITURE_CATALOG) if (/^decor_(computer|laptop)$/.test(item.id)) item.interactions = [...online, ...item.interactions];
+
 const watch = FURNITURE_CATALOG.find((item) => item.id === 'tv_console')!.interactions;
 FURNITURE_CATALOG.find((item) => item.id === 'tv_wall')!.interactions = watch;
 

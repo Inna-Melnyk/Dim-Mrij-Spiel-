@@ -2,6 +2,7 @@
 import type { SimCharacter, SkillKey } from '../types/game';
 import { getSimAgeGroup } from './lifecycle';
 import { bedFits } from './beds';
+import { isComputer } from './desks';
 import { toddlerMay } from './toddler';
 
 const LITTLE = ['newborn', 'infant', 'toddler', 'child'];
@@ -16,5 +17,5 @@ export function ageAllows(s: SimCharacter, catalogId: string, interactionId: str
   if (/sleep|nap/.test(interactionId) && !bedFits(s, catalogId)) return false;
   if (interactionId === 'meet_peer') return !auto && (stage === 'child' || stage === 'teen');
   if (stage === 'toddler') return toddlerMay(s, catalogId, interactionId);
-  return stage !== 'child' || catalogId !== 'desk_computer' || PUPIL_PC.includes(interactionId);
+  return stage !== 'child' || !isComputer(catalogId) || PUPIL_PC.includes(interactionId);
 }

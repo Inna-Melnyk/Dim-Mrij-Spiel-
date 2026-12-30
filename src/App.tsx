@@ -6,7 +6,7 @@ import { formatDays, getWeekday, nextDayPhrase, PART_TIME_DAYS, SCHOOL_DAYS, wee
 import { digPool, fillPool, isPoolThing, POOL_CELL_PRICE, POOL_ID, refundOf, settlePools, shapeOf, turnShape, waterCells, type PoolStroke } from './engine/pool';
 import { fallen, isWallThing } from './engine/layers';
 import { aimAt, isFine, nudged, type Aim } from './engine/finePlace';
-import { ridersOf, settleDecor } from './engine/surfaces';
+import { carrierOf, ridersOf, settleDecor } from './engine/surfaces';
 import { isRoofRectSupported, postHoldsRoof } from './engine/roofSupport';
 import { Flag, Home, Settings } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
@@ -115,6 +115,8 @@ import { bites, fishToFry, fryAction, offeredNow } from './engine/lake';
 import { teenFamilyNodes, teenNodes, type TeenMenuActions } from './ui/teenMenu';
 import { decideAsk, pendingAsk, startTrip, unground } from './engine/teen';
 import { desksOf, STUDY_DESK_IDS } from './engine/notebooks';
+import { isComputer, isOpenDesk } from './engine/desks';
+import { chairsAt } from './engine/tables';
 import { ageAllows, canCode, canLearn } from './engine/ageRules';
 import { LEVEL_NOW, openSpot, TODDLER_TOPICS, toddlerMay, type ToddlerTopic } from './engine/toddler';
 import { answerInvitation, atFeast, greetHost, invitationNow, leaveFriend, visitFriend, visitProblem } from './engine/neighbours';
@@ -5992,7 +5994,7 @@ export default function App() {
             nodes.push({ id: 'textbook', label: 'Підручник…', icon: '📘', tone: 'skill', children: studyNodes(false) });
           if (learner && liveItem.isComputer && canCode(activeSim))
             nodes.push({ id: 'course', label: 'Онлайн-курс…', icon: '🎓', tone: 'skill', children: studyNodes(true) });
-          if (learner && ((liveItem.isComputer && canCode(activeSim)) || /^desk_(simple|double|corner)$/.test(liveFurn.catalogId))) {
+          if (learner && ((liveItem.isComputer && canCode(activeSim)) || /^desk_(simple|double|corner|open|wide)$/.test(liveFurn.catalogId))) {
             const draft = activeSim.writing;
             const write = (kind: keyof typeof WRITING_MAP) => {
               soundEngine.playTap();
@@ -6131,13 +6133,28 @@ export default function App() {
             }
           }
 
+          // From an empty desk straight to the computer on it; without a chair one has to stand
+          const deskAt = carrierOf(activeHouse.furniture, liveFurn) ?? liveFurn;
+          if (isOpenDesk(deskAt.catalogId)) {
+            if (deskAt === liveFurn)
+              for (const pc of ridersOf(activeHouse.furniture, liveFurn.instanceId).filter((f) => isComputer(f.catalogId)))
+                nodes.unshift({
+                  id: `at_${pc.instanceId}`,
+                  label: pc.catalogId === 'decor_laptop' ? 'За ноутбук…' : 'За комп’ютер…',
+                  icon: '💻',
+                  tone: 'skill',
+                  onSelect: () => handleFurnitureClick(pc.instanceId, contextMenu.screenX, contextMenu.screenY),
+                });
+            if (!chairsAt(activeHouse.furniture, deskAt.instanceId).length && (deskAt === liveFurn || liveItem.isComputer)) info = 'Присуньте стілець до столу, щоб сидіти';
+          }
+
           // Homework and projects are done at a writing desk
           if (STUDY_DESK_IDS.includes(liveFurn.catalogId) && !visiting && activeSim && (!liveItem.isComputer || canCode(activeSim))) {
             const activeSt = getSimAgeGroup(activeSim);
             if (activeSt === 'child' || activeSt === 'teen') {
               nodes.unshift(...schoolworkNodes(activeSim, fid));
             } else if (
-              ['school_desk', 'desk_double'].includes(liveFurn.catalogId) &&
+              ['school_desk', 'desk_double', 'desk_open', 'desk_wide'].includes(liveFurn.catalogId) &&
               (activeSt === 'young_adult' || activeSt === 'adult' || activeSt === 'elder')
             ) {
               const student = state.sims.find(

@@ -4,6 +4,7 @@
  */
 import { baseOf, CATALOG_MAP } from '../data/catalog';
 import type { HouseLayout, PlacedFurniture } from '../types/game';
+import { DESK_FRONT, isComputer, isOpenDesk } from './desks';
 import { cellsOf } from './pool';
 
 type Turn = 0 | 1 | 2 | 3;
@@ -35,20 +36,26 @@ export interface Tuck {
 let seenFor: PlacedFurniture[] | undefined;
 let tucks = new Map<string, Tuck>();
 let tables = new Map<string, string[]>();
+let under = new Set<string>();
+const TURN: Array<[number, number]> = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+/** Two chairs at one desk */
+const APART = 0.56;
 
 function look(furniture: PlacedFurniture[]) {
   if (seenFor === furniture) return;
   seenFor = furniture;
   tucks = new Map();
   tables = new Map();
+  under = new Set();
   const at = new Map<string, PlacedFurniture>();
-  for (const f of furniture) if (isTable(f.catalogId)) for (const c of cellsOf(f)) at.set(`${c.x},${c.z}`, f);
+  for (const f of furniture) if (isTable(f.catalogId) || isOpenDesk(f.catalogId)) for (const c of cellsOf(f)) at.set(`${c.x},${c.z}`, f);
   if (!at.size) return;
   for (const f of furniture) {
     if (!CHAIR.test(f.catalogId)) continue;
     const [dx, dz] = FRONT[f.rotation];
     const t = at.get(`${f.gridX + dx},${f.gridZ + dz}`);
-    if (!t) continue;
+    // One sits at the front of a desk only
+    if (!t || (isOpenDesk(t.catalogId) && f.rotation !== (t.rotation + 2) % 4)) continue;
     tables.set(t.instanceId, [...(tables.get(t.instanceId) ?? []), f.instanceId]);
     const item = CATALOG_MAP[t.catalogId];
     const odd = t.rotation % 2 === 1;
@@ -56,6 +63,12 @@ function look(furniture: PlacedFurniture[]) {
     const cz = t.gridZ + (odd ? item.width : item.depth) / 2;
     const px = f.gridX + 0.5 - cx;
     const pz = f.gridZ + 0.5 - cz;
+    if (isOpenDesk(t.catalogId)) {
+      const move = 1 - DESK_FRONT[t.catalogId] - GAP;
+      tucks.set(f.instanceId, { x: dx * move, z: dz * move, rot: 0 });
+      under.add(f.instanceId);
+      continue;
+    }
     const top = TOPS[t.catalogId];
     if (top.length === 1) {
       const r = (top[0] + GAP) / Math.hypot(px, pz);
@@ -67,6 +80,45 @@ function look(furniture: PlacedFurniture[]) {
       tucks.set(f.instanceId, { x: dx * move, z: dz * move, rot: 0 });
     }
   }
+  lineUp(furniture);
+}
+
+/** Where a chair stands along its desk, in the frame of the desk */
+export function seatX(furniture: PlacedFurniture[], desk: PlacedFurniture, chairId: string): number {
+  look(furniture);
+  const f = furniture.find((o) => o.instanceId === chairId);
+  const { x = 0, z = 0 } = tucks.get(chairId) ?? {};
+  if (!f) return 0;
+  const odd = desk.rotation % 2 === 1;
+  const item = CATALOG_MAP[desk.catalogId];
+  const px = f.gridX + 0.5 + x - desk.gridX - (odd ? item.depth : item.width) / 2;
+  const pz = f.gridZ + 0.5 + z - desk.gridZ - (odd ? item.width : item.depth) / 2;
+  const [cos, sin] = TURN[desk.rotation];
+  return px * cos - pz * sin;
+}
+/** A chair stands right before the computer it is nearest to, as long as it does not get in the way of the next chair */
+function lineUp(furniture: PlacedFurniture[]) {
+  for (const desk of furniture) {
+    const chairs = isOpenDesk(desk.catalogId) && tables.get(desk.instanceId);
+    if (!chairs) continue;
+    const [cos, sin] = TURN[desk.rotation];
+    const xs = new Map(chairs.map((id) => [id, seatX(furniture, desk, id)]));
+    for (const pc of furniture) {
+      if (pc.on?.id !== desk.instanceId || !isComputer(pc.catalogId)) continue;
+      const [id] = [...chairs].sort((a, b) => Math.abs(xs.get(a)! - pc.on!.x) - Math.abs(xs.get(b)! - pc.on!.x));
+      const by = pc.on.x - xs.get(id)!;
+      if (Math.abs(by) > 0.6 || chairs.some((o) => o !== id && Math.abs(xs.get(o)! - pc.on!.x) < APART)) continue;
+      const t = tucks.get(id)!;
+      tucks.set(id, { ...t, x: t.x + by * cos, z: t.z - by * sin });
+      xs.set(id, pc.on.x);
+    }
+  }
+}
+/** Pushed so far under a desk that one can walk where it was put */
+export function underDesk(furniture: PlacedFurniture[], f: PlacedFurniture): boolean {
+  if (!CHAIR.test(f.catalogId)) return false;
+  look(furniture);
+  return under.has(f.instanceId);
 }
 
 /** How far a chair is moved up to its table */
@@ -99,7 +151,11 @@ export function mealTable(house: HouseLayout): PlacedFurniture | undefined {
 /** A chair put down beside a table looks at it */
 export function faceTable(house: HouseLayout, id: string, x: number, z: number, rotation: Turn): Turn {
   if (!CHAIR.test(baseOf(id))) return rotation;
-  const at = new Set(house.furniture.filter((f) => isTable(f.catalogId)).flatMap((f) => cellsOf(f).map((c) => `${c.x},${c.z}`)));
-  const looks = (r: Turn) => at.has(`${x + FRONT[r][0]},${z + FRONT[r][1]}`);
+  // At a desk only from its front
+  const at = new Map(house.furniture.filter((f) => isTable(f.catalogId) || isOpenDesk(f.catalogId)).flatMap((f) => cellsOf(f).map((c) => [`${c.x},${c.z}`, f] as const)));
+  const looks = (r: Turn) => {
+    const t = at.get(`${x + FRONT[r][0]},${z + FRONT[r][1]}`);
+    return !!t && (!isOpenDesk(t.catalogId) || r === (t.rotation + 2) % 4);
+  };
   return looks(rotation) ? rotation : (([0, 1, 2, 3] as Turn[]).find(looks) ?? rotation);
 }

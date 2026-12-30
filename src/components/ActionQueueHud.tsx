@@ -55,6 +55,8 @@ const BY_CATALOG: Record<string, LucideIcon> = {
   kitchen_sink: Droplets,
   toilet_modern: Toilet,
   desk_computer: Monitor,
+  decor_computer: Monitor,
+  decor_laptop: Monitor,
   tv_console: Tv,
   tv_wall: Tv,
   bookshelf_tall: BookOpen,
