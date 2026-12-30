@@ -70,11 +70,14 @@ export const isCushion = (id: string) => id in CUSHIONS;
 export const isSmallDecor = (id: string) => id in SMALL || isCushion(id);
 const radiusOf = (id: string) => SMALL[id] ?? CUSHIONS[id] ?? 0.12;
 
+type Box = [number, number, number, number];
 interface Surface {
   /** Height of the top */
   y: number;
   /** From x, to x, from z, to z when it is not turned; for a round one: its radius */
-  box?: [number, number, number, number];
+  box?: Box;
+  /** The other arm of a corner unit */
+  arm?: Box;
   r?: number;
 }
 const box = (y: number, x: number, z: number): Surface => ({ y, box: [-x, x, -z, z] });
@@ -88,11 +91,13 @@ const SURFACES: Record<string, Surface> = {
   coffee_kidney: box(0.412, 0.36, 0.2),
   trunk_iron: box(0.522, 0.42, 0.25),
   sideboard_carved: box(0.801, 0.82, 0.22),
-  kitchen_corner: { y: 0.915, box: [-0.9, 0.95, -0.9, -0.1] },
-  corner_stone: { y: 0.915, box: [-0.9, 0.95, -0.9, -0.1] },
-  kitchen_sink_corner: { y: 0.915, box: [0.15, 0.95, -0.9, -0.1] },
+  kitchen_corner: { y: 0.915, box: [-0.9, 0.95, -0.9, -0.1], arm: [-0.9, -0.1, -0.9, 0.95] },
+  corner_stone: { y: 0.915, box: [-0.9, 0.95, -0.9, -0.1], arm: [-0.9, -0.1, -0.9, 0.95] },
+  kitchen_sink_corner: { y: 0.915, box: [0.15, 0.95, -0.9, -0.1], arm: [-0.9, -0.1, 0.15, 0.95] },
   counter_stone: box(0.915, 0.48, 0.43),
-  counter_diag: { y: 0.915, box: [-0.42, 0.2, -0.42, 0.2] },
+  counter_corner: { y: 0.915, box: [-0.42, 0.46, -0.42, 0.46] },
+  counter_corner_stone: { y: 0.915, box: [-0.42, 0.46, -0.42, 0.46] },
+  counter_corner_white: { y: 0.915, box: [-0.42, 0.46, -0.42, 0.46] },
   island_marble: { y: 0.929, box: [-0.92, 0.92, -0.46, 0.36] },
   table_slab: box(0.772, 1.38, 0.44),
   console_ethno: { y: 0.821, box: [-0.74, 0.74, -0.4, 0.04] },
@@ -111,7 +116,7 @@ const SURFACES: Record<string, Surface> = {
   desk_shelves: { y: 0.761, box: [-0.45, 0.45, -0.2, 0.1] },
   desk_peg: { y: 0.761, box: [-0.46, 0.46, -0.3, 0.1] },
   desk_double: { y: 0.761, box: [-0.93, 0.93, -0.46, 0.1] },
-  desk_corner: { y: 0.762, box: [-0.9, 0.9, -0.9, -0.42] },
+  desk_corner: { y: 0.762, box: [-0.9, 0.9, -0.9, -0.42], arm: [-0.9, -0.42, -0.9, 0.55] },
   toy_chest: box(0.463, 0.39, 0.22),
   night_round: { y: 0.531, r: 0.25 },
   dresser_vanity: { y: 0.776, box: [-0.75, 0.75, -0.28, 0.18] },
@@ -190,6 +195,11 @@ export const ridersOf = (furniture: PlacedFurniture[], id: string): PlacedFurnit
 
 /** The nearest free place on the top for something this wide, or null when it is full */
 function nearestFree(s: Surface, r: number, x: number, z: number, others: Array<{ x: number; z: number; r: number }>): { x: number; z: number } | null {
+  const a = nearestOn(s, r, x, z, others);
+  const b = s.arm ? nearestOn({ y: s.y, box: s.arm }, r, x, z, others) : null;
+  return a && b ? (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a) : (a ?? b);
+}
+function nearestOn(s: Surface, r: number, x: number, z: number, others: Array<{ x: number; z: number; r: number }>): { x: number; z: number } | null {
   const inset = r * 0.8;
   const [x0, x1, z0, z1] = s.box ?? [-s.r!, s.r!, -s.r!, s.r!];
   // On a top narrower than the thing itself it stands in the middle
@@ -234,7 +244,7 @@ export function placeOn(furniture: PlacedFurniture[], carrier: PlacedFurniture, 
 
 /** Room for something that is not furniture (a notebook) near (x, z), and the height of the top */
 export function roomOn(furniture: PlacedFurniture[], carrier: PlacedFurniture, r: number, x: number, z: number, more: Array<{ x: number; z: number; r: number }>): { x: number; y: number; z: number } | null {
-  const s = surfaceOf(carrier) ?? (carrier.catalogId === 'school_desk' ? { y: 0.763, box: [-0.45, 0.45, -0.1, 0.3] as [number, number, number, number] } : undefined);
+  const s = surfaceOf(carrier) ?? (carrier.catalogId === 'school_desk' ? { y: 0.763, box: [-0.45, 0.45, -0.1, 0.3] as Box } : undefined);
   const p = s && nearestFree(s, r, x, z, [...around(furniture, carrier.instanceId), ...more]);
   return p ? { ...p, y: s.y } : null;
 }

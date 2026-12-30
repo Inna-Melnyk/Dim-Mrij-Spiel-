@@ -7,6 +7,7 @@ import { CATALOG_MAP, baseOf } from '../data/catalog';
 import { EXTENT, type Extent } from '../data/extents';
 import { SIZE } from '../data/sizes';
 import type { HouseLayout, PlacedFurniture } from '../types/game';
+import { turnCorner } from './corners';
 import { snapToPool } from './pool';
 import { aimed, facesTaken, hasWall, layerOf } from './layers';
 
@@ -190,7 +191,7 @@ export function aimAt(
   ignoreId?: string
 ): Aim {
   if (at && isFine(id)) return aimFine(house, id, at.x, at.z, rotation, fits, ignoreId);
-  return snapToPool(house, id, cell.x, cell.z, rotation, fits);
+  return snapToPool(house, id, cell.x, cell.z, turnCorner(house, id, cell.x, cell.z, rotation, ignoreId), fits);
 }
 
 function onWall(house: HouseLayout, base: string, id: string, wx: number, wz: number, rotation: Turn, fits: Fits): Aim | null {

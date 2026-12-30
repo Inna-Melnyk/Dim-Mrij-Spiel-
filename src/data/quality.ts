@@ -159,6 +159,7 @@ export const RATINGS: Record<string, Ratings> = {
   sideboard_carved: { decor: 7 },
   fireplace_round: { comfort: 8, decor: 6 },
   kitchen_corner: { cook: 5, decor: 3 },
+  counter_corner: { decor: 2 },
   kitchen_sink_corner: { hygiene: 6, decor: 4 },
   cab_corner: { decor: 3 },
   cab_corner_glass: { decor: 5 },

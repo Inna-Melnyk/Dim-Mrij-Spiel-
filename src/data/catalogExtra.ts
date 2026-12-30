@@ -426,6 +426,7 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('kitchen_sink_corner', 'Кутова тумба з мийкою', 'kitchen', 580, OAKS, 'Біла чаша в самому куточку й латунний кран.', [
     act('wash_hands_kitchen', 'Помити руки', 3.5, { hygiene: 28, comfort: 10 }, 'wash'),
   ], [2, 2], IN_CORNER),
+  item('counter_corner', 'Кут для тумб', 'kitchen', 200, OAKS, 'Займає одну клітинку в кутку й з’єднує дві звичайні тумби.', []),
   item('cab_corner', 'Кутова верхня шафка', 'kitchen', 210, OAKS, 'Висить у кутку на двох стінах одразу.', [], [1, 1], ON_WALL),
   item('cab_corner_glass', 'Діагональна шафка зі склом', 'kitchen', 280, OAKS, 'Для кутка: миски видно крізь скло.', [], [1, 1], ON_WALL),
   item('cab_end', 'Кінцева поличка', 'kitchen', 90, OAKS, 'Заокруглені полички, якими закінчується ряд шафок.', [], [1, 1], ON_WALL),

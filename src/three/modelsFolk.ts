@@ -118,6 +118,24 @@ function corner(g: THREE.Group, k: Kit, marbled: boolean, sink: boolean): EthnoH
   return [1.95, sink ? 1.25 : 1, 0.92, 0, -0.5];
 }
 
+/** One cell where two rows meet: as deep as the cupboards beside it, and level with them */
+function joint(g: THREE.Group, k: Kit, top: 'tiles' | 'stone' | 'white'): EthnoHit {
+  shadowed(g, 1, 1);
+  const outline = (back: number, front: number): P2[] => [[back, back], [0.5, back], [0.5, front], [front, front], [front, 0.5], [back, 0.5]];
+  if (top === 'white') block(k, k.wood, outline(-0.42, 0.42), 0, 0.84);
+  else {
+    block(k, k.dark, outline(-0.4, 0.36), 0, 0.08);
+    block(k, k.wood, outline(-0.42, 0.4), 0.08, 0.76);
+  }
+  if (top === 'white') block(k, k.white, outline(-0.44, 0.44), 0.8375, 0.075, 0.006);
+  else if (top === 'stone') block(k, stone(k), outline(-0.45, 0.45), 0.84, 0.074, 0.004);
+  else {
+    block(k, k.wood, outline(-0.45, 0.45), 0.837, 0.07, 0.006);
+    block(k, TILE(), outline(-0.45, 0.45), 0.907, 0.007);
+  }
+  return [0.96, 0.92, 0.96];
+}
+
 /** Lower cupboard with a stone top */
 function stoneTop(g: THREE.Group, k: Kit, face: 'drawers' | 'doors' | 'none') {
   shadowed(g, 1.02, 0.96);
@@ -167,18 +185,9 @@ export const FOLK: Record<string, Build> = {
   kitchen_corner: (g, k) => corner(g, k, false, false),
   corner_stone: (g, k) => corner(g, k, true, false),
   kitchen_sink_corner: (g, k) => corner(g, k, false, true),
-  counter_diag: (g, k) => {
-    shadowed(g, 1.02, 0.98);
-    const p: P2[] = [[-0.45, -0.45], [0.5, -0.45], [0.5, -0.04], [-0.04, 0.5], [-0.45, 0.5]];
-    block(k, k.dark, grow(p, -0.06), 0, 0.08);
-    block(k, k.wood, grow(p, -0.025), 0.08, 0.76);
-    block(k, k.wood, p, 0.837, 0.07, 0.006);
-    block(k, TILE(), p, 0.907, 0.007);
-    k.put(box(0.95, 0.1, 0.022), TILE(), 0.025, 0.96, -0.435);
-    k.put(box(0.022, 0.1, 0.95), TILE(), -0.435, 0.96, 0.025);
-    turned(g, k, 0.23, 0.23, DIAG, (q) => drawers(q, 0.66, -0.012, [[0.715, 0.2], [0.475, 0.24], [0.215, 0.24]]));
-    return [0.98, 1, 0.98];
-  },
+  counter_corner: (g, k) => joint(g, k, 'tiles'),
+  counter_corner_stone: (g, k) => joint(g, k, 'stone'),
+  counter_corner_white: (g, k) => joint(g, k, 'white'),
   cab_corner: (g, k) => {
     const [y0, h, d] = [1.42, 0.68, 0.33];
     const f = WALL + d;
