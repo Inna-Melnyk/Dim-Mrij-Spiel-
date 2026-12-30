@@ -98,13 +98,13 @@ function bed(id: string, color: string, aniso: number, finish?: MaterialFinishId
   if (!/^bed_[sdc]_/.test(id)) return null;
   const kind = id[4];
   // Cream linen under the woven cover
-  const linen = /_(carved|rattan|terra)$/.test(id) ? '#ece2d0' : color;
+  const linen = /_(carved|rattan|terra|tent|rails)$/.test(id) ? '#ece2d0' : color;
   const g =
     kind === 's'
       ? without('bed_single', linen, aniso, undefined, finish, [1, 2])
       : kind === 'd'
         ? without('bed_double', linen, aniso, undefined, finish, range(1, 7))
-        : without('bed_child', linen, aniso, undefined, finish, [1, ...range(6, 14)]);
+        : without('bed_child', linen, aniso, undefined, finish, [1, ...range(6, 15)]);
   const k = kit(g, color, aniso, finish);
   const { put } = k;
   const w = kind === 'd' ? 1.84 : 0.88;

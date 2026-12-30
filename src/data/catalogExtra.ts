@@ -162,6 +162,27 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('toy_box', 'Скриня з іграшками', 'bedroom', 80, ['#5b8db8', '#fda4af', '#86efac', '#fde68a'], 'Яскрава скриня, повна іграшок.', [
     act('play_toys', 'Гратися', 5, { fun: 30 }, 'play'),
   ]),
+  item('doll_house', 'Ляльковий будиночок', 'bedroom', 220, OAKS, 'Чотири кімнати з меблями, дах і комин.', [
+    act('play_toys', 'Гратися', 5, { fun: 34 }, 'play'),
+  ]),
+  item('toy_animals', 'Глиняні звірята', 'bedroom', 45, ['#b3603c', '#8a5c34', '#d79a4a'], 'Коник, пташка й баранець.', [
+    act('look_toys', 'Роздивитися', 3, { fun: 10, comfort: 4 }, 'idle'),
+  ]),
+  item('toy_rainbow', 'Дерев’яні веселки', 'bedroom', 40, ['#c08f4e', '#b5654d', '#8f9a86', '#5b8db8'], 'Дві веселки з дуг, що складаються одна в одну.', [
+    act('look_toys', 'Роздивитися', 3, { fun: 10, comfort: 4 }, 'idle'),
+  ]),
+  item('toy_castle', 'Замок із кубиків', 'bedroom', 35, ['#c99a5b', '#b5654d', '#8f9a86'], 'Арка, колони й дах.', [
+    act('look_toys', 'Роздивитися', 3, { fun: 10, comfort: 4 }, 'idle'),
+  ]),
+  item('toy_dolls', 'Ляльки у вишиванках', 'bedroom', 60, ['#7a4a2c', '#b3282d', '#2f3b4a', '#2f6f5e'], 'Дві мотанки з віночками.', [
+    act('look_toys', 'Роздивитися', 3, { fun: 10, comfort: 4 }, 'idle'),
+  ]),
+  item('toy_cart', 'Коник на коліщатках', 'bedroom', 30, ['#c08f4e', '#b5654d', '#5b8db8'], 'Тягнеш за мотузку, він їде слідом.', [
+    act('look_toys', 'Роздивитися', 3, { fun: 10, comfort: 4 }, 'idle'),
+  ]),
+  item('books_kids', 'Дитячі книжки', 'bedroom', 35, ['#5b9aa0'], 'Казки з картинками, складені стосами.', [
+    act('leaf_book', 'Погортати', 3, { fun: 10, comfort: 4 }, 'idle'),
+  ]),
   item('rocking_horse', 'Конячка-гойдалка', 'bedroom', 120, ['#f1f5f9', '#b8844c', '#fda4af'], 'Класична дерев’яна конячка.', [
     act('ride_horse', 'Покататися', 4, { fun: 34 }, 'play'),
   ]),
@@ -188,6 +209,14 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('desk_simple', 'Письмовий стіл', 'skills', 150, ['#b8844c', '#f1f5f9', '#334155', '#5c3a21'], 'Стіл зі стільцем для навчання та записів.', [
     act('write_notes', 'Писати нотатки', 6, { fun: 10 }, 'type', { skillGain: { skill: 'writing', xp: 22 } }),
   ]),
+  item('desk_double', 'Подвійний стіл для навчання', 'skills', 480, OAKS, 'Два стільці, шухляди посередині: уроки вдвох.', [
+    act('write_notes', 'Писати нотатки', 6, { fun: 10 }, 'type', { skillGain: { skill: 'writing', xp: 22 } }),
+    act('study_desk', 'Вчитися', 5, { fun: 4 }, 'type', { skillGain: { skill: 'logic', xp: 20 } }),
+  ], [2, 1]),
+  item('desk_corner', 'Кутовий стіл', 'skills', 560, OAKS, 'Стає в куток: полиці, кошики й багато місця.', [
+    act('write_notes', 'Писати нотатки', 6, { fun: 10 }, 'type', { skillGain: { skill: 'writing', xp: 22 } }),
+    act('study_desk', 'Вчитися', 5, { fun: 4 }, 'type', { skillGain: { skill: 'logic', xp: 20 } }),
+  ], [2, 2]),
   item('dumbbell_rack', 'Стійка з гантелями', 'skills', 160, ['#334155', '#b5654d', '#5b8db8'], 'Гантелі різної ваги для домашніх тренувань.', [
     act('lift_weights', 'Гантелі', 6, { energy: -12, fun: 12, hygiene: -8 }, 'workout', {
       skillGain: { skill: 'fitness', xp: 40 },

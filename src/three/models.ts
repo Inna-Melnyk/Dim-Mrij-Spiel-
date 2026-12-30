@@ -1655,6 +1655,30 @@ export function buildFurnitureModel(
         rafterR.rotation.z = 0.78;
       });
       addPart(g, new THREE.BoxGeometry(0.055, 0.055, 1.82), woodWarm, 0, 1.64, 0);
+      {
+        // One group, so that other beds built on this one can leave it out: slatted rails and a string of flags
+        const extras = new THREE.Group();
+        const rail = (x: number, z0: number, z1: number) => {
+          addPart(extras, new THREE.BoxGeometry(0.035, 0.035, z1 - z0), woodWarm, x, 0.66, (z0 + z1) / 2);
+          const n = Math.round((z1 - z0) / 0.12);
+          for (let i = 1; i <= n; i++) addPart(extras, new THREE.CylinderGeometry(0.01, 0.01, 0.44, 8), woodWarm, x, 0.44, z0 + ((z1 - z0) * i) / n);
+        };
+        rail(-0.42, -0.86, 0.86);
+        rail(0.42, -0.86, -0.1);
+        for (const z of [-0.88, 0.88]) addPart(extras, new THREE.BoxGeometry(0.8, 0.035, 0.035), woodWarm, 0, z < 0 ? 0.78 : 0.6, z);
+        const flags = ['#d98a6a', '#efe6d6', '#e0a13c', '#8f9a86'];
+        for (let i = 0; i < 11; i++) {
+          const t = (i - 5) / 5;
+          const flag = new THREE.BufferGeometry();
+          const y = 1.43 + t * t * 0.13;
+          const z = t * 0.8;
+          flag.setAttribute('position', new THREE.Float32BufferAttribute([0, y, z - 0.06, 0, y, z + 0.06, 0, y - 0.13, z], 3));
+          flag.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 1, 0.5, 0], 2));
+          flag.computeVertexNormals();
+          addPart(extras, flag, makeStandard(flags[i % 4], 0.9, 0, { side: THREE.DoubleSide }), 0, 0, 0);
+        }
+        g.add(extras);
+      }
       break;
     }
 

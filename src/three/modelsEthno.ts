@@ -4,6 +4,7 @@ import { addContactShadow, addServedMealDisplay, addSizzle, addTvScreen, makeSta
 import { ball, cyl, rb, type Kit } from './modelsVariants';
 import { FOLK, folkBed } from './modelsFolk';
 import { FOLK_DECOR } from './modelsFolkDecor';
+import { FOLK_KIDS, kidsBed } from './modelsFolkKids';
 import { ornament } from './textiles';
 
 /**
@@ -1186,7 +1187,7 @@ export function wreath(k: Kit, r: number, n: number, blossoms: boolean): EthnoHi
 
 /** Beds keep the mattress and the blankets of their base; these are the frame and the cloth over it */
 export function ethnoBed(id: string, g: THREE.Group, k: Kit): boolean {
-  if (folkBed(id, g, k)) return true;
+  if (folkBed(id, g, k) || kidsBed(id, g, k)) return true;
   const { put } = k;
   const oak = makeWoodMat(OAK, 4, 0.3);
   const c = { ...k, wood: oak, shade: (l: number, s = 0) => `#${new THREE.Color(OAK).offsetHSL(0, s, l).getHexString()}` } as Kit;
@@ -1299,7 +1300,7 @@ export function bake(g: THREE.Group) {
 }
 
 export function buildEthno(id: string, g: THREE.Group, k: Kit, dyn?: FurnitureDynamicState): EthnoHit | null {
-  const build = ETHNO[id] ?? FOLK[id] ?? FOLK_DECOR[id];
+  const build = ETHNO[id] ?? FOLK[id] ?? FOLK_DECOR[id] ?? FOLK_KIDS[id];
   if (!build) return null;
   lastKit = k;
   const hit = build(g, k, dyn);

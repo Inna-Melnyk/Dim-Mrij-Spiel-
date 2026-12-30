@@ -1893,7 +1893,7 @@ export interface SimulationStepResult {
 }
 
 /** Room for more than one at a time */
-export const SHARED_SEATS = /bed_double|bed_queen|sofa|tv_|outdoor_pool|venue_lake|table|rug|fireplace|speaker/;
+export const SHARED_SEATS = /bed_double|bed_queen|sofa|tv_|outdoor_pool|venue_lake|table|rug|fireplace|speaker|desk_double/;
 /** Cribs and children's beds are not for grown-ups */
 export const fitsAge = (catalogId: string, stage: string): boolean =>
   catalogId === 'baby_bassinet'

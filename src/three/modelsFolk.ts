@@ -19,7 +19,7 @@ const wool = (color: string, repeat: P2 = [7, 7]) => {
 };
 
 /** Draws into a group of its own that is turned and moved */
-function turned(g: THREE.Group, k: Kit, x: number, z: number, ry: number, draw: (k: Kit) => void) {
+export function turned(g: THREE.Group, k: Kit, x: number, z: number, ry: number, draw: (k: Kit) => void) {
   const sub = new THREE.Group();
   sub.position.set(x, 0, z);
   sub.rotation.y = ry;
@@ -37,7 +37,7 @@ function turned(g: THREE.Group, k: Kit, x: number, z: number, ry: number, draw: 
   draw({ ...k, put, rod });
 }
 /** An upright block over an outline on the floor (x, z) */
-function block(k: Kit, mat: THREE.Material, pts: P2[], y: number, h: number, bevel = 0) {
+export function block(k: Kit, mat: THREE.Material, pts: P2[], y: number, h: number, bevel = 0) {
   const s = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
   const geo = new THREE.ExtrudeGeometry(s, { depth: h - bevel * 2, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelOffset: -bevel, bevelSegments: 2 });
   return k.put(geo.rotateX(-Math.PI / 2), mat, 0, y + bevel, 0);

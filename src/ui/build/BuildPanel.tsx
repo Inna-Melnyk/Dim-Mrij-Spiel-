@@ -332,13 +332,13 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
   kids: [
     { id: 'baby', label: 'Для малюків', icon: Baby, items: ['baby_bassinet', 'baby_crib', 'bed_child', 'toddler_potty', 'toddler_blocks'] },
     { id: 'beds', label: 'Ліжка', icon: BedSingle, items: ['bed_single'] },
-    { id: 'play', label: 'Ігри й творчість', icon: Puzzle, items: ['toy_box', 'rocking_horse', 'kids_play_table', 'easel_art', 'chess_table'] },
-    { id: 'study', label: 'Навчання', icon: BookOpen, items: ['school_desk', 'desk_simple'] },
-    { id: 'storage', label: 'Шафи', icon: Shirt, items: ['kids_wardrobe', 'bookshelf_tall'] },
+    { id: 'play', label: 'Ігри й творчість', icon: Puzzle, items: ['toy_box', 'doll_house', 'rocking_horse', 'kids_play_table', 'easel_art', 'chess_table'] },
+    { id: 'study', label: 'Навчання', icon: BookOpen, items: ['school_desk', 'desk_simple', 'desk_double', 'desk_corner'] },
+    { id: 'storage', label: 'Шафи', icon: Shirt, items: ['kids_wardrobe', 'bookshelf_tall', 'nightstand_simple'] },
     { id: 'light', label: 'Світло', icon: Lamp, items: ['ceiling_pendant', 'ceiling_flush', 'ceiling_globes', 'ceiling_chandelier', 'table_lamp', 'lamp_mushroom', 'floor_lamp', 'floor_lamp_tripod', 'lamp_globe', 'floor_lamp_arc', 'sconce_brass'] },
     { id: 'rugs', label: 'Килими', icon: RectangleHorizontal, items: ['rug_cozy', 'rug_ethno', 'rug_waves', 'rug_throw', 'rug_runner'] },
     { id: 'wall', label: 'На стіну', icon: Frame, items: ['tv_wall', 'wall_clock_clay', 'wall_clock_folk', 'wall_kilim', 'wall_kilim_small', 'wall_kilim_tri', 'wall_prints', 'wall_cutouts', 'wall_landscape', 'shelf_wall_books', 'curtain_linen'] },
-    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['teddy_bear', 'decor_fish', 'decor_ship', 'decor_clock', 'decor_books', 'plant_monstera', 'basket_wicker', 'cushions_ethno', 'cushions_stitch', 'cushions_tassel', 'decor_sansevieria'] },
+    { id: 'decor', label: 'Декор', icon: Sparkles, items: ['teddy_bear', 'toy_dolls', 'toy_animals', 'toy_cart', 'toy_rainbow', 'toy_castle', 'books_kids', 'decor_fish', 'decor_ship', 'decor_clock', 'decor_books', 'plant_monstera', 'basket_wicker', 'cushions_ethno', 'cushions_stitch', 'cushions_tassel', 'decor_sansevieria'] },
   ],
   bath: [
     { id: 'bath', label: 'Ванни й душ', icon: ShowerHead, items: ['bathtub_spa', 'shower_cabin'] },
@@ -349,7 +349,7 @@ const ROOM_SUBS: Record<RoomTabId, RoomSub[]> = {
     { id: 'decor', label: 'Декор', icon: Sparkles, items: ['towel_rack', 'laundry_basket', 'plant_monstera', 'vase_flowers', 'decor_candles', 'decor_ivy', 'basket_wicker', 'decor_sansevieria', 'decor_candle_clay', 'decor_triitsia', 'decor_easter', 'decor_willow', 'plant_hang_white', 'hang_pavuk'] },
   ],
   skills: [
-    { id: 'desk', label: 'Робоче місце', icon: Monitor, items: ['desk_computer', 'desk_simple', 'school_desk', 'office_shelf', 'bookshelf_tall', 'decor_laptop'] },
+    { id: 'desk', label: 'Робоче місце', icon: Monitor, items: ['desk_computer', 'desk_simple', 'desk_double', 'desk_corner', 'school_desk', 'office_shelf', 'bookshelf_tall', 'decor_laptop'] },
     { id: 'hobby', label: 'Хобі', icon: Palette, items: ['easel_art', 'guitar_stand', 'drum_kit', 'piano_grand', 'chess_table'] },
     { id: 'sport', label: 'Спорт', icon: Dumbbell, items: ['treadmill_pro', 'dumbbell_rack', 'yoga_mat', 'rug_woven'] },
     { id: 'light', label: 'Світло', icon: Lamp, items: ['ceiling_pendant', 'ceiling_flush', 'floor_lamp_arc', 'table_lamp'] },
