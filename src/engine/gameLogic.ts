@@ -1370,23 +1370,33 @@ export function findSmartRotatedPlacement(
   if (placed.on) return { gridX: placed.gridX, gridZ: placed.gridZ };
   const own = turnedFine(placed, nextRot);
   if (own && canPlaceFurniture(house, placed.catalogId, own.x, own.z, nextRot, placed.instanceId, own.off)) return { gridX: own.x, gridZ: own.z, off: own.off };
-  const offsets: Array<[number, number]> = [
-    [0, 0],
-    [-1, 0],
-    [0, -1],
-    [1, 0],
-    [0, 1],
-    [-1, -1],
-    [1, -1],
-    [-1, 1],
-    [1, 1],
-  ];
-  for (const [ox, oz] of offsets) {
-    const nx = placed.gridX + ox;
-    const nz = placed.gridZ + oz;
+  // Round its own middle, and a step aside where that is needed
+  const c = getFurnitureCenterWorld(placed);
+  const fp = getFurnitureFootprint(placed.catalogId, 0, 0, nextRot, placed.pool);
+  const spots: Array<{ nx: number; nz: number; far: number }> = [];
+  for (let i = -3; i <= 3; i++)
+    for (let j = -3; j <= 3; j++) {
+      const [nx, nz] = [Math.floor(c.x - fp.w / 2) + i, Math.floor(c.z - fp.d / 2) + j];
+      const [mx, mz] = [nx + fp.w / 2 - c.x, nz + fp.d / 2 - c.z];
+      // Between two equal places there and back along the same line, or four turns would walk it across the room
+      const far = Math.hypot(mx, mz) + 0.001 * (fp.w > fp.d ? mx - mz : mz - mx);
+      if (far <= 1.6) spots.push({ nx, nz, far });
+    }
+  spots.sort((a, b) => a.far - b.far);
+  for (const { nx, nz } of spots) {
     if (canPlaceFurniture(house, placed.catalogId, nx, nz, nextRot, placed.instanceId)) {
       return { gridX: nx, gridZ: nz };
     }
+  }
+  return null;
+}
+
+/** The next way round that fits: a sofa between two walls turns about at once */
+export function turnOnSpot(house: HouseLayout, placed: PlacedFurniture, delta: -1 | 1) {
+  for (const k of [1, 2, 3]) {
+    const rotation = ((placed.rotation + delta * k + 12) % 4) as 0 | 1 | 2 | 3;
+    const at = findSmartRotatedPlacement(house, placed, rotation);
+    if (at) return { ...at, rotation };
   }
   return null;
 }

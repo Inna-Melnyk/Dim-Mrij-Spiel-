@@ -54,7 +54,7 @@ import { climbOut, POOL_KINDS, poolPlace, startTrip, type PoolPlace, type Trip }
 import { getUiPrefs } from '../ui/uiPrefs';
 import { createRoomLightMask } from '../three/roomLightMask';
 import { ALWAYS_ON_AT_NIGHT_IDS, FIRE_IDS, FIREPLACE_IDS, POOL_LIGHT_IDS, SWITCHABLE_LIGHT_IDS } from '../data/lighting';
-import { CATALOG_MAP, baseOf, FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
+import { CATALOG_MAP, itemOf, baseOf, FLOOR_STYLES, WALL_STYLES } from '../data/catalog';
 import { faceAt, freeFaces, sortPictures, sourceArt } from '../engine/gallery';
 import type { PictureSource, WallFace } from '../engine/gallery';
 import type { Practising } from '../engine/skills';
@@ -110,7 +110,8 @@ import {
   getGrassTextureSet,
   getWallTextureSet,
 } from '../three/textures';
-import { aimAt, isFine, type Aim } from '../engine/finePlace';
+import { aimAt, aimNew, freeNear, isFine, type Aim } from '../engine/finePlace';
+import { ObjectBar } from '../ui/build/ObjectBar';
 import { aimed, hangsHigher, isTv, isWallThing, layerOf, wallBehind } from '../engine/layers';
 import { isGlazed } from '../three/coverings';
 import { fitWallPattern, wallEnds } from '../three/wallUv';
@@ -146,6 +147,10 @@ export interface BuildToolState {
   catalogId?: string;
   color?: string;
   rotation: 0 | 1 | 2 | 3;
+  /** Turned by the player: from then on it does not turn by itself */
+  turned?: boolean;
+  /** One more of what stands here */
+  near?: { x: number; z: number };
   floorStyleId?: string;
   floorColor?: string;
   wallStyleId?: string;
@@ -162,6 +167,13 @@ export interface BuildToolState {
   roofShape?: Exclude<RoofShapeId, 'none'>;
   roofColor?: string;
   roofOrientation?: 'x' | 'z';
+}
+
+/** A tile pulled out of the catalog with the finger; screen points */
+export interface PullFromCatalog {
+  start: (catalogId: string, color: string) => void;
+  move: (x: number, y: number) => void;
+  end: (dropped: boolean) => void;
 }
 
 const NO_FINDS: Find[] = [];
@@ -223,6 +235,16 @@ interface SceneViewportProps {
   onWallPaintFaces?: (targets: Array<{ wallId: string; side: 'A' | 'B' }>, isStrokeStart: boolean) => void;
   /** Long-press drag-to-move start & drop handlers for placed furniture. */
   onBeginDragMove?: (instanceId: string) => void;
+  onCancelDragMove?: () => void;
+  /** The buttons over the picked thing. `from`: how the thing in hand is turned at this moment */
+  onTurn?: (delta: -1 | 1, from?: number) => void;
+  onSellSelected?: () => void;
+  onDuplicateSelected?: () => void;
+  onLetGo?: () => void;
+  paletteOn?: boolean;
+  onPalette?: () => void;
+  pullRef?: React.RefObject<PullFromCatalog | null>;
+  onPullOut?: (catalogId: string, color: string) => void;
   /** The table is full */
   onNoRoom?: () => void;
   onFinishDragMove?: (instanceId: string, gridX: number, gridZ: number, on?: PlacedFurniture['on'], at?: { x: number; z: number }) => void;
@@ -584,6 +606,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
   const skillElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const pinElsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const feedbackElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const barRef = useRef<HTMLDivElement>(null);
+  const putRef = useRef<() => void>(() => undefined);
   const [contextLost, setContextLost] = useState(false);
   /**
    * Floors, wall coverings, walls and fences: until the first tap a finger moves the camera, after it the finger
@@ -598,6 +622,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
   const drawing = props.mode === 'build' && drawsByDrag(props.buildTool);
   const drawKey = drawing ? JSON.stringify([props.buildTool.kind, props.buildTool.floorStyleId, props.buildTool.floorColor, props.buildTool.wallStyleId, props.buildTool.wallColor, props.buildTool.wallOpeningMode, props.buildTool.poolMode, props.buildTool.catalogId]) : '';
   useEffect(() => arm(null), [drawKey]);
+
+  const inHand = props.buildTool.kind === 'furniture' && props.buildTool.catalogId !== 'fence_wood' ? CATALOG_MAP[props.buildTool.catalogId ?? ''] : undefined;
+  const picked = props.buildTool.kind === 'select' || props.buildTool.kind === 'move' ? props.house.furniture.find((f) => f.instanceId === props.selectedFurnitureId) : undefined;
 
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -685,8 +712,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     camSignZ: 1 | -1;
     camTargetPos: THREE.Vector3 | null;
     camTargetLook: THREE.Vector3 | null;
-    hoveredCell: { x: number; z: number; wx?: number; wz?: number } | null;
+    hoveredCell: { x: number; z: number; wx?: number; wz?: number; face?: string; over?: string } | null;
     /** Where the thing in hand would go, kept while neither the finger nor the house moves */
+    byMouse?: boolean;
     ghostAim?: { key: string; house: HouseLayout; spot: Aim; valid: boolean };
     roofGrid?: THREE.Group;
     roofGridSig?: string;
@@ -1339,7 +1367,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     };
     const onAway = () => {
       clearPendingLongPress();
-      dragMove = null;
+      cancelDrag();
       forgetTouches();
       activePointers.clear();
     };
@@ -1397,10 +1425,182 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       timer: number;
     } | null = null;
 
+    /** On its way under the finger: something that stands in the house, or (no `instanceId`) the new thing in hand */
     let dragMove: {
       pointerId: number;
       instanceId: string;
+      /** From the finger to its middle, so that it does not jump when it is taken by its top */
+      dx: number;
+      dz: number;
+      moved: boolean;
+      /** Pulled out of the catalog: the finger has not reached the lot yet */
+      inPanel?: boolean;
+      x: number;
+      y: number;
+      /** Past these lines the view moves on: left, right, top, bottom. The place where it was taken lies within */
+      edge: [number, number, number, number];
     } | null = null;
+    /** The finger rests on the picked thing: the first pull takes it along */
+    let grab: { pointerId: number; instanceId: string; x: number; y: number } | null = null;
+    const TAP_SLOP = 10;
+    const edgesFrom = (x: number, y: number): [number, number, number, number] => {
+      const w = container?.clientWidth || window.innerWidth;
+      return [Math.min(56, x - 30), Math.max(w - 56, x + 30), Math.min(70, y - 30), Math.max(catalogTop() - 30, y + 30)];
+    };
+    const catalogTop = () => document.querySelector('[data-build-catalog]')?.getBoundingClientRect().top ?? window.innerHeight;
+    const cancelDrag = () => {
+      grab = null;
+      if (dragMove?.instanceId) propsRef.current.onCancelDragMove?.();
+      if (dragMove) sceneObjectsRef.current.hoveredOn = undefined;
+      dragMove = null;
+    };
+    const aimRay = (x: number, y: number) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.set(((x - rect.left) / rect.width) * 2 - 1, 1 - ((y - rect.top) / rect.height) * 2);
+      raycaster.setFromCamera(pointer, camera);
+    };
+    /** The thing in hand goes where the finger points */
+    const carry = (d: { dx: number; dz: number; x: number; y: number }) => {
+      aimRay(d.x, d.y);
+      const { buildTool: tool, wallMode } = propsRef.current;
+      const so = sceneObjectsRef.current;
+      // A picture stays on its wall when the finger slips off over the edge
+      const offWall = pick(groundPlane) && !aimed.face && wallMode === 'full' && isWallThing(tool.catalogId ?? '') && so.hoveredCell;
+      if (offWall) return;
+      if (pick(groundPlane)) {
+        const [wx, wz] = [_vec3A.x + d.dx, _vec3A.z + d.dz];
+        const [gx, gz] = [Math.floor(wx), Math.floor(wz)];
+        if (isCellInLot(gx, gz)) sceneObjectsRef.current.hoveredCell = { x: gx, z: gz, wx, wz, face: aimed.face, over: aimed.over };
+      }
+      aimDecor();
+    };
+    const startDrag = (pointerId: number, instanceId: string, x: number, y: number) => {
+      const so = sceneObjectsRef.current;
+      const p = propsRef.current;
+      const placed = instanceId ? furnLookup(p.house.furniture).byId.get(instanceId) : undefined;
+      if (instanceId && !placed) return;
+      const id = placed?.catalogId ?? baseOf(p.buildTool.catalogId ?? '');
+      let [dx, dz] = [0, 0];
+      // What hangs on a wall or stands on a table goes exactly where the finger is
+      if (!isWallThing(id) && !isSmallDecor(id)) {
+        aimRay(x, y);
+        const spot = so.ghostAim?.spot;
+        const middle = placed ? getFurnitureCenterWorld(placed) : spot && getFurnitureCenterWorld({ instanceId: '', catalogId: id, color: '', gridX: spot.x, gridZ: spot.z, rotation: spot.rotation, off: spot.off });
+        if (middle && pick(groundPlane)) [dx, dz] = [middle.x - _vec3A.x, middle.z - _vec3A.z];
+      }
+      dragMove = { pointerId, instanceId, dx, dz, moved: false, x, y, edge: edgesFrom(x, y) };
+      controls.enabled = false;
+      prevSingleTouch = null;
+      touchGestureMoved = false;
+      if (instanceId) {
+        so.hoveredCell = null;
+        so.hoveredOn = undefined;
+        p.onBeginDragMove?.(instanceId);
+      }
+    };
+    /** Close to the edge of the picture the view moves on */
+    const slideAtEdge = (dt: number) => {
+      const d = dragMove;
+      if (!d?.moved || d.inPanel) return;
+      const [left, right, top, bottom] = d.edge;
+      const push = (v: number, lo: number, hi: number) => (v < lo ? Math.max(-1, (v - lo) / 50) : v > hi ? Math.min(1, (v - hi) / 50) : 0);
+      const [px, py] = [push(d.x, left, right), push(d.y, top, bottom)];
+      if (!px && !py) return;
+      _camRight.setFromMatrixColumn(camera.matrixWorld, 0).setY(0).normalize();
+      const step = Math.min(dt, 0.05) * camera.position.distanceTo(controls.target) * 0.5;
+      const [mx, mz] = [(_camRight.x * px - _camRight.z * py) * step, (_camRight.z * px + _camRight.x * py) * step];
+      controls.target.x += mx;
+      controls.target.z += mz;
+      camera.position.x += mx;
+      camera.position.z += mz;
+      clampCameraTarget();
+      camera.lookAt(controls.target);
+      camera.updateMatrixWorld();
+      carry(d);
+    };
+    /** Puts the thing in hand where it is shown */
+    const putHere = () => {
+      const p = propsRef.current;
+      const { hoveredOn: on, hoveredCell: at } = sceneObjectsRef.current;
+      if (p.mode !== 'build' || p.buildTool.kind !== 'furniture') return;
+      const carrier = on && furnLookup(p.house.furniture).byId.get(on.id);
+      if (carrier) {
+        sceneObjectsRef.current.hoveredOn = undefined;
+        p.onFloorClick(carrier.gridX, carrier.gridZ, carrier.gridX + 0.5, carrier.gridZ + 0.5, on);
+      } else if (at) {
+        aimed.face = at.face ?? '';
+        aimed.over = at.over ?? '';
+        p.onFloorClick(at.x, at.z, at.wx ?? at.x + 0.5, at.wz ?? at.z + 0.5);
+      }
+    };
+    putRef.current = putHere;
+    if (propsRef.current.pullRef)
+      propsRef.current.pullRef.current = {
+        start: (catalogId, color) => {
+          cancelDrag();
+          const so = sceneObjectsRef.current;
+          so.hoveredCell = null;
+          so.hoveredOn = undefined;
+          propsRef.current.onPullOut?.(catalogId, color);
+          dragMove = { pointerId: -1, instanceId: '', dx: 0, dz: 0, moved: true, inPanel: true, x: 0, y: 0, edge: edgesFrom(100, 100) };
+        },
+        move: (x, y) => {
+          if (dragMove?.pointerId !== -1) return;
+          // A little above the finger, where it can be seen
+          Object.assign(dragMove, { x, y: y - 36 });
+          if (dragMove.y < dragMove.edge[3]) dragMove.inPanel = false;
+          if (!dragMove.inPanel && propsRef.current.buildTool.kind === 'furniture') carry(dragMove);
+        },
+        end: (dropped) => {
+          const d = dragMove;
+          if (d?.pointerId !== -1) return;
+          dragMove = null;
+          if (dropped && !d.inPanel && d.y < d.edge[3] + 30) putHere();
+          else propsRef.current.onLetGo?.();
+        },
+      };
+    /** What has just been picked in the catalog shows itself at once, on a free place in the middle of the view */
+    let shownPick = '';
+    const showPicked = () => {
+      const p = propsRef.current;
+      const { kind, catalogId: id, near, rotation, turned } = p.buildTool;
+      const key = p.mode === 'build' && kind === 'furniture' && id && id !== 'fence_wood' ? `${id}|${near?.x},${near?.z}` : '';
+      if (key === shownPick) return;
+      shownPick = key;
+      if (!key || dragMove) return;
+      let at = near;
+      if (!at) {
+        // The middle of what the panels leave free
+        const h = container?.clientHeight || window.innerHeight;
+        raycaster.setFromCamera(_near.set(0, 1 - (60 + catalogTop() - 40) / h), camera);
+        if (!pick(groundPlane)) return;
+        const lot = lotNow();
+        at = { x: THREE.MathUtils.clamp(_vec3A.x, lot.minX + 0.5, lot.maxX - 0.5), z: THREE.MathUtils.clamp(_vec3A.z, lot.minZ + 0.5, lot.maxZ - 0.5) };
+      }
+      const fits = (x: number, z: number, r: 0 | 1 | 2 | 3, off?: PlacedFurniture['off']) => canPlaceFurniture(p.house, id!, x, z, r, undefined, off);
+      sceneObjectsRef.current.hoveredOn = undefined;
+      if (!near && isWallThing(id!)) {
+        // On a wall that is seen from its front, as near to the middle as possible
+        const h = container?.clientHeight || window.innerHeight;
+        const mid = 1 - (60 + catalogTop() - 40) / h;
+        const highest = 1 - (2 * ((container?.clientWidth || window.innerWidth) < 680 ? 140 : 70)) / h;
+        const points = [0, 0.18, -0.18, 0.36, -0.36, 0.54, -0.54].flatMap((x) => [0, 0.15, 0.3, 0.45].map((y) => [x, mid + y]));
+        points.sort((a, b) => Math.hypot(a[0], a[1] - mid) - Math.hypot(b[0], b[1] - mid));
+        for (const [x, y] of points) {
+          raycaster.setFromCamera(pointer.set(x, y), camera);
+          if (y > highest || !pick(groundPlane) || !aimed.face) continue;
+          const [wx, wz] = [_vec3A.x, _vec3A.z];
+          const a = aimNew(p.house, id!, { x: wx, z: wz }, rotation, turned, fits);
+          if (!isCellInLot(Math.floor(wx), Math.floor(wz)) || !fits(a.x, a.z, a.rotation, a.off)) continue;
+          sceneObjectsRef.current.hoveredCell = { x: Math.floor(wx), z: Math.floor(wz), wx, wz, face: aimed.face, over: '' };
+          return;
+        }
+      }
+      aimed.face = '';
+      aimed.over = '';
+      const spot = freeNear(p.house, id!, at, rotation, turned, fits) ?? at;
+      sceneObjectsRef.current.hoveredCell = { x: Math.floor(spot.x), z: Math.floor(spot.z), wx: spot.x, wz: spot.z, face: '', over: '' };
+    };
 
     const clearPendingLongPress = () => {
       if (pendingLongPress) {
@@ -1981,6 +2181,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       // The first finger of a new gesture: whatever else is still noted down has long been lifted
       if (ev.pointerType === 'touch' && ev.isPrimary && touchPoints.size > 0) forgetTouches();
       activePointers.add(ev.pointerId);
+      sceneObjectsRef.current.byMouse = ev.pointerType === 'mouse';
       downX = ev.clientX;
       downY = ev.clientY;
       firstTap = null;
@@ -2002,7 +2203,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           touchGestureMoved = true;
           prevSingleTouch = null;
           clearPendingLongPress();
-          dragMove = null;
+          cancelDrag();
           floorStroke = null;
           wallPaintStroke = null;
           if (poolStroke) {
@@ -2022,7 +2223,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
       } else if (activePointers.size > 1) {
         clearPendingLongPress();
-        dragMove = null;
+        cancelDrag();
         wallPaintStroke = null;
         if (floorStroke) {
           floorStroke = null;
@@ -2069,14 +2270,25 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           }
         }
 
-        // Long-press on placed furniture -> grab & drag seamlessly onto target grid cells!
-        if (
-          ev.button === 0 &&
-          (p.buildTool.kind === 'select' ||
-            p.buildTool.kind === 'move' ||
-            (p.buildTool.kind === 'furniture' && p.buildTool.catalogId !== 'fence_wood'))
-        ) {
+        // The picked thing goes along with the first pull
+        const holds = p.buildTool.kind === 'furniture' && p.buildTool.catalogId !== 'fence_wood';
+        const onFinger = (o?: THREE.Object3D) => Boolean(o?.visible) && (raycaster.intersectObject(o!, true).length > 0 || touches(o!, 14));
+        if (holds && ev.button === 0 && onFinger(ghostGroup)) {
+          grab = { pointerId: ev.pointerId, instanceId: '', x: ev.clientX, y: ev.clientY };
+          controls.enabled = false;
+          return;
+        }
+        // The thing in hand waits where it is while the finger moves the camera
+        if (holds && ev.pointerType === 'touch') return;
+        // Anything else after a moment of rest, so that a finger on the furniture can still move the camera
+        if (ev.button === 0 && p.buildTool.kind === 'select') {
           const hitFurnId = findFurnitureHit();
+          const picked = p.selectedFurnitureId ? furnLookup(p.house.furniture).byId.get(p.selectedFurnitureId) : undefined;
+          if (picked && picked.catalogId !== POOL_ID && (hitFurnId === picked.instanceId || (!hitFurnId && onFinger(sceneObjectsRef.current.furnitureMap.get(picked.instanceId)?.group)))) {
+            grab = { pointerId: ev.pointerId, instanceId: picked.instanceId, x: ev.clientX, y: ev.clientY };
+            controls.enabled = false;
+            return;
+          }
           if (hitFurnId) {
             clearPendingLongPress();
             const ptrId = ev.pointerId;
@@ -2085,19 +2297,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             const timer = window.setTimeout(() => {
               if (!pendingLongPress || pendingLongPress.pointerId !== ptrId) return;
               pendingLongPress = null;
-              dragMove = { pointerId: ptrId, instanceId: hitFurnId };
-              controls.enabled = false;
-              prevSingleTouch = null;
-              touchGestureMoved = false;
-              if (pick(groundPlane)) {
-                const gx = Math.floor(_vec3A.x);
-                const gz = Math.floor(_vec3A.z);
-                if (isCellInLot(gx, gz)) {
-                  sceneObjectsRef.current.hoveredCell = { x: gx, z: gz, wx: _vec3A.x, wz: _vec3A.z };
-                }
-              }
-              propsRef.current.onBeginDragMove?.(hitFurnId);
-            }, 340);
+              startDrag(ptrId, hitFurnId, sx, sy);
+            }, 300);
             pendingLongPress = { pointerId: ptrId, instanceId: hitFurnId, startX: sx, startY: sy, timer };
           }
         }
@@ -2241,9 +2442,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
     const onPointerMove = (ev: PointerEvent) => {
       if (pendingLongPress && ev.pointerId === pendingLongPress.pointerId) {
-        if (Math.hypot(ev.clientX - pendingLongPress.startX, ev.clientY - pendingLongPress.startY) > 9) {
+        if (Math.hypot(ev.clientX - pendingLongPress.startX, ev.clientY - pendingLongPress.startY) > TAP_SLOP) {
           clearPendingLongPress();
         }
+      }
+      if (grab?.pointerId === ev.pointerId) {
+        if (Math.hypot(ev.clientX - grab.x, ev.clientY - grab.y) < 7) return;
+        const g = grab;
+        grab = null;
+        startDrag(g.pointerId, g.instanceId, g.x, g.y);
       }
 
       // Live finger/pointer drag-move for picked-up furniture (60fps smooth ghost tracking)
@@ -2257,16 +2464,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           if (touchPoints.size === 0) controls.enabled = true;
           return;
         }
-        updatePointer(ev);
-        raycaster.setFromCamera(pointer, camera);
-        if (pick(groundPlane)) {
-          const gx = Math.floor(_vec3A.x);
-          const gz = Math.floor(_vec3A.z);
-          if (isCellInLot(gx, gz)) {
-            sceneObjectsRef.current.hoveredCell = { x: gx, z: gz, wx: _vec3A.x, wz: _vec3A.z };
-          }
-        }
-        aimDecor();
+        // A finger that only rests on it does not shift it
+        if (!dragMove.moved && Math.hypot(ev.clientX - dragMove.x, ev.clientY - dragMove.y) < 5) return;
+        Object.assign(dragMove, { moved: true, x: ev.clientX, y: ev.clientY });
+        carry(dragMove);
         return;
       }
 
@@ -2503,7 +2704,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const dx = ev.clientX - prevSingleTouch.x;
           const dy = ev.clientY - prevSingleTouch.y;
           const totalDist = Math.hypot(ev.clientX - downX, ev.clientY - downY);
-          if (totalDist > 7) {
+          if (totalDist > TAP_SLOP) {
             touchGestureMoved = true;
           }
           if (touchGestureMoved) {
@@ -2539,6 +2740,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
       }
 
+      if (grab) return;
+      if (ev.pointerType === 'mouse') sceneObjectsRef.current.byMouse = true;
       const now = performance.now();
       if (now - lastHoverTime < 40) return;
       lastHoverTime = now;
@@ -2596,8 +2799,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const onPointerCancel = (ev: PointerEvent) => {
       activePointers.delete(ev.pointerId);
       clearPendingLongPress();
-      dragMove = null;
+      cancelDrag();
       releaseTouchPointer(ev);
+      if (activePointers.size === 0) controls.enabled = true;
       if (roofStroke && ev.pointerId === roofStroke.pointerId) endRoofStroke();
       if (poolStroke && ev.pointerId === poolStroke.pointerId) endPoolStroke();
       if (lineStroke && ev.pointerId === lineStroke.pointerId) endLineStroke();
@@ -2618,16 +2822,21 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       if (dragMove && ev.pointerId === dragMove.pointerId) {
         const dm = dragMove;
         dragMove = null;
-        updatePointer(ev);
-        raycaster.setFromCamera(pointer, camera);
-        let dropCell = sceneObjectsRef.current.hoveredCell;
-        if (pick(groundPlane)) {
-          const gx = Math.floor(_vec3A.x);
-          const gz = Math.floor(_vec3A.z);
-          if (isCellInLot(gx, gz)) dropCell = { x: gx, z: gz, wx: _vec3A.x, wz: _vec3A.z };
-        }
         releaseTouchPointer(ev);
         if (touchPoints.size === 0) controls.enabled = true;
+        // Only held for a moment: it stays where it is, and picked
+        if (!dm.moved) {
+          propsRef.current.onCancelDragMove?.();
+          return;
+        }
+        // A finger that rolls a little as it is lifted does not count
+        if (Math.hypot(ev.clientX - dm.x, ev.clientY - dm.y) > 3) Object.assign(dm, { x: ev.clientX, y: ev.clientY });
+        carry(dm);
+        if (!dm.instanceId) {
+          putHere();
+          return;
+        }
+        const dropCell = sceneObjectsRef.current.hoveredCell;
         const on = decorSpot(dm.instanceId);
         sceneObjectsRef.current.hoveredOn = undefined;
         if (dropCell || on) {
@@ -2726,6 +2935,9 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         touchGestureMoved = false;
         touchWasMulti = false;
       }
+      const held = grab;
+      grab = null;
+      if (held && touchPoints.size <= 1) controls.enabled = true;
       const wasTouchDragOrMulti =
         ev.pointerType === 'touch' && (touchWasMulti || touchGestureMoved);
       releaseTouchPointer(ev);
@@ -2750,7 +2962,12 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       if (wasTouchDragOrMulti) return;
 
       const dist = Math.hypot(ev.clientX - downX, ev.clientY - downY);
-      if (dist > 10) return; // Ignore camera orbit/pan drags
+      if (dist > TAP_SLOP + 2) return; // Ignore camera orbit/pan drags
+      // A tap on the thing in hand puts it down
+      if (held && !held.instanceId) {
+        putHere();
+        return;
+      }
       if (first?.pointerId === ev.pointerId) {
         first.paint?.();
         arm({ cells: first.cells });
@@ -2907,23 +3124,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         return;
       }
 
-      // 4. Build Mode: Placing new catalog furniture (if tapping directly on an existing piece while blocked, select it instead!)
+      // 4. Build Mode: Placing new catalog furniture. Where it does not fit it waits, shown in red
       if (p.mode === 'build' && p.buildTool.kind === 'furniture') {
-        const hitId = findFurnitureHit();
         if (pick(groundPlane)) {
           const gx = Math.floor(_vec3A.x);
           const gz = Math.floor(_vec3A.z);
           if (isCellInLot(gx, gz)) {
-            const placingId = p.buildTool.catalogId;
-            const fitsAt = (x: number, z: number, r: 0 | 1 | 2 | 3, off?: PlacedFurniture['off']) => Boolean(placingId) && canPlaceFurniture(p.house, placingId!, x, z, r, undefined, off);
-            // A ladder may be tapped onto the water: it finds the edge by itself
-            const near = placingId ? aimAt(p.house, placingId, { x: gx, z: gz }, { x: _vec3A.x, z: _vec3A.z }, p.buildTool.rotation, fitsAt) : null;
-            const validHere = near && fitsAt(near.x, near.z, near.rotation, near.off);
-            if (!validHere && hitId) {
-              // User tapped an already-placed piece of furniture — select it directly!
-              p.onFurnitureClick(hitId, ev.clientX, ev.clientY);
-              return;
-            }
+            sceneObjectsRef.current.hoveredCell = { x: gx, z: gz, wx: _vec3A.x, wz: _vec3A.z, face: aimed.face, over: aimed.over };
             p.onFloorClick(gx, gz, _vec3A.x, _vec3A.z);
           }
         }
@@ -4360,6 +4567,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const movingTargetObj = movingId
         ? furnLookup(p.house.furniture).byId.get(movingId ?? '')
         : undefined;
+      showPicked();
       const effectiveGhostCell =
         p.buildTool.kind === 'move'
           ? so.hoveredCell ?? (movingTargetObj ? { x: movingTargetObj.gridX, z: movingTargetObj.gridZ } : null)
@@ -4376,11 +4584,13 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const onTop = isSmallDecor(ghostId) ? so.hoveredOn ?? (so.hoveredCell ? undefined : movingTargetObj?.on) : undefined;
         const fits = (x: number, z: number, r: 0 | 1 | 2 | 3, off?: PlacedFurniture['off']) => Boolean(onTop) || canPlaceFurniture(p.house, p.buildTool.catalogId!, x, z, r, p.buildTool.movingInstanceId, off);
         const { wx, wz } = effectiveGhostCell as { wx?: number; wz?: number };
-        const aimKey = `${p.buildTool.catalogId}|${effectiveGhostCell.x},${effectiveGhostCell.z}|${wx?.toFixed(2)},${wz?.toFixed(2)}|${p.buildTool.rotation}|${movingId}|${Boolean(onTop)}|${aimed.face}|${aimed.over}`;
+        const aimKey = `${p.buildTool.catalogId}|${effectiveGhostCell.x},${effectiveGhostCell.z}|${wx?.toFixed(2)},${wz?.toFixed(2)}|${p.buildTool.rotation}|${p.buildTool.turned}|${movingId}|${Boolean(onTop)}|${aimed.face}|${aimed.over}`;
         if (so.ghostAim?.key !== aimKey || so.ghostAim.house !== p.house) {
           const still = !so.hoveredCell && movingTargetObj && movingTargetObj.rotation === p.buildTool.rotation;
           const spot: Aim = still
             ? { x: movingTargetObj.gridX, z: movingTargetObj.gridZ, rotation: movingTargetObj.rotation, off: movingTargetObj.off }
+            : p.buildTool.kind === 'furniture' && wx !== undefined
+            ? aimNew(p.house, p.buildTool.catalogId, { x: wx, z: wz! }, p.buildTool.rotation, p.buildTool.turned, fits)
             : aimAt(p.house, p.buildTool.catalogId, effectiveGhostCell, wx === undefined ? undefined : { x: wx, z: wz! }, p.buildTool.rotation, fits, movingId);
           so.ghostAim = { key: aimKey, house: p.house, spot, valid: fits(spot.x, spot.z, spot.rotation, spot.off) };
         }
@@ -6104,6 +6314,41 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
     }
 
+    /** The buttons stay over the thing they belong to, and within the picture */
+    const _box = new THREE.Box3();
+    const _corner = new THREE.Vector3();
+    function updateBar() {
+      const bar = barRef.current;
+      if (!bar) return;
+      const p = propsRef.current;
+      const so = sceneObjectsRef.current;
+      const placing = p.buildTool.kind === 'furniture';
+      const thing = placing ? ghostGroup : so.furnitureMap.get(p.selectedFurnitureId ?? '')?.group;
+      const show = thing?.visible && !dragMove && (placing || isUp(furnLookup(p.house.furniture).byId.get(p.selectedFurnitureId ?? '')?.gridX ?? 0) === viewUp());
+      bar.style.visibility = show ? 'visible' : 'hidden';
+      if (!show || !thing) return;
+      bar.dataset.bad = placing && !(so.ghostAim?.valid || so.hoveredOn) ? '1' : '';
+      const w = container?.clientWidth || window.innerWidth;
+      const h = container?.clientHeight || window.innerHeight;
+      const [bw, bh] = [bar.offsetWidth / 2 + 8, bar.offsetHeight];
+      // The rectangle it takes on the screen
+      _box.setFromObject(thing);
+      let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+      for (let i = 0; i < 8; i++) {
+        _corner.set(i & 1 ? _box.max.x : _box.min.x, i & 2 ? _box.max.y : _box.min.y, i & 4 ? _box.max.z : _box.min.z).project(camera);
+        const [sx, sy] = [(_corner.x * 0.5 + 0.5) * w, (-_corner.y * 0.5 + 0.5) * h];
+        [x0, x1, y0, y1] = [Math.min(x0, sx), Math.max(x1, sx), Math.min(y0, sy), Math.max(y1, sy)];
+      }
+      const [top, bottom] = [w < 680 ? (placing ? 132 : 64) : 64, catalogTop() - 52];
+      // With a mouse the thing in hand follows the pointer, so the buttons wait at the top
+      const docked = placing && so.byMouse;
+      let y = y0 - bh - 10;
+      if (y < top && y1 + bh + 10 < bottom) y = y1 + 10;
+      const sx = docked ? w / 2 : Math.max(bw, Math.min(w - bw, (x0 + x1) / 2));
+      const sy = docked ? top : Math.max(top, Math.min(bottom - bh, y));
+      bar.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0) translate(-50%, 0)`;
+    }
+
     function updateSkillBars() {
       const list = propsRef.current.practising;
       if (!list?.length) return;
@@ -6155,6 +6400,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       prevMs = nowMs;
       const elapsed = (nowMs - startMs) / 1000;
       if (twoTouchMoved) moveCameraByTwo();
+      slideAtEdge(dt);
       syncSceneFromProps(elapsed, dt);
       if (touchPoints.size === 0) {
         controls.update();
@@ -6173,6 +6419,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       else renderer.render(scene, camera);
       sceneSound.end();
       updatePins();
+      updateBar();
       updateSkillBars();
       updateFloatingFeedbacks();
       if (isSoftwareGl) {
@@ -6242,6 +6489,21 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             </button>
           ))}
         </div>
+      )}
+
+      {props.mode === 'build' && (inHand || picked) && (
+        <ObjectBar
+          ref={barRef}
+          price={inHand?.price}
+          paletteOn={Boolean(props.paletteOn)}
+          canCopy={Boolean(picked && itemOf(picked)?.price && !itemOf(picked)?.eventRewardId && picked.catalogId !== POOL_ID)}
+          onTurn={(delta) => props.onTurn?.(delta, inHand && sceneObjectsRef.current.ghostAim?.spot.rotation)}
+          onPut={() => putRef.current()}
+          onPalette={() => props.onPalette?.()}
+          onCopy={() => props.onDuplicateSelected?.()}
+          onSell={() => props.onSellSelected?.()}
+          onLetGo={() => props.onLetGo?.()}
+        />
       )}
 
       {!!props.practising?.length && (
