@@ -19,6 +19,9 @@ export const SWITCHABLE_LIGHT_IDS: ReadonlySet<string> = new Set([
   'garden_lamp',
 ]);
 
+/** Pools: in 'auto' the lamps under water are on after dark only while somebody is in the pool */
+export const POOL_LIGHT_IDS: ReadonlySet<string> = new Set(['outdoor_pool']);
+
 /** Outdoor lanterns light the yard all night in 'auto'; they don't wait for a Sim to walk by. */
 export const ALWAYS_ON_AT_NIGHT_IDS: ReadonlySet<string> = new Set(['garden_lamp']);
 

@@ -345,19 +345,20 @@ export const ripples = () =>
 
 // ---- The pool -----------------------------------------------------------------------------------
 
-/** Moves the water; `day`: 1 at noon, 0 at night, when the lamps under water glow instead */
+/** Moves the water; `day`: 1 at noon, 0 at night; `lamps`: how bright the lamps under water are */
 export function tickPool(
   parts: { basin: THREE.MeshStandardMaterial[]; water: THREE.MeshPhysicalMaterial; rim: THREE.MeshStandardMaterial },
   t: number,
-  day: number
+  day: number,
+  lamps: number
 ) {
   const c = caustics();
   // Finer than the tiles
   c.repeat.set(0.8, 0.8);
   c.offset.set(0.05 * Math.sin(t * 0.42) + t * 0.012, 0.05 * Math.cos(t * 0.37));
   ripples().offset.set(t * 0.018, 0.03 * Math.sin(t * 0.3) + t * 0.011);
-  for (const m of parts.basin) m.emissiveIntensity = 0.08 + 0.2 * day;
-  parts.water.emissiveIntensity = 0.3 * (1 - day);
+  for (const m of parts.basin) m.emissiveIntensity = 0.01 + 0.27 * day + 0.07 * lamps;
+  parts.water.emissiveIntensity = 0.3 * lamps;
   parts.rim.emissiveIntensity = 0.1 * day;
 }
 

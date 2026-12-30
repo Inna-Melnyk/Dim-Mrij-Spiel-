@@ -206,7 +206,7 @@ export const ActionQueueHud: React.FC<Props> = ({ sim, house, onCancelCurrent, o
             />
           </button>
           <span className="max-w-[150px] px-2 py-0.5 rounded-full bg-[#101a19]/80 text-[10px] text-slate-200 truncate">
-            {isWalking ? `Йде: ${cur.label}` : cur.label}
+            {sim.waitsFor === cur.id ? 'Чекає: зайнято' : isWalking ? `Йде: ${cur.label}` : cur.label}
           </span>
         </div>
       )}
