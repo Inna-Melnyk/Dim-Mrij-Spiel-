@@ -6,6 +6,7 @@ import { getRelationship, getRelationshipStatus } from '../engine/gameLogic';
 import { awayPlace } from '../engine/gameTime';
 import { AGE_STAGE_META, canSimsRomance, getDirectionalFamilyLabel, getSimAgeGroup } from '../engine/lifecycle';
 import { COMPAT, FRIEND_STAGE, getCompatibility, getPersonality, GUEST, isCouple, knowsCompatibility, socialLock, TALKS_TO_KNOW, TOPICS } from '../engine/social';
+import { visitProblem } from '../engine/neighbours';
 import { FriendProfile, GameState, SimCharacter, SocialInteractionDef } from '../types/game';
 import { SimPortrait } from '../ui/hud/SimPortrait';
 
@@ -99,7 +100,7 @@ export const ContactCard: React.FC<Props> = ({
     acts.push(
       visitingThem
         ? { key: 'home', icon: Home, label: 'Додому', run: onReturnHome }
-        : { key: 'visit', icon: Home, label: 'Піти в гості', run: () => onVisit(friend.id) }
+        : { key: 'visit', icon: Home, label: 'Піти в гості', locked: visitProblem(state) ?? undefined, run: () => onVisit(friend.id) }
     );
   }
   if (!meLittle)

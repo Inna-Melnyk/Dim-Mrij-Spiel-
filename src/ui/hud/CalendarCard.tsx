@@ -5,7 +5,8 @@ import { familyHolidayOn, nextHoliday, SEASON_DAYS, SEASON_META, seasonOf } from
 import { getWeekday, isWeekendIndex, weekdayShortByIndex } from '../../engine/weekdays';
 import { weatherAdvice } from '../../engine/weather';
 import { TRADITION_MAP, type OwnHoliday } from '../../data/holidays';
-import { WeatherType } from '../../types/game';
+import { birthdaysOn } from '../../engine/neighbours';
+import { FriendProfile, WeatherType } from '../../types/game';
 
 const SKY: Record<WeatherType, { icon: typeof Sun; uk: string; en: string; color: string }> = {
   sunny: { icon: Sun, uk: 'Сонячно', en: 'Sunny', color: '#fcd34d' },
@@ -15,12 +16,13 @@ const SKY: Record<WeatherType, { icon: typeof Sun; uk: string; en: string; color
 };
 
 /** This week at a glance: the season, today's sky and the next holiday */
-export const CalendarCard: React.FC<{ day: number; weather: WeatherType; next?: WeatherType; lang: 'uk' | 'en'; own?: OwnHoliday[]; onHolidays?: () => void; onClose: () => void }> = ({
+export const CalendarCard: React.FC<{ day: number; weather: WeatherType; next?: WeatherType; lang: 'uk' | 'en'; own?: OwnHoliday[]; friends?: FriendProfile[]; onHolidays?: () => void; onClose: () => void }> = ({
   day,
   weather,
   next,
   lang,
   own,
+  friends = [],
   onHolidays,
   onClose,
 }) => {
@@ -31,6 +33,7 @@ export const CalendarCard: React.FC<{ day: number; weather: WeatherType; next?: 
   const { holiday, day: at } = nextHoliday(day, own);
   const left = at - day;
   const today = getWeekday(day);
+  const soon = Array.from({ length: 14 }, (_, i) => day + i).flatMap((d) => birthdaysOn(friends, d).map((f) => ({ f, d }))).slice(0, 2);
   const week = Array.from({ length: SEASON_DAYS }, (_, i) => day - today + i);
 
   const closeRef = useRef(onClose);
@@ -93,9 +96,9 @@ export const CalendarCard: React.FC<{ day: number; weather: WeatherType; next?: 
               }`}
             >
               <span>{weekdayShortByIndex(i, lang)}</span>
-              {familyHolidayOn(d, own) && (
+              {(familyHolidayOn(d, own) || birthdaysOn(friends, d).length > 0) && (
                 <span className="text-[12px] leading-none" aria-hidden>
-                  {familyHolidayOn(d, own)!.icon}
+                  {familyHolidayOn(d, own)?.icon ?? '🎂'}
                 </span>
               )}
             </div>
@@ -126,6 +129,16 @@ export const CalendarCard: React.FC<{ day: number; weather: WeatherType; next?: 
             </p>
           )}
         </div>
+        {uk && soon.length > 0 && (
+          <ul className="mt-2 rounded-xl bg-white/5 px-3 py-2 space-y-1 text-[12px]">
+            {soon.map(({ f, d }) => (
+              <li key={f.id} className="flex items-baseline justify-between gap-2">
+                <span className="truncate">🎂 {f.name}: день народження</span>
+                <span className="text-amber-300 shrink-0">{d === day ? 'сьогодні' : d === day + 1 ? 'завтра' : `через ${d - day} дн.`}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {onHolidays && (
           <button type="button" onClick={onHolidays} className="hud-press mt-2 w-full min-h-[42px] rounded-xl bg-emerald-500 text-slate-950 text-[13px] font-extrabold cursor-pointer">
             {uk ? 'Свята родини' : 'Family holidays'}

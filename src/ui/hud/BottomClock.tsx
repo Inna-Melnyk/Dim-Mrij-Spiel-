@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CalendarCard } from './CalendarCard';
 import { Cloud, CloudMoon, CloudRain, Moon, Pause, Play, Snowflake, Sun } from 'lucide-react';
-import { WeatherType } from '../../types/game';
+import { FriendProfile, WeatherType } from '../../types/game';
 import type { OwnHoliday } from '../../data/holidays';
 import { useT } from '../i18n';
 import { isWeekend, weekdayName } from '../../engine/weekdays';
@@ -23,6 +23,7 @@ interface Props {
   weatherNext?: WeatherType;
   variant?: 'default' | 'compact' | 'mobile';
   holidays?: OwnHoliday[];
+  friends?: FriendProfile[];
   onHolidays?: () => void;
   onTogglePause: () => void;
   onSetSpeed: (speed: 1 | 2 | 3) => void;
@@ -39,13 +40,14 @@ export const BottomClock: React.FC<Props> = ({
   weatherNext,
   variant = 'default',
   holidays,
+  friends,
   onHolidays,
   onTogglePause,
   onSetSpeed,
 }) => {
   const { t, lang } = useT();
   const [calendar, setCalendar] = useState(false);
-  const card = calendar && <CalendarCard day={day} weather={weather} next={weatherNext} lang={lang} own={holidays} onHolidays={onHolidays && (() => (setCalendar(false), onHolidays()))} onClose={() => setCalendar(false)} />;
+  const card = calendar && <CalendarCard day={day} weather={weather} next={weatherNext} lang={lang} own={holidays} friends={friends} onHolidays={onHolidays && (() => (setCalendar(false), onHolidays()))} onClose={() => setCalendar(false)} />;
   const isNight = timeOfDay >= 20 || timeOfDay < 5.5;
   const isTwilight = (timeOfDay >= 18 && timeOfDay < 20) || (timeOfDay >= 5.5 && timeOfDay < 7);
   const WeatherIcon =

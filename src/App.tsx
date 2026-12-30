@@ -79,7 +79,6 @@ import { isUntouchedFreshState, isValidRawSave } from './engine/persistence';
 import {
   adoptNeighbour,
   clearLot,
-  comeToHouse,
   createFamily,
   memberRelationship,
   moveHousehold,
@@ -116,6 +115,8 @@ import { teenFamilyNodes, teenNodes, type TeenMenuActions } from './ui/teenMenu'
 import { decideAsk, pendingAsk, startTrip, unground } from './engine/teen';
 import { ageAllows, canCode, canLearn } from './engine/ageRules';
 import { LEVEL_NOW, openSpot, TODDLER_TOPICS, toddlerMay, type ToddlerTopic } from './engine/toddler';
+import { answerInvitation, atFeast, greetHost, invitationNow, leaveFriend, visitFriend, visitProblem } from './engine/neighbours';
+import { InviteCard } from './ui/hud/InviteCard';
 import { inviteFromStreet, passerProblem, townsfolk, buskerAction, enterVenue, jobTitle, leaveVenue, orderActions, TREAT_PRICE, treatAction } from './engine/venue';
 import {
   buildSecondFloor,
@@ -134,8 +135,8 @@ import { FirstSteps, GUIDE_STEPS, guidePin, type PlayerOrder } from './ui/hud/Fi
 import { setUiPrefs, useUiPrefs } from './ui/uiPrefs';
 import { LevelSwitch } from './ui/hud/LevelSwitch';
 import { OUTING_MAP, OutingId } from './data/outings';
-import { outingAction, outingProblem, snowmanSpot, tripProblem } from './engine/outings';
-import { seasonOf } from './engine/seasons';
+import { outingAction, outingProblem, saluteNow, snowmanSpot, tripProblem } from './engine/outings';
+import { holidayOn, seasonOf } from './engine/seasons';
 import {
   adoptPet,
   BOWL_PORTIONS,
@@ -4620,37 +4621,23 @@ export default function App() {
   };
 
   const handleVisitFriend = (friendId: string) => {
-    const friend = state.friends.find((f) => f.id === friendId);
+    const cur = stateRef.current;
+    const friend = cur.friends.find((f) => f.id === friendId);
     if (!friend) return;
+    const problem = visitProblem(cur);
+    if (problem) {
+      pushToast('Зараз не вийде', problem, 'warning');
+      return;
+    }
     soundEngine.playTap();
     setMode('live');
     setSelectedFurnitureId(null);
-    setState((prev) => ({
-      ...prev,
-      visitingFriendId: friendId,
-      stats: { ...prev.stats, visitsMade: prev.stats.visitsMade + 1 },
-      ...(friend.lastVisitDay === prev.day
-        ? {}
-        : (() => {
-            const next = changeRel(prev, visitorIdOf(friendId), { friendship: 3 });
-            return { ...next, friends: next.friends.map((f) => (f.id === friendId ? { ...f, lastVisitDay: prev.day } : f)) };
-          })()),
-      sims: comeToHouse(prev.sims.filter((s) => !s.isNanny && !s.isDaycareTeacher && !s.isDoctor), friend.house),
-    }));
+    setState((prev) => visitFriend(prev, friendId));
     setActiveDrawer(null);
-    pushToast(`У гостях: ${friend.house.name}`, friend.lastVisitDay === state.day ? undefined : `Дружба з ${friend.name.split(' ')[0]} +3`, 'info');
+    pushToast(`У гостях: ${friend.house.name}`, friend.lastVisitDay === cur.day ? undefined : `Дружба з ${friend.name.split(' ')[0]} +3`, 'info');
   };
 
-  const backFromVisit = (prev: GameState): GameState =>
-    prev.venue
-      ? leaveVenue(prev)
-      : prev.visitingFriendId
-      ? {
-          ...prev,
-          visitingFriendId: null,
-          sims: comeToHouse(prev.sims, prev.house),
-        }
-      : prev;
+  const backFromVisit = (prev: GameState): GameState => (prev.venue ? leaveVenue(prev) : leaveFriend(prev));
 
   /** Closes everything that belongs to the family or the home on screen */
   const resetHomeUi = () => {
@@ -5111,6 +5098,8 @@ export default function App() {
       );
 
   const practisingNow = mode === 'live' ? state.sims.flatMap((s) => practising(s, state.sims) ?? []) : [];
+  // The neighbours or the whole town celebrate where the family is now
+  const festiveAway = state.venue ? holidayOn(state.day) !== null : atFeast(state);
   const hangingArt = hanging && !state.visitingFriendId ? sourceArt(state.house, hanging) : undefined;
 
   const enteringCover = entering && (
@@ -5162,7 +5151,10 @@ export default function App() {
         house={activeHouse}
         fire={state.visitingFriendId ? undefined : state.fire}
         party={state.visitingFriendId ? undefined : state.party}
-        garlands={!state.visitingFriendId && state.fest?.day === state.day && Boolean(state.fest.decor)}
+        garlands={festiveAway || (!state.visitingFriendId && state.fest?.day === state.day && Boolean(state.fest.decor))}
+        festive={festiveAway}
+        salute={mode === 'live' && saluteNow(state)}
+        holiday={holidayOn(state.day) !== null}
         lookHere={lookHere}
         powerOff={!state.visitingFriendId && state.bills?.powerOff}
         pins={scenePins}
@@ -5257,7 +5249,7 @@ export default function App() {
       )}
 
       {/* Visiting Friend / Active Scenario Compact Top-Right Strip */}
-      {(state.visitingFriendId || activeScenario || hasUpper(activeHouse) || state.party || state.fest) && (
+      {(state.visitingFriendId || activeScenario || hasUpper(activeHouse) || state.party || state.fest || invitationNow(state)) && (
         <div className="fixed top-16 right-3 z-20 flex flex-col items-end gap-2 max-w-[300px]">
           {hasUpper(activeHouse) && <LevelSwitch level={level} onLevel={handleLevel} />}
           {state.party && !state.visitingFriendId && mode === 'live' && <PartyCard state={state} onScene={handlePartyScene} onShow={showParty} />}
@@ -5267,6 +5259,20 @@ export default function App() {
               onStart={(id) => {
                 soundEngine.playTap();
                 setState((prev) => startTradition(prev, id));
+              }}
+            />
+          )}
+          {mode === 'live' && !state.party && (
+            <InviteCard
+              state={state}
+              onAnswer={(answer) => {
+                soundEngine.playTap();
+                setState((prev) => answerInvitation(prev, answer));
+              }}
+              onGo={handleVisitFriend}
+              onGreet={() => {
+                soundEngine.playTap();
+                setState(greetHost);
               }}
             />
           )}

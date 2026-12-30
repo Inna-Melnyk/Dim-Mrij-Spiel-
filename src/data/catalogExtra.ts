@@ -327,6 +327,7 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('party_buffet', 'Святковий стіл', 'garden', 0, ['#f8fafc'], 'Канапки, фрукти й пунш для гостей.', [], [2, 1], TOWN_ONLY),
   item('party_speaker', 'Музика для свята', 'garden', 0, ['#1e293b'], 'Під неї танцюють гості.', [], [1, 1], TOWN_ONLY),
   item('party_balloons', 'Повітряні кульки', 'garden', 0, ['#f472b6'], 'Свято видно здалеку.', [], [1, 1], TOWN_ONLY),
+  item('venue_flags', 'Гірлянда з прапорців', 'garden', 0, ['#f0616d'], 'Мрієво святкує.', [], [4, 1], { ...TOWN_ONLY, isWalkable: true }),
   item('party_cake', 'Торт зі свічками', 'garden', 0, ['#f9a8d4'], 'Загадай бажання!', [], [1, 1], TOWN_ONLY),
   item('wedding_cake', 'Весільний торт', 'garden', 0, ['#fdf6ec'], 'Чотири яруси й живі квіти.', [], [1, 1], TOWN_ONLY),
   item('wedding_arch', 'Весільна арка', 'garden', 0, ['#f8fafc'], 'Тут кажуть «так».', [], [2, 1], TOWN_ONLY),

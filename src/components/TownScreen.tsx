@@ -26,6 +26,8 @@ import {
   X,
 } from 'lucide-react';
 import { isTownSpotFree, NEW_FAMILY_MONEY, TOWN_DECOR_KINDS, TOWN_DECOR_LIMIT, TOWN_LOTS, TownLotDef } from '../data/town';
+import { FEAST_FROM, feastRuns, invitationNow, visitProblem } from '../engine/neighbours';
+import { holidayOn } from '../engine/seasons';
 import { familyFunds, homeOffer, householdHouse, houseOnLot, householdSims, houseLook, isGrownUp, lotOwner, townDecor } from '../engine/town';
 import { setSeason } from '../three/season';
 import { TownMap } from '../three/townMap';
@@ -226,6 +228,8 @@ export const TownScreen: React.FC<Props> = ({
   const [undo, setUndo] = useState<TownDecor[][]>([]);
   const [hint, setHint] = useState<string | null>(null);
 
+  const feast = invitationNow(state);
+  const holiday = holidayOn(state.day);
   const decor = townDecor(state);
   const lots = useMemo(
     () =>
@@ -427,10 +431,15 @@ export const TownScreen: React.FC<Props> = ({
                 </span>
               )}
               <span
-                className={`flex items-center justify-center rounded-full bg-white shadow-xl p-1 ${
+                className={`relative flex items-center justify-center rounded-full bg-white shadow-xl p-1 ${
                   playing ? 'ring-4 ring-emerald-400' : openLot === lot.id ? 'ring-4 ring-sky-400' : ''
                 }`}
               >
+                {friend && feast?.friend.id === friend.id && (
+                  <span className="absolute -top-2.5 -right-2.5 w-7 h-7 rounded-full bg-amber-300 shadow flex items-center justify-center text-[15px]" aria-label="Тут свято">
+                    {feast.invite.icon}
+                  </span>
+                )}
                 {people ? (
                   <span className="flex -space-x-3">
                     {people.slice(0, 3).map((p) => (
@@ -456,7 +465,7 @@ export const TownScreen: React.FC<Props> = ({
         className={`absolute top-4 z-10 text-white pointer-events-none town-title ${narrow ? 'left-4' : 'inset-x-0 text-center'}`}
       >
         <h1 className={`leading-none font-black ${narrow ? 'text-[32px]' : 'text-[44px]'}`}>{town.name}</h1>
-        <p className="mt-1.5 text-sm font-bold">{SUBTITLE[mode]}</p>
+        <p className="mt-1.5 text-sm font-bold">{mode !== 'build' && mode !== 'move' && holiday ? `${holiday.icon} Сьогодні ${holiday.name}` : SUBTITLE[mode]}</p>
       </header>
 
       <div className="absolute top-3 right-3 z-20 flex gap-2">
@@ -621,6 +630,11 @@ export const TownScreen: React.FC<Props> = ({
               {lotOpen.friend && (
                 <p className="mt-1 text-[13px] font-bold text-[#1f4f86]">Дружба {Math.round(lotOpen.friend.friendship)}</p>
               )}
+              {lotOpen.friend && feast?.friend.id === lotOpen.friend.id && (
+                <p className="mt-1 text-[13px] font-bold text-rose-700">
+                  {feast.invite.icon} {feast.invite.name}: гостей чекають о {FEAST_FROM}:00
+                </p>
+              )}
             </div>
             <button
               type="button"
@@ -687,10 +701,11 @@ export const TownScreen: React.FC<Props> = ({
           {lotOpen.friend && mode !== 'move' && (
             <button
               type="button"
+              disabled={Boolean(visitProblem(state))}
               onClick={() => onVisit(lotOpen.friend!.id)}
-              className="hud-press mt-3 w-full h-11 rounded-[14px] bg-[#1d9a52] text-white text-sm font-extrabold cursor-pointer"
+              className="hud-press mt-3 w-full h-11 rounded-[14px] bg-[#1d9a52] text-white text-sm font-extrabold cursor-pointer disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-default"
             >
-              Піти в гості
+              {visitProblem(state) ?? (feast?.friend.id === lotOpen.friend.id && feastRuns(state) ? 'Піти на свято' : 'Піти в гості')}
             </button>
           )}
         </aside>

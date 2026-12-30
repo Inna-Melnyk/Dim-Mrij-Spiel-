@@ -26,6 +26,8 @@ export interface VenueDef {
   orders: VenueOrder[];
   /** Who works here, where they stand and where they look */
   staff: Array<{ job: VenueJob; x: number; z: number; rot: number }>;
+  /** Put up on the town's holidays, and where people dance then */
+  feast: { things: HomePlan['things']; floor: { x: number; z: number } };
   /** Most strangers and neighbours at one time */
   crowd: number;
   /** Row by row: s, r water (r: a round corner), anything else land */
@@ -270,6 +272,16 @@ export const VENUES: Record<VenueId, VenueDef> = {
     ],
     staff: [{ job: 'barista', x: 3.5, z: 3.5, rot: 0 }],
     crowd: 6,
+    feast: {
+      things: [
+        ['venue_flags', 6, 9, 0, '#f0616d'],
+        ['venue_flags', 0, 14, 0, '#f0616d'],
+        ['party_buffet', 9, 9, 0, '#f8fafc'],
+        ['party_speaker', 12, 12, 3, '#1e293b'],
+        ['party_balloons', 6, 14, 0, '#f472b6'],
+      ],
+      floor: { x: 7, z: 12.4 },
+    },
   },
   park: {
     id: 'park',
@@ -292,6 +304,16 @@ export const VENUES: Record<VenueId, VenueDef> = {
       { job: 'busker', x: 6.6, z: 11.3, rot: -0.9 },
     ],
     crowd: 7,
+    feast: {
+      things: [
+        ['venue_flags', 0, 14, 0, '#f0616d'],
+        ['venue_flags', 0, 16, 0, '#f0616d'],
+        ['party_buffet', 0, 12, 0, '#f8fafc'],
+        ['party_speaker', 0, 16, 1, '#1e293b'],
+        ['party_balloons', 3, 12, 0, '#f472b6'],
+      ],
+      floor: { x: 2.2, z: 15.5 },
+    },
   },
   lake: {
     id: 'lake',
@@ -308,6 +330,16 @@ export const VENUES: Record<VenueId, VenueDef> = {
       { job: 'lifeguard', x: 11.5, z: 6.5, rot: Math.PI },
     ],
     crowd: 8,
+    feast: {
+      things: [
+        ['venue_flags', 6, 13, 0, '#f0616d'],
+        ['venue_flags', 0, 11, 0, '#f0616d'],
+        ['party_buffet', 10, 14, 0, '#f8fafc'],
+        ['party_speaker', 11, 13, 3, '#1e293b'],
+        ['party_balloons', 4, 13, 0, '#f472b6'],
+      ],
+      floor: { x: 7.5, z: 13.9 },
+    },
     water: {
       x: -2,
       z: -1,
@@ -317,11 +349,12 @@ export const VENUES: Record<VenueId, VenueDef> = {
   },
 };
 
-const built: Partial<Record<VenueId, HouseLayout>> = {};
+const built: Record<string, HouseLayout> = {};
 /** Always the same object, so the scene is not rebuilt while nothing changes */
-export const venueHouse = (id: VenueId): HouseLayout => (built[id] ??= build(id));
-function build(id: VenueId): HouseLayout {
-  const { plan, water } = VENUES[id];
+export const venueHouse = (id: VenueId, festive = false): HouseLayout => (built[`${id}${festive}`] ??= build(id, festive));
+function build(id: VenueId, festive: boolean): HouseLayout {
+  const { plan: usual, water, feast } = VENUES[id];
+  const plan = festive ? { ...usual, things: [...usual.things, ...feast.things] } : usual;
   const house = buildHome(plan, false);
   if (!water) return house;
   const pool: PoolShape = {};

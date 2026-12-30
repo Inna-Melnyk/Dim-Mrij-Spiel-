@@ -105,7 +105,7 @@ export function withOutfit(a: SimAppearance, slot: OutfitSlot | 'day', patch: Pa
   return { ...a, outfits: { ...a.outfits, [slot]: { ...outfitFor(a, slot), ...patch } } };
 }
 
-const FESTIVE = new Set(Object.values(EVENT_KINDS).map((k) => k.label));
+const FESTIVE = new Set([...Object.values(EVENT_KINDS).map((k) => k.label), 'Свято в сусідів', 'Свято в місті']);
 
 /** What somebody has on right now */
 export function wornSlot(

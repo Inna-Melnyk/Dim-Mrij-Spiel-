@@ -154,6 +154,22 @@ export function townLifeStep(prev: GameState, res: SimulationStepResult, dt: num
   return { ...res, state };
 }
 
+/** Fireworks over the lake end every holiday of the town */
+export const SALUTE = { from: 20.5, until: 21.4 } as const;
+export const saluteNow = (g: Pick<GameState, 'day' | 'timeOfDay'>) => g.timeOfDay >= SALUTE.from && g.timeOfDay < SALUTE.until && holidayOn(g.day) !== null;
+
+export function townFeastStep(prev: GameState, res: SimulationStepResult): SimulationStepResult {
+  const { state } = res;
+  if (state === prev || state.day !== prev.day || prev.timeOfDay >= SALUTE.from || !saluteNow(state)) return res;
+  const now = state.day * 24 + state.timeOfDay;
+  const see = (s: SimCharacter) => (s.isVisitor || s.currentAction?.animation === 'sleep' ? s : withMood(s, 'excited', 'Салют', now, 4));
+  return {
+    ...res,
+    state: { ...state, sims: state.sims.map(see), venue: state.venue && { ...state.venue, home: state.venue.home.map(see) } },
+    events: [...res.events, { title: '🎆 Салют над Мрієвом!', subtitle: holidayOn(state.day)!.name, kind: 'reward' }],
+  };
+}
+
 /** A free place on the lawn, away from floors and doors */
 export function snowmanSpot(house: HouseLayout, from: { x: number; z: number }): { x: number; z: number } | null {
   const nav = buildNavGrid(house);

@@ -1393,6 +1393,10 @@ export interface GameState {
   /** Holidays the family made up itself */
   ownHolidays?: import('../data/holidays').OwnHoliday[];
   fest?: import('../data/holidays').Festival;
+  /** A neighbour has people over today */
+  invite?: import('../engine/neighbours').Invitation;
+  /** When the family came to the neighbour it is visiting */
+  visitSince?: number;
   /** Stars of the last celebration, by holiday */
   festStars?: Record<string, number>;
   /** The doctor is on the way or here, for whom */

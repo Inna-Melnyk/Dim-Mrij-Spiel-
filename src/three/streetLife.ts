@@ -80,6 +80,7 @@ export class StreetLife {
   private started = false;
   private rain = false;
   private frost = false;
+  private holiday = false;
   private readonly held = new Map<string, number>();
   private readonly bulb = new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffd58a', emissiveIntensity: 0 });
   private readonly pool: THREE.MeshBasicMaterial;
@@ -113,16 +114,17 @@ export class StreetLife {
     this.held.set(id, performance.now() + seconds * 1000);
   }
 
-  update(dt: number, elapsed: number, now: { people: Passer[]; night: number; hour: number; weather: WeatherType; frost: boolean; speed: number }) {
+  update(dt: number, elapsed: number, now: { people: Passer[]; night: number; hour: number; weather: WeatherType; frost: boolean; speed: number; holiday?: boolean }) {
     this.rain = now.weather === 'rain';
     this.frost = now.frost;
+    this.holiday = Boolean(now.holiday);
     const step = dt * (HURRY[now.speed] ?? 1);
     this.bulb.emissiveIntensity = now.night * 2.2;
     this.pool.opacity = now.night * 0.5;
     if (step > 0) {
       const wet = now.weather === 'rain' || now.weather === 'snow';
       const busy = now.hour >= 8 && now.hour < 21 ? 1 : now.hour >= 6 && now.hour < 23 ? 0.5 : 0;
-      const wanted = Math.round(this.most * busy * (wet ? 0.5 : 1));
+      const wanted = Math.round((this.most + (now.holiday ? 1 : 0)) * busy * (wet ? 0.5 : 1));
       if (!this.started) {
         // The street is not empty when the player arrives
         this.started = true;
@@ -248,7 +250,7 @@ export class StreetLife {
   }
 
   private person(p: Passer, dir: 1 | -1, x: number, z: number): Walker {
-    const appearance = this.frost ? dressed(p.appearance, 'winter') : p.appearance;
+    const appearance = this.frost ? dressed(p.appearance, 'winter') : this.holiday ? dressed(p.appearance, 'party') : p.appearance;
     const key = JSON.stringify(appearance);
     let kept = this.rigs.get(p.id);
     if (kept?.key !== key) {
