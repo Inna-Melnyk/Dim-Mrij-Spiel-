@@ -56,6 +56,8 @@ import { OfflineBanner, PWAInstallButton } from './components/PWAControls';
 import { ProgressionDrawer } from './components/ProgressionDrawer';
 import { BuildToolState, ScenePin, SceneViewport } from './components/SceneViewport';
 import { clampLotX, clampLotZ, LOT_GATE_CELL } from './engine/lot';
+import { FestCard } from './ui/hud/FestCard';
+import { removeHoliday, saveHoliday, startTradition } from './engine/holidays';
 import { PartyCard } from './ui/hud/PartyCard';
 import { partyView, startScene } from './engine/party';
 import type { PartySceneId } from './data/party';
@@ -5160,6 +5162,7 @@ export default function App() {
         house={activeHouse}
         fire={state.visitingFriendId ? undefined : state.fire}
         party={state.visitingFriendId ? undefined : state.party}
+        garlands={!state.visitingFriendId && state.fest?.day === state.day && Boolean(state.fest.decor)}
         lookHere={lookHere}
         powerOff={!state.visitingFriendId && state.bills?.powerOff}
         pins={scenePins}
@@ -5254,10 +5257,19 @@ export default function App() {
       )}
 
       {/* Visiting Friend / Active Scenario Compact Top-Right Strip */}
-      {(state.visitingFriendId || activeScenario || hasUpper(activeHouse) || state.party) && (
+      {(state.visitingFriendId || activeScenario || hasUpper(activeHouse) || state.party || state.fest) && (
         <div className="fixed top-16 right-3 z-20 flex flex-col items-end gap-2 max-w-[300px]">
           {hasUpper(activeHouse) && <LevelSwitch level={level} onLevel={handleLevel} />}
           {state.party && !state.visitingFriendId && mode === 'live' && <PartyCard state={state} onScene={handlePartyScene} onShow={showParty} />}
+          {state.fest?.day === state.day && state.fest.stars === undefined && !state.party && !state.visitingFriendId && mode === 'live' && state.timeOfDay >= 6 && (
+            <FestCard
+              state={state}
+              onStart={(id) => {
+                soundEngine.playTap();
+                setState((prev) => startTradition(prev, id));
+              }}
+            />
+          )}
           {state.visitingFriendId && (
             <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#101a19]/95 border border-emerald-400/40 text-xs text-white shadow-xl">
               <span className="truncate">{state.venue ? `${activeHouse.name} · до ${pad2(OUTING_MAP[state.venue.id].close)}` : `У гостях: ${activeHouse.name}`}</span>
@@ -6837,6 +6849,11 @@ export default function App() {
           }}
           onSelectSim={handleSelectSim}
           onOpenDrawer={handleOpenDrawer}
+          onHolidays={() => {
+            soundEngine.playTap();
+            setPhonePage('holidays');
+            setActiveDrawer('phone');
+          }}
           pageOpen={Boolean(activeDrawer)}
           onGoToWork={handleGoToWork}
           onDayOff={handleDayOff}
@@ -6979,6 +6996,14 @@ export default function App() {
           onAnswerVisit={(id, welcome) => {
             soundEngine.playTap();
             setState((prev) => answerVisit(prev, id, welcome));
+          }}
+          onSaveHoliday={(h) => {
+            soundEngine.playCelebrate();
+            setState((prev) => saveHoliday(prev, h));
+          }}
+          onRemoveHoliday={(id) => {
+            soundEngine.playTap();
+            setState((prev) => removeHoliday(prev, id));
           }}
           onPlanEvent={handlePlanEvent}
           onCancelEvent={handleCancelEvent}

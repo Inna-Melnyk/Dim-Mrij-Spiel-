@@ -9,6 +9,7 @@ import { TwoFingers } from '../three/twoFingers';
 import { WeatherFx, type WeatherFrame } from '../three/weatherFx';
 import { hasUmbrella, isFrosty, isHot, puddlesLeft, puddleSpots } from '../engine/weather';
 import { FindsLayer } from '../three/finds';
+import { Garlands } from '../three/garlands';
 import { Confetti } from '../three/partyModels';
 import { musicAt } from '../engine/party';
 import { isRoofRectSupported, ROOF_POST_RE } from '../engine/roofSupport';
@@ -213,6 +214,8 @@ interface SceneViewportProps {
   /** Something in the home is burning */
   fire?: GameState['fire'];
   party?: GameState['party'];
+  /** Garlands hang in the rooms today */
+  garlands?: boolean;
   /** The camera glides here whenever `n` changes */
   lookHere?: { x: number; z: number; n: number };
   /** Unpaid bill: no lamp shines */
@@ -580,9 +583,13 @@ function getCameraPresetTarget(
   }
 }
 
-/** Tools that draw under a dragged finger (the roof and the pool have their own rules) */
+/** A tap with a shape puts down a ready pool with the finger in its middle; the brush takes the one cell */
+const tapPool = (mode: PoolStroke, x: number, z: number) =>
+  mode === 'brush' || mode === 'erase' ? [{ x, z }] : strokeCells(mode, x - 2, z - 1, x + 2, z + (mode === 'oval' ? 2 : 1));
+
+/** Tools that draw under a dragged finger */
 const drawsByDrag = (t: BuildToolState): boolean =>
-  t.kind === 'floor' || t.kind === 'wall_paint' || (t.kind === 'wall' && /^(build|erase)$/.test(t.wallOpeningMode ?? 'build')) || (t.kind === 'furniture' && t.catalogId === 'fence_wood');
+  t.kind === 'floor' || t.kind === 'wall_paint' || t.kind === 'pool' || (t.kind === 'roof' && (t.roofToolMode ?? 'add') === 'add') || (t.kind === 'wall' && /^(build|erase)$/.test(t.wallOpeningMode ?? 'build')) || (t.kind === 'furniture' && t.catalogId === 'fence_wood');
 
 export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -601,7 +608,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     setArmed(Boolean(a));
   };
   const drawing = props.mode === 'build' && drawsByDrag(props.buildTool);
-  const drawKey = drawing ? JSON.stringify([props.buildTool.kind, props.buildTool.floorStyleId, props.buildTool.floorColor, props.buildTool.wallStyleId, props.buildTool.wallColor, props.buildTool.wallOpeningMode, props.buildTool.catalogId]) : '';
+  const drawKey = drawing ? JSON.stringify([props.buildTool.kind, props.buildTool.floorStyleId, props.buildTool.floorColor, props.buildTool.wallStyleId, props.buildTool.wallColor, props.buildTool.wallOpeningMode, props.buildTool.poolMode, props.buildTool.catalogId]) : '';
   useEffect(() => arm(null), [drawKey]);
 
   const propsRef = useRef(props);
@@ -1178,6 +1185,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const findsLayer = new FindsLayer();
     scene.add(findsLayer.group);
     const confetti = new Confetti();
+    const garlands = new Garlands();
+    scene.add(garlands.group);
     const glide = { n: 0, until: 0 };
     scene.add(confetti.mesh);
     const snowfall = new Snowfall();
@@ -1343,7 +1352,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     };
 
     /** The first touch with a covering in hand: a tap paints and lets the next drags paint, a drag moves the camera */
-    let firstTap: { pointerId: number; cells: Set<string>; paint: () => void } | null = null;
+    let firstTap: { pointerId: number; cells?: Set<string>; paint?: () => void } | null = null;
     let floorStroke: {
       pointerId: number;
       roomCells: Set<string>;
@@ -2023,6 +2032,14 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               p.buildTool.kind === 'roof' &&
               (p.buildTool.roofToolMode ?? 'add') === 'add' &&
               ev.button === 0 &&
+              p.onRoofSectionAdd &&
+              !armedRef.current
+            ) {
+              firstTap = { pointerId: ev.pointerId };
+            } else if (
+              p.buildTool.kind === 'roof' &&
+              (p.buildTool.roofToolMode ?? 'add') === 'add' &&
+              ev.button === 0 &&
               p.onRoofSectionAdd
             ) {
               controls.enabled = false;
@@ -2041,7 +2058,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             }
 
             // Draw a pool with the finger: a rectangle, an oval, or cell by cell
-            if (p.buildTool.kind === 'pool' && ev.button === 0 && p.onPoolStroke) {
+            if (p.buildTool.kind === 'pool' && ev.button === 0 && !armedRef.current) {
+              const mode = p.buildTool.poolMode ?? 'rect';
+              firstTap = { pointerId: ev.pointerId, paint: () => propsRef.current.onPoolStroke?.(tapPool(mode, gx, gz), mode) };
+            } else if (p.buildTool.kind === 'pool' && ev.button === 0 && p.onPoolStroke) {
               controls.enabled = false;
               poolStroke = {
                 pointerId: ev.pointerId,
@@ -2553,12 +2573,10 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         releaseTouchPointer(ev);
         endPoolStroke();
         if (wasMulti || (st.pending && !tapped)) return;
-        const single = mode === 'brush' || mode === 'erase';
-        // A tap with a shape puts down a ready pool with the finger in its middle
-        const cells = single
+        const cells = tapped
+          ? tapPool(mode, st.startX, st.startZ)
+          : mode === 'brush' || mode === 'erase'
           ? [...st.cells.values()]
-          : tapped
-          ? strokeCells(mode, st.startX - 2, st.startZ - 1, st.startX + 2, st.startZ + (mode === 'oval' ? 2 : 1))
           : strokeCells(mode, st.startX, st.startZ, st.endX, st.endZ);
         p.onPoolStroke?.(cells, mode);
         return;
@@ -2628,7 +2646,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const dist = Math.hypot(ev.clientX - downX, ev.clientY - downY);
       if (dist > 10) return; // Ignore camera orbit/pan drags
       if (first?.pointerId === ev.pointerId) {
-        first.paint();
+        first.paint?.();
         arm({ cells: first.cells });
         return;
       }
@@ -2990,6 +3008,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const music = p.party && !/^(ceremony|toast)$/.test(p.party.scene?.id ?? '') ? musicAt(p.house) : null;
         if (music) sceneSound.radio('party', music);
       }
+      garlands.update(Boolean(p.garlands), p.house.walls, p.house.floorTiles, tallWalls, so.wallSig);
       homeEffects.setSnowman(p.house.snowman);
       findsLayer.update(p.finds ?? NO_FINDS, elapsed, camera);
       homeEffects.update(p.house.mess, p.fire, elapsed, upper.visible);

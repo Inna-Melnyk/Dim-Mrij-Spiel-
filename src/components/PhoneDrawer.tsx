@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Baby, Backpack, CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, House, LucideIcon, Mail, MapPin, Package, PartyPopper, PawPrint, Receipt, Store, Upload, Users, X } from 'lucide-react';
+import { Baby, Backpack, Cake, CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, House, LucideIcon, Mail, MapPin, Package, PartyPopper, PawPrint, Receipt, Store, Upload, Users, X } from 'lucide-react';
 import { CONTENT_PACKS } from '../data/catalog';
 import { GAME_EVENTS } from '../data/content';
 import { EVENT_KINDS, eventSlots, getContact, LetterKind, LETTERS, pendingVisit, visitorIdOf, waitsForReply } from '../engine/contacts';
@@ -22,12 +22,18 @@ import { PetsPage } from './PetsPage';
 import { TripPage } from './TripPage';
 import { SimPortrait } from '../ui/hud/SimPortrait';
 
-export type PhonePage = 'home' | 'contacts' | 'organize' | 'town' | 'letters' | 'packs' | 'blueprint' | 'bills' | 'trip' | 'pets' | 'adopt' | 'bag' | 'business' | `chat:${string}`;
+import type { OwnHoliday } from '../data/holidays';
+import { nextHoliday } from '../engine/seasons';
+import { HolidaysPage } from './HolidaysPage';
+
+export type PhonePage = 'home' | 'contacts' | 'organize' | 'town' | 'letters' | 'packs' | 'blueprint' | 'bills' | 'trip' | 'pets' | 'adopt' | 'bag' | 'business' | 'holidays' | `chat:${string}`;
 
 interface Props {
   state: GameState;
   activeSim: SimCharacter;
   page: PhonePage;
+  onSaveHoliday: (h: OwnHoliday) => void;
+  onRemoveHoliday: (id: string) => void;
   onPage: (p: PhonePage) => void;
   onOpenContact: (id: string) => void;
   onReadMessages: (simId: string, contactId: string) => void;
@@ -75,7 +81,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
 
   const TITLE: Record<string, string> = {
     home: 'Телефон', contacts: 'Контакти', organize: 'Організувати подію', town: 'Події містечка',
-    letters: 'Повідомлення', bills: 'Рахунки', trip: 'Вийти в місто', pets: 'Улюбленці', adopt: 'Усиновлення', bag: 'Сумка й колекції', business: 'Свій бізнес', packs: 'Набори', blueprint: 'Обмін будинками',
+    letters: 'Повідомлення', bills: 'Рахунки', trip: 'Вийти в місто', pets: 'Улюбленці', adopt: 'Усиновлення', bag: 'Сумка й колекції', business: 'Свій бізнес', holidays: 'Свята родини', packs: 'Набори', blueprint: 'Обмін будинками',
   };
   const title = chatWith ? contactOf(chatWith)?.sim.name ?? 'Повідомлення' : TITLE[page];
   const back = () => onPage(chatWith ? 'letters' : 'home');
@@ -102,6 +108,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
                 { id: 'contacts', icon: Users, color: '#6ee7b7', label: 'Контакти', hint: `${state.friends.length + state.sims.filter((s) => !s.isVisitor && s.id !== activeSim.id).length} знайомих` },
                 { id: 'trip', icon: MapPin, color: '#5eead4', label: 'Вийти в місто', hint: 'Кав’ярня, кіно, озеро, спортзал' },
                 { id: 'organize', icon: PartyPopper, color: '#f472b6', label: 'Організувати подію', hint: state.plannedEvent ? `${EVENT_KINDS[state.plannedEvent.kind].label}: ${when(state.plannedEvent.at)}` : 'Вечірка, свято, побачення' },
+                { id: 'holidays', icon: Cake, color: '#fcd34d', label: 'Свята родини', hint: `${nextHoliday(state.day, state.ownHolidays).holiday.name} та інші` },
                 { id: 'letters', icon: Mail, color: '#7dd3fc', label: 'Повідомлення', hint: unread ? `Нових: ${unread}` : 'Листування з друзями', dot: unread > 0 },
                 { id: 'pets', icon: PawPrint, color: '#fda4af', label: 'Улюбленці', hint: state.pets?.length ? state.pets.map((p) => p.name).join(', ') : 'Кіт чи собака з притулку', dot: state.pets?.some((p) => p.needs.food < 20) },
                 { id: 'adopt', icon: Baby, color: '#f9a8d4', label: 'Усиновлення', hint: state.adoption ? `${state.adoption.child.name}: ${when(state.adoption.at)}` : 'Діти, які шукають родину' },
@@ -369,6 +376,7 @@ export const PhoneDrawer: React.FC<Props> = (props) => {
           </div>
         )}
 
+        {page === 'holidays' && <HolidaysPage state={state} onSave={props.onSaveHoliday} onRemove={props.onRemoveHoliday} />}
         {page === 'blueprint' && <Blueprint state={state} onImport={props.onImportHouseCode} />}
       </div>
     </aside>

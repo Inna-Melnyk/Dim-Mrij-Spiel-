@@ -17,6 +17,7 @@ import { businessStep } from './business';
 import { bedFits, bedFull, bedStep, bestBeds } from './beds';
 import { exchangeNumbers, leaveVenue, onlineFriends, venueStep } from './venue';
 import { partyStep } from './party';
+import { holidaysStep } from './holidays';
 import { adoptionStep, cotOf, expectsTwins } from './babies';
 import { healthStep, illDecay } from './health';
 import { answerLetter, applyRemote, EVENT_KINDS, getContact, guestStay, neighbourSim, newsOf, visitorIdOf } from './contacts';
@@ -1897,9 +1898,9 @@ export interface SimulationStepResult {
 }
 
 /** Room for more than one at a time */
-const SHARED_SEATS = /bed_double|bed_queen|sofa|tv_|outdoor_pool|venue_lake|table|rug|fireplace|speaker/;
+export const SHARED_SEATS = /bed_double|bed_queen|sofa|tv_|outdoor_pool|venue_lake|table|rug|fireplace|speaker/;
 /** Cribs and children's beds are not for grown-ups */
-const fitsAge = (catalogId: string, stage: string): boolean =>
+export const fitsAge = (catalogId: string, stage: string): boolean =>
   catalogId === 'baby_bassinet'
     ? false
     : catalogId.startsWith('baby_') || catalogId === 'potty_chair'
@@ -1942,8 +1943,9 @@ function awardSkillXp(
 }
 
 export function stepSimulation(prev: GameState, realDtSec: number): SimulationStepResult {
-  if (prev.venue) return venueStep(prev, gameMinutesFor(realDtSec, prev.speed), (s) => stepPlace(s, realDtSec));
-  const res = stepPlace(prev, realDtSec);
+  const minutes = gameMinutesFor(realDtSec, prev.speed);
+  if (prev.venue) return holidaysStep(prev, venueStep(prev, minutes, (s) => stepPlace(s, realDtSec)), minutes);
+  const res = holidaysStep(prev, stepPlace(prev, realDtSec), minutes);
   // Somebody from the street may have become an acquaintance
   const events = [...res.events];
   const met = onlineFriends(prev, res.state, gameMinutesFor(realDtSec, prev.speed), events);

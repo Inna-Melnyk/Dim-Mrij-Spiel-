@@ -1,9 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Cloud, CloudRain, Snowflake, Sun, X } from 'lucide-react';
-import { nextHoliday, SEASON_DAYS, SEASON_META, seasonOf } from '../../engine/seasons';
+import { familyHolidayOn, nextHoliday, SEASON_DAYS, SEASON_META, seasonOf } from '../../engine/seasons';
 import { getWeekday, isWeekendIndex, weekdayShortByIndex } from '../../engine/weekdays';
 import { weatherAdvice } from '../../engine/weather';
+import { TRADITION_MAP, type OwnHoliday } from '../../data/holidays';
 import { WeatherType } from '../../types/game';
 
 const SKY: Record<WeatherType, { icon: typeof Sun; uk: string; en: string; color: string }> = {
@@ -14,18 +15,20 @@ const SKY: Record<WeatherType, { icon: typeof Sun; uk: string; en: string; color
 };
 
 /** This week at a glance: the season, today's sky and the next holiday */
-export const CalendarCard: React.FC<{ day: number; weather: WeatherType; next?: WeatherType; lang: 'uk' | 'en'; onClose: () => void }> = ({
+export const CalendarCard: React.FC<{ day: number; weather: WeatherType; next?: WeatherType; lang: 'uk' | 'en'; own?: OwnHoliday[]; onHolidays?: () => void; onClose: () => void }> = ({
   day,
   weather,
   next,
   lang,
+  own,
+  onHolidays,
   onClose,
 }) => {
   const uk = lang === 'uk';
   const season = SEASON_META[seasonOf(day)];
   const sky = SKY[weather];
   const later = next && SKY[next];
-  const { holiday, day: at } = nextHoliday(day);
+  const { holiday, day: at } = nextHoliday(day, own);
   const left = at - day;
   const today = getWeekday(day);
   const week = Array.from({ length: SEASON_DAYS }, (_, i) => day - today + i);
@@ -90,9 +93,9 @@ export const CalendarCard: React.FC<{ day: number; weather: WeatherType; next?: 
               }`}
             >
               <span>{weekdayShortByIndex(i, lang)}</span>
-              {d === at && (
+              {familyHolidayOn(d, own) && (
                 <span className="text-[12px] leading-none" aria-hidden>
-                  {holiday.icon}
+                  {familyHolidayOn(d, own)!.icon}
                 </span>
               )}
             </div>
@@ -101,7 +104,7 @@ export const CalendarCard: React.FC<{ day: number; weather: WeatherType; next?: 
         <div className="mt-3 rounded-xl bg-white/5 p-3">
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-[13px] font-bold">
-              {holiday.icon} {uk ? holiday.name : holiday.nameEn}
+              {holiday.icon} {uk || !('nameEn' in holiday) ? holiday.name : holiday.nameEn}
             </span>
             <span className="text-[12px] text-amber-300 shrink-0">
               {left === 0
@@ -117,8 +120,17 @@ export const CalendarCard: React.FC<{ day: number; weather: WeatherType; next?: 
                 : `in ${left} days`}
             </span>
           </div>
-          {uk && <p className="mt-1 text-[12px] leading-snug text-slate-300">{holiday.about}</p>}
+          {uk && (
+            <p className="mt-1 text-[12px] leading-snug text-slate-300">
+              {'about' in holiday && `${holiday.about}. `}Традиції: {holiday.traditions.map((t) => TRADITION_MAP[t].label.toLowerCase()).join(', ')}
+            </p>
+          )}
         </div>
+        {onHolidays && (
+          <button type="button" onClick={onHolidays} className="hud-press mt-2 w-full min-h-[42px] rounded-xl bg-emerald-500 text-slate-950 text-[13px] font-extrabold cursor-pointer">
+            {uk ? 'Свята родини' : 'Family holidays'}
+          </button>
+        )}
       </section>
     </div>,
     document.body
