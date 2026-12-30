@@ -16,6 +16,12 @@ import { computeRoomIds, roomIdAt } from '../engine/rooms';
 export interface RoomLightMask {
   /** Patch lit materials in the scene that are not patched yet (cheap when nothing is new). */
   patchScene(scene: THREE.Object3D): void;
+  /** The same for one material */
+  patch(m: THREE.Material): void;
+  /** The patch itself, for a material with more changes of its own */
+  compile(shader: THREE.WebGLProgramParametersWithUniforms): void;
+  /** Has this material a shader of its own (snow on the grass)? */
+  hasOwnShader(m: THREE.Material): boolean;
   /** Rebuild the room map when the walls change. */
   update(walls: HouseLayout['walls'], floorTiles?: HouseLayout['floorTiles']): void;
   /** Room id at a world position (0: yard or a room open to it). */
@@ -121,8 +127,10 @@ export function createRoomLightMask(): RoomLightMask {
         THREE.ShaderChunk.lights_fragment_begin
           .replace(
             POINT_LIGHT_LINE,
-            `${POINT_LIGHT_LINE}\n\t\tdirectLight.color *= roomLightFactor( pointLight.position );`
+            // Lamps that are off, far away or in another room cost nothing
+            `${POINT_LIGHT_LINE}\n\t\tif ( directLight.visible ) directLight.color *= roomLightFactor( pointLight.position );`
           )
+          .replace('RE_Direct( directLight', 'if ( directLight.color != vec3( 0.0 ) ) RE_Direct( directLight')
           .replace(POINT_BLOCK_START, `${SOFTEN_BEGIN}\n${POINT_BLOCK_START}`)
           .replace(SPOT_BLOCK_START, `${SOFTEN_END}\n${SPOT_BLOCK_START}`)
       );
@@ -148,6 +156,9 @@ export function createRoomLightMask(): RoomLightMask {
   let roomIds: Uint8Array = new Uint8Array(W * D * 2);
 
   return {
+    patch: patchMaterial,
+    compile: onBeforeCompile,
+    hasOwnShader: (m) => m.onBeforeCompile !== onBeforeCompile && m.onBeforeCompile.toString() !== THREE.Material.prototype.onBeforeCompile.toString(),
     patchScene(scene) {
       scene.traverse((o) => {
         const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;

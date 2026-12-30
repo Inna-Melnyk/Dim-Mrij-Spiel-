@@ -23,47 +23,11 @@ import { GateVehicles } from '../three/gateVehicles';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { FrameKeeper } from '../three/frameKeeper';
+import { pictureTarget, SoftShadePass } from '../three/softShade';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
-import { Pass } from 'three/addons/postprocessing/Pass.js';
-
-/** A touch on a wall or floor paints only after the finger moved this far (px) ... */
-const WALL_PAINT_TOUCH_SLOP_PX = 12;
-/** ... and stayed the only finger for this long (ms): a zoom or rotate adds its second finger sooner */
-const WALL_PAINT_TOUCH_DELAY_MS = 180;
-
-/**
- * Ambient occlusion must only see solid surfaces: glass, light shafts, the sky dome and other
- * see-through meshes would otherwise darken or haze everything behind them. This pass hides them
- * (hide=true) right before the AO pass and shows them again right after it.
- */
-class AoVisibilityPass extends Pass {
-  private hidden: THREE.Object3D[];
-  constructor(private scene: THREE.Scene, private hide: boolean, shared: THREE.Object3D[]) {
-    super();
-    this.needsSwap = false;
-    this.hidden = shared;
-  }
-  render() {
-    if (this.hide) {
-      this.hidden.length = 0;
-      this.scene.traverseVisible((o) => {
-        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-        if (!m) return;
-        const mat = Array.isArray(m) ? m[0] : m;
-        const isPointsOrLines = (o as THREE.Points).isPoints || (o as THREE.Line).isLine;
-        if (isPointsOrLines || mat.transparent || !mat.depthWrite || mat.side === THREE.BackSide) {
-          o.visible = false;
-          this.hidden.push(o);
-        }
-      });
-    } else {
-      for (const o of this.hidden) o.visible = true;
-      this.hidden.length = 0;
-    }
-  }
-}
+import { BAKED_LAYER, StaticBatcher } from '../three/batcher';
 import { applyFace, bearingOf, FaceState } from '../three/simFace';
 import { BURST_S, mannerOf, type Burst } from '../three/simFeelings';
 import { sceneSound } from '../audio/sceneSound';
@@ -146,6 +110,11 @@ import { aimAt, isFine, type Aim } from '../engine/finePlace';
 import { aimed, hangsHigher, isTv, isWallThing, layerOf, wallBehind } from '../engine/layers';
 import { isGlazed } from '../three/coverings';
 import { fitWallPattern, wallEnds } from '../three/wallUv';
+
+/** A touch on a wall or floor paints only after the finger moved this far (px) ... */
+const WALL_PAINT_TOUCH_SLOP_PX = 12;
+/** ... and stayed the only finger for this long (ms): a zoom or rotate adds its second finger sooner */
+const WALL_PAINT_TOUCH_DELAY_MS = 180;
 import {
   PlacedFurniture,
   CameraPreset,
@@ -772,7 +741,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     // Phones and tablets have 3x screens and weak GPUs: 1.5x looks almost as sharp and draws
     // about half the pixels of 2x
     const isTouchDevice = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2));
+    const sharpness = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2);
+    renderer.setPixelRatio(sharpness);
     renderer.setSize(width, height);
     // ?shadows forces shadows on in software GL (used for screenshots on machines without a GPU)
     renderer.shadowMap.enabled = !isSoftwareGl || new URLSearchParams(window.location.search).has('shadows');
@@ -1270,6 +1240,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       return bp.mode === 'build' && bp.buildTool.kind === 'roof' ? roofPlane : groundPlane;
     };
     const raycaster = new THREE.Raycaster();
+    raycaster.layers.enable(BAKED_LAYER);
     const levelPlane = new THREE.Plane();
     /** Where the finger meets a plane of the floor on view, as a place on the grid (into _vec3A) */
     const pick = (plane: THREE.Plane, exact = false): boolean => {
@@ -2990,18 +2961,25 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     // Enhanced graphics: ambient occlusion (soft contact shadows in corners, under furniture and
     // around Sims) and SMAA edge smoothing. Built and torn down when the player toggles the setting.
     let composer: EffectComposer | null = null;
+    const keeper = new FrameKeeper();
+    const applyQuality = () => {
+      const { sharp, shade } = keeper.quality;
+      renderer.setPixelRatio(sharpness * sharp);
+      composer?.setPixelRatio(sharpness * sharp);
+      for (const pass of composer?.passes ?? []) if (pass instanceof SoftShadePass) pass.enabled = shade;
+    };
     const buildComposer = () => {
       const w0 = container.clientWidth || window.innerWidth;
       const h0 = container.clientHeight || window.innerHeight;
-      const c = new EffectComposer(renderer);
+      const c = new EffectComposer(renderer, pictureTarget(renderer));
+      c.setPixelRatio(renderer.getPixelRatio());
+      c.setSize(w0, h0);
       c.addPass(new RenderPass(scene, camera));
-      const gtaoPass = new GTAOPass(scene, camera, w0, h0);
+      const gtaoPass = new SoftShadePass(scene, camera, w0, h0);
       gtaoPass.blendIntensity = 0.85;
       gtaoPass.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1, scale: 1 });
-      const aoHidden: THREE.Object3D[] = [];
-      c.addPass(new AoVisibilityPass(scene, true, aoHidden));
+      gtaoPass.enabled = keeper.quality.shade;
       c.addPass(gtaoPass);
-      c.addPass(new AoVisibilityPass(scene, false, aoHidden));
       c.addPass(new OutputPass());
       c.addPass(new SMAAPass());
       return c;
@@ -5959,10 +5937,17 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
     };
 
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
-    }
-
+    // World matrices are brought up to date once a frame, not once for every pass
+    scene.matrixWorldAutoUpdate = false;
+    const batcher = new StaticBatcher(scene, roomLightMask.patch, roomLightMask.compile, roomLightMask.hasOwnShader, (mesh) => {
+      // Shaders differ between the screen and the picture that is worked on further
+      const was = renderer.getRenderTarget();
+      renderer.setRenderTarget(composer ? composer.readBuffer : null);
+      const done = renderer.compileAsync(mesh, camera, scene);
+      renderer.setRenderTarget(was);
+      return done;
+    });
+    let frameNo = 0;
     const startMs = performance.now();
     let prevMs = startMs;
     let frameId = 0;
@@ -6057,6 +6042,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       if (disposed) return;
       const nowMs = performance.now();
       const dt = Math.min(Math.max((nowMs - prevMs) / 1000, 0), 0.12);
+      if (!isSoftwareGl && keeper.frame(nowMs - prevMs, nowMs)) applyQuality();
       prevMs = nowMs;
       const elapsed = (nowMs - startMs) / 1000;
       if (twoTouchMoved) moveCameraByTwo();
@@ -6068,7 +6054,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
       }
       roomLightMask.update(propsRef.current.house.walls, propsRef.current.house.floorTiles);
-      roomLightMask.patchScene(scene);
+      scene.updateMatrixWorld();
+      batcher.update(nowMs, frameNo++ < 3);
       camera.updateMatrixWorld();
       roomLightMask.setCamera(camera);
       const wantEnhanced = getUiPrefs().enhancedGraphics;
@@ -6089,6 +6076,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
     return () => {
       disposed = true;
+      batcher.dispose();
       cancelAnimationFrame(frameId);
       sceneSound.silence();
       gateVehicles.disposeAll();
