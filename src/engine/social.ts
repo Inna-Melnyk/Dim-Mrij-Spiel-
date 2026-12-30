@@ -424,7 +424,7 @@ export function jealousWitnesses(
 export const GUEST = { opens: 9, lastInvite: 20.5, bedtime: 22, hours: 3.5, bestFriendExtra: 1.5 } as const;
 
 /** Is this visitor a guest (and not a nanny or a daycare teacher)? */
-export const isGuest = (s: SimCharacter) => Boolean(s.isVisitor) && !s.isNanny && !s.isDaycareTeacher && !s.isDoctor && !s.isBurglar;
+export const isGuest = (s: SimCharacter) => Boolean(s.isVisitor) && !s.isNanny && !s.isDaycareTeacher && !s.isDoctor && !s.isBurglar && !s.customer;
 
 export function guestWantsHome(guest: SimCharacter, dayTime: number, timeOfDay: number): 'time' | 'night' | 'tired' | null {
   if (guest.visitUntil !== undefined && dayTime >= guest.visitUntil) return 'time';

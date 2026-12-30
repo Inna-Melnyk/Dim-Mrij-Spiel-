@@ -210,7 +210,8 @@ function realisticMinutes(action: SimAction): number | null {
   if (action.isWalkOnly || action.hobbyKind === 'change_look' || action.chainId) return null;
   if (action.hobbyKind === 'work_shift') return null; // runs until the level's closing hour (engine/gameLogic.ts)
   if (action.hobbyKind === 'daycare') return null; // until closing time
-  if (/^(repair|find|gift|fry|craft|writing|mentor|pupil|book_[a-z]+|course_[a-z]+|clean|fire|steal|snowman|snowball|waterball|puddle|comfort|stumble|spy|lie_in|venue_[a-z]+|party_[a-z]+|mood_[a-z]+|pet_[a-z]+)_\d/.test(action.id)) return null; // set by engine/homeCare.ts and the menus
+  if (/^(repair|find|gift|fry|craft|writing|mentor|pupil|book_[a-z]+|course_[a-z]+|clean|fire|steal|snowman|snowball|waterball|puddle|comfort|stumble|spy|lie_in|biz_[a-z]+|venue_[a-z]+|party_[a-z]+|mood_[a-z]+|pet_[a-z]+)_\d/.test(action.id)) return null; // set by engine/homeCare.ts and the menus
+  if (action.id.startsWith('bizc_')) return null; // engine/business.ts
   if (action.hobbyKind === 'outing') return null; // data/outings.ts
   if (action.hobbyKind === 'toddler_lesson') return null; // as long as the grown-up goes on (engine/toddler.ts)
   if (action.hobbyKind === 'phone_call') return 15;

@@ -276,6 +276,7 @@ const BY_ID: Array<[RegExp, Kind]> = [
   [/^(clean_toilet|clean_|scrub)/, 'scrub'],
   [/^(swing_relax|swing_ride)/, 'swing'],
   [/^slide_kids/, 'kidslide'],
+  [/^biz_serve/, 'talk'],
   [/^venue_drink/, 'drink'],
   [/^venue_(cone|ice)/, 'cone'],
   [/^venue_brew/, 'brew'],

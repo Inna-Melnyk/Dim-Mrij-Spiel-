@@ -353,7 +353,7 @@ export function habitsStep(prev: GameState, res: SimulationStepResult, dt: numbe
   for (const { id } of res.state.sims) {
     let s = g.sims.find((o) => o.id === id)!;
     const stage = getSimAgeGroup(s);
-    if (s.isNanny || s.isDaycareTeacher || s.isDoctor || s.isBurglar || s.venueRole || ['newborn', 'infant', 'toddler'].includes(stage)) continue;
+    if (s.isNanny || s.isDaycareTeacher || s.isDoctor || s.isBurglar || s.customer || s.venueRole || ['newborn', 'infant', 'toddler'].includes(stage)) continue;
 
     const done = finishedAction(old.get(id), s, dt);
     if (done) {

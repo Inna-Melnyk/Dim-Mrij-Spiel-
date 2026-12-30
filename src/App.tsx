@@ -24,6 +24,10 @@ import { applyForAdoption, bearChildren, cancelAdoption, cotOf, type NewBaby } f
 import { callDoctor, type Remedy, remedyAction } from './engine/health';
 import { BASKET, PRODUCE_MAP } from './data/produce';
 import { ownFor, sellCrop } from './engine/pantry';
+import { BIZ_KINDS, COUNTER_ID } from './data/business';
+import { callSeller, closeShop, counterOf, makeAction, maySell, openShop, setBusiness, shopLook, stockCrop, stockPicture, takeBack, waitingAlone } from './engine/business';
+import type { BusinessActions } from './components/BusinessPage';
+import { counterNodes } from './ui/businessMenu';
 import { cookNode, leftoversNode, servedNodes } from './ui/foodMenu';
 import { clearTableActions, cookLock, eatServedAction, isEdible, leftoverActions } from './engine/food';
 import { FIND_MAP } from './data/finds';
@@ -1418,6 +1422,63 @@ export default function App() {
       },
     ]);
     setContextMenu(null);
+  };
+
+  // The shop at home
+  const business: BusinessActions = {
+    onKind: (kind) => {
+      soundEngine.playTap();
+      setState((prev) => setBusiness(prev, kind));
+    },
+    onOpen: (sellerId) => {
+      soundEngine.playCelebrate();
+      setContextMenu(null);
+      setState((prev) => openShop(prev, sellerId));
+      pushToast('Крамницю відчинено', 'Покупці приходять із вулиці через хвіртку', 'success');
+    },
+    onClose: () => {
+      soundEngine.playTap();
+      setContextMenu(null);
+      const t = stateRef.current.business?.today;
+      setState(closeShop);
+      pushToast('Крамницю зачинено', t?.sold ? `Сьогодні продано ${t.sold} на §${t.income}` : undefined, 'info');
+    },
+    onMake: (id) => {
+      const cur = stateRef.current;
+      const sim = cur.sims.find((s) => s.id === cur.selectedSimId);
+      const product = cur.business && BIZ_KINDS[cur.business.kind].products.find((p) => p.id === id);
+      const action = sim && product && makeAction(cur, product, sim);
+      setContextMenu(null);
+      if (!action || blockedWhileAway(sim.id)) return;
+      soundEngine.playTap();
+      enqueueForSim(sim.id, [action]);
+      if (activeDrawer) pushToast(`${sim.name.split(' ')[0]}: ${product.name.toLowerCase()}`, 'Додано до справ', 'info');
+    },
+    onChange: (change) => {
+      soundEngine.playTap();
+      setState((prev) => (prev.business ? { ...prev, business: { ...prev.business, ...change } } : prev));
+    },
+    onStockCrop: (crop) => {
+      soundEngine.playTap();
+      setState((prev) => stockCrop(prev, crop));
+    },
+    onStockPicture: (id) => {
+      soundEngine.playTap();
+      setState((prev) => stockPicture(prev, id));
+    },
+    onTakeBack: (id) => {
+      soundEngine.playTap();
+      setState((prev) => takeBack(prev, id));
+    },
+    onBuyCounter: () => {
+      const item = CATALOG_MAP[COUNTER_ID];
+      if (state.money < item.price) return pushToast('Недостатньо коштів', `Прилавок коштує §${item.price}`, 'warning');
+      setActiveDrawer(null);
+      handleSetMode('build');
+      setSelectedFurnitureId(null);
+      setBuildTool({ kind: 'furniture', catalogId: COUNTER_ID, color: item.defaultColor, rotation: 0 });
+      pushToast('Оберіть місце для прилавка', 'Лицем до покупців, а позаду — місце для продавця', 'info');
+    },
   };
 
   // Own paintings on the walls
@@ -3120,7 +3181,7 @@ export default function App() {
     setContextMenu({
       kind: 'sim',
       title: target.name,
-      subtitle: target.isNanny ? 'Доглядає малюків' : target.isDoctor ? 'Прийшла до хворого' : target.isDaycareTeacher ? 'Прийшла за малюком' : target.venueJob ? jobTitle(target.venueJob) : target.venueRole ? 'Проводить тут час' : target.isVisitor ? 'Гість у вашому домі' : target.careerTitle,
+      subtitle: target.isNanny ? 'Доглядає малюків' : target.isDoctor ? 'Прийшла до хворого' : target.customer ? 'Покупець' : target.isDaycareTeacher ? 'Прийшла за малюком' : target.venueJob ? jobTitle(target.venueJob) : target.venueRole ? 'Проводить тут час' : target.isVisitor ? 'Гість у вашому домі' : target.careerTitle,
       screenX,
       screenY,
       targetSimId: simId,
@@ -4340,8 +4401,8 @@ export default function App() {
     soundEngine.playTap();
     setContextMenu(null);
     setContactId(null);
-    if (drawer === 'phone' || drawer === 'bag') setPhonePage(drawer === 'bag' ? 'bag' : 'home');
-    setActiveDrawer(drawer === 'bag' ? 'phone' : drawer);
+    if (drawer === 'phone' || drawer === 'bag' || drawer === 'business') setPhonePage(drawer === 'phone' ? 'home' : drawer);
+    setActiveDrawer(drawer === 'bag' || drawer === 'business' ? 'phone' : drawer);
   };
 
   const handleSellSelected = () => {
@@ -4804,6 +4865,10 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen, guidePref]);
 
+  const handleCallSeller = useCallback(() => {
+    soundEngine.playTap();
+    setState(callSeller);
+  }, []);
   const scenePins = useMemo<ScenePin[]>(() => {
     if (mode !== 'live' || state.visitingFriendId) return [];
     const at = (f: PlacedFurniture, icon: string, label: string, y: number, urgent = false): ScenePin => {
@@ -4816,6 +4881,8 @@ export default function App() {
       else if (f.broken) list.push(at(f, '🔧', `Не працює: ${itemOf(f)?.name ?? ''}`, 1.5));
       else if (state.bills?.due && itemOf(f)?.isMailbox) list.push(at(f, '🧾', 'Рахунок до сплати', 1.4, Boolean(state.bills.powerOff)));
     }
+    const bell = waitingAlone(state) && counterOf(state.house);
+    if (bell) list.push({ ...at(bell, '🛎️', 'Покупець чекає', 1.7, true), onTap: handleCallSeller });
     // First steps: where to tap
     const target = guidePin(guide, mode);
     if (target === 'fridge') {
@@ -4836,7 +4903,7 @@ export default function App() {
       });
     return list;
     // The burglar moves; everything else only changes with the home
-  }, [mode, state.visitingFriendId, state.house.furniture, state.fire, state.bills, state.sims, handleFurnitureClick, pushToast, guide, state.selectedSimId]);
+  }, [mode, state.visitingFriendId, state.house.furniture, state.fire, state.bills, state.sims, state.business, handleFurnitureClick, handleCallSeller, pushToast, guide, state.selectedSimId]);
 
   const handleReturnHome = () => {
     soundEngine.playTap();
@@ -5112,6 +5179,7 @@ export default function App() {
         floatingFeedbacks={floatingFeedbacks}
         finds={findsHere(state)}
         treasures={treasures}
+        shop={shopLook(state)}
         onFloorClick={handleFloorClick}
         onWallStroke={handleWallStroke}
         onFenceStroke={handleFenceStroke}
@@ -5478,6 +5546,10 @@ export default function App() {
             infoColor = '#cbd5e1';
           }
 
+          if (liveFurn.catalogId === COUNTER_ID && !visiting && maySell(activeSim)) {
+            if (state.business) info = `${BIZ_KINDS[state.business.kind].name} · ★ ${state.business.rating.toFixed(1).replace('.', ',')}`;
+            nodes.push(...counterNodes(state, activeSim, { open: () => business.onOpen(activeSim.id), close: business.onClose, make: business.onMake, page: () => handleOpenDrawer('business') }));
+          }
           if (liveFurn.catalogId === 'find_case' && !visiting)
             nodes.push({
               id: 'open_bag',
@@ -6889,6 +6961,7 @@ export default function App() {
           state={state}
           activeSim={activeSim}
           page={phonePage}
+          business={business}
           onPage={setPhonePage}
           onOpenContact={(id) => {
             soundEngine.playTap();

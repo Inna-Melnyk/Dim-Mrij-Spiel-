@@ -204,6 +204,8 @@ interface SceneViewportProps {
   finds?: Find[];
   /** What stands in the showcase */
   treasures?: string[];
+  /** What the shop at home looks like (engine/business.ts shopLook) */
+  shop?: string;
   /** Something in the home is burning */
   fire?: GameState['fire'];
   party?: GameState['party'];
@@ -4031,7 +4033,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const frozen = pf.catalogId === LAKE_ID && seasonOf(p.day ?? 1) === 'winter';
         const riders = ridersOf(p.house.furniture, pf.instanceId);
         const topSig = riders.length ? `|top${riders.map((o) => `${o.catalogId}${o.on!.x},${o.on!.z}`).join(';')}` : '';
-        const sig = `${frozen ? 'ice|' : ''}${pf.variant ?? pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}${pf.catalogId === 'find_case' ? p.treasures?.join() : ''}${pf.pool ? `|${Object.entries(pf.pool).join(';')}` : ''}${topSig}`;
+        const sig = `${pf.catalogId.startsWith('biz_') ? `${p.shop}|` : ''}${frozen ? 'ice|' : ''}${pf.variant ?? pf.catalogId}|${pf.color}|${pf.materialFinish ?? 'default'}|${pf.gridX}|${pf.gridZ}|${pf.rotation}|${easelSig}|${gardenSig}|${pcSig}|${mealSig}|${pf.isOpen ? 1 : 0}|${pf.activeCookingColor ?? ''}|${hasMail ? 'mail' : ''}${pf.catalogId === 'find_case' ? p.treasures?.join() : ''}${pf.pool ? `|${Object.entries(pf.pool).join(';')}` : ''}${topSig}`;
         const tuck = tuckOf(p.house.furniture, pf);
         let existing = so.furnitureMap.get(pf.instanceId);
         if (!existing || existing.sig !== sig) {
@@ -4054,6 +4056,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               activeCookingColor: pf.activeCookingColor,
               hasMail,
               finds: p.treasures,
+              shop: p.shop ?? 'bakery:0:0',
             },
             pf.materialFinish
           );

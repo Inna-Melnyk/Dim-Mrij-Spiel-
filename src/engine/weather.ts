@@ -94,7 +94,7 @@ export const YARD_GAMES: Record<YardGame, { label: string; icon: string; mood: s
   waterball: { label: 'Водяні кульки', icon: '💦', mood: 'Водяний бій у спеку' },
 };
 
-const mayPlay = (s: SimCharacter) => !isSmall(s) && !s.ill && !awayPlace(s) && !s.isNanny && !s.isDoctor && !s.isBurglar && !s.isDaycareTeacher && !s.venueRole;
+const mayPlay = (s: SimCharacter) => !isSmall(s) && !s.ill && !awayPlace(s) && !s.isNanny && !s.isDoctor && !s.isBurglar && !s.customer && !s.isDaycareTeacher && !s.venueRole;
 const isFree = (s: SimCharacter) => !s.currentAction && !s.actionQueue?.length && !s.path?.length;
 
 export function gameLock(a: SimCharacter, b: SimCharacter): string | null {

@@ -12,6 +12,7 @@ import { lakeStep, offeredNow } from './lake';
 import { meetsWall, mendHouse } from './placement';
 import { renewVilla } from './villa';
 import { bathroomTaken, privacyStep, undisturbed } from './privacy';
+import { businessStep } from './business';
 import { bedFits, bedFull, bedStep, bestBeds } from './beds';
 import { exchangeNumbers, leaveVenue, onlineFriends, venueStep } from './venue';
 import { partyStep } from './party';
@@ -1942,7 +1943,7 @@ function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   const res = toddlersSpeak(prev, stepWorld(prev, realDtSec));
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  const out = privacyStep(prev, bedStep(prev, weatherStep(prev, lakeStep(prev, findsStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, habitsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt), dt), dt), dt)));
+  const out = privacyStep(prev, businessStep(prev, bedStep(prev, weatherStep(prev, lakeStep(prev, findsStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, habitsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt), dt), dt), dt)), dt));
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   // What burnt down or was stolen takes along what stood on it
   const house = out.state.house.furniture === prev.house.furniture ? out.state.house : withDecor(out.state.house);
@@ -3473,7 +3474,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       }
     } else if (!isWalkingNow && !currentAction && actionQueue.length > 0) {
       advanceToNextQueued();
-    } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny && !sim.isDaycareTeacher && !sim.isDoctor && !sim.isBurglar && sim.venueRole !== 'staff') {
+    } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny && !sim.isDaycareTeacher && !sim.isDoctor && !sim.isBurglar && !sim.customer && sim.venueRole !== 'staff') {
       const inOrder = isVisiting ? navHouse : usableHouse(prev, navHouse);
       // Without stairs the other floor might as well not exist
       let within: HouseLayout | undefined;

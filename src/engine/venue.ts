@@ -46,7 +46,7 @@ export function townsfolk(state: GameState): Townie[] {
     : [...folk, ...Array.from({ length: FOLK - folk.length }, (_, i) => newTownie(folk.length + i))];
 }
 
-const townieSim = (t: Townie): SimCharacter =>
+export const townieSim = (t: Townie): SimCharacter =>
   neighbourSim({
     id: t.id,
     name: t.name,

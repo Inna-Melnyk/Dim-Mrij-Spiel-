@@ -222,6 +222,15 @@ export const EXTRA_FURNITURE: FurnitureCatalogItem[] = [
   item('school_desk', 'Шкільна парта з проєктом', 'skills', 145, ['#d8b48a', '#f1f5f9', '#93c5fd', '#f9a8d4'], 'Зручна парта з лампою, підручниками та макетом для домашніх завдань і шкільних проєктів.', [
     act('study_school_desk', 'Повторити уроки', 5, { fun: 8, comfort: 6 }, 'type', { skillGain: { skill: 'logic', xp: 22 }, statKey: 'booksRead' }),
   ]),
+  item('biz_counter', 'Прилавок для крамниці', 'living', 240, ['#2f6f5e', '#b8844c', '#f8fafc', '#7f2f39', '#1d3557'], 'Свій малий бізнес удома: виготовляйте товар, відчиняйте й продавайте.', [
+    act('admire_counter', 'Протерти прилавок', 5, { comfort: 6 }, 'garden'),
+  ], [2, 1]),
+  item('biz_shelf', 'Стелаж із товаром', 'living', 140, ['#b8844c', '#f8fafc', '#2f6f5e', '#4a311e'], 'Місце ще для 16 товарів у крамниці, до трьох стелажів.', [
+    act('admire_shelf', 'Розкласти рівненько', 5, { comfort: 6, fun: 4 }, 'idle'),
+  ]),
+  item('biz_sign', 'Вивіска-штендер', 'garden', 60, ['#b8844c', '#4a311e', '#f8fafc', '#2f6f5e'], 'Крейдяна дошка біля хвіртки: покупців на чверть більше.', [
+    act('write_notes_sign', 'Намалювати нову пропозицію', 6, { fun: 12 }, 'idle', { skillGain: { skill: 'creativity', xp: 8 } }),
+  ]),
   item('find_case', 'Вітрина для колекцій', 'living', 280, ['#8a5a34', '#f8fafc', '#334155', '#5f8f73'], 'За склом стоять знахідки із сумки: камінці, метелики, старожитності.', [
     act('admire_finds', 'Роздивлятися знахідки', 5, { fun: 26, comfort: 8 }, 'idle'),
   ]),
