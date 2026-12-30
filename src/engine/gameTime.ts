@@ -167,6 +167,7 @@ const MINUTES_BY_ID: Record<string, number> = {
   self_meditate: 30, self_jog_workout: 45, self_sky_gaze: 30, self_dance: 30, self_sing: 20,
   self_speech: 30, self_breathe: 10,
   // more things to do (data/interactionsExtra.ts)
+  make_toast: 10, laptop_browse: 30,
   read_sofa: 45, phone_sofa: 30, watch_cartoons: 30, watch_sport: 60, watch_news: 30, play_solitaire: 30,
   pushups_rug: 15, espresso: 5, roast_marsh: 20, read_poetry: 30, make_bed: 5, set_alarm: 2, makeup: 15,
   tidy_wardrobe: 15, drink_juice: 5, make_sandwich: 10, wipe_counter: 5, chop_salad: 15, wash_dishes: 15,

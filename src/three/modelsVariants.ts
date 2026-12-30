@@ -17,20 +17,22 @@ import {
   makeWoodMat,
   type FurnitureDynamicState,
 } from './models';
+import { buildEthno, ethnoBed } from './modelsEthno';
 
 /**
  * Models of data/variants.ts and of the tables that go with loose chairs. A seat or a mattress sits
  * exactly where it does on the base piece, so people sit and lie on every model the same way.
  */
-const rb = (w: number, h: number, d: number, r = 0.03) => new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
-const cyl = (a: number, b: number, h: number, seg = 16) => new THREE.CylinderGeometry(a, b, h, seg);
-const ball = (r: number, seg = 18) => new THREE.SphereGeometry(r, seg, Math.round(seg * 0.7));
+export const rb = (w: number, h: number, d: number, r = 0.03) => new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
+export const cyl = (a: number, b: number, h: number, seg = 16) => new THREE.CylinderGeometry(a, b, h, seg);
+export const ball = (r: number, seg = 18) => new THREE.SphereGeometry(r, seg, Math.round(seg * 0.7));
 type V3 = [number, number, number];
 
 function kit(g: THREE.Group, color: string, aniso: number, finish?: MaterialFinishId) {
   const put = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, shadow = true) => addPart(g, geo, mat, x, y, z, shadow);
   const shade = (l: number, s = 0) => `#${new THREE.Color(color).offsetHSL(0, s, l).getHexString()}`;
   return {
+    color,
     put,
     shade,
     wood: applyMaterialFinish(color, 'wood', finish, aniso),
@@ -60,7 +62,7 @@ function kit(g: THREE.Group, color: string, aniso: number, finish?: MaterialFini
     },
   };
 }
-type Kit = ReturnType<typeof kit>;
+export type Kit = ReturnType<typeof kit>;
 
 /** The base piece without the parts from..to, counted as they were put in */
 function without(base: string, color: string, aniso: number, dyn: FurnitureDynamicState | undefined, finish: MaterialFinishId | undefined, gone: number[]): THREE.Group {
@@ -95,15 +97,18 @@ function canopy(k: Kit, hx: number, hz: number, h: number, mat: THREE.Material, 
 function bed(id: string, color: string, aniso: number, finish?: MaterialFinishId): THREE.Group | null {
   if (!/^bed_[sdc]_/.test(id)) return null;
   const kind = id[4];
+  // Cream linen under the woven cover
+  const linen = /_(carved|rattan)$/.test(id) ? '#ece2d0' : color;
   const g =
     kind === 's'
-      ? without('bed_single', color, aniso, undefined, finish, [1, 2])
+      ? without('bed_single', linen, aniso, undefined, finish, [1, 2])
       : kind === 'd'
-        ? without('bed_double', color, aniso, undefined, finish, range(1, 7))
-        : without('bed_child', color, aniso, undefined, finish, [1, ...range(6, 14)]);
+        ? without('bed_double', linen, aniso, undefined, finish, range(1, 7))
+        : without('bed_child', linen, aniso, undefined, finish, [1, ...range(6, 14)]);
   const k = kit(g, color, aniso, finish);
   const { put } = k;
   const w = kind === 'd' ? 1.84 : 0.88;
+  if (ethnoBed(id, g, k)) return g;
   switch (id) {
     case 'bed_s_cot':
       for (const x of [-0.4, 0.4]) k.rod(k.chrome, [x, 0.29, -0.88], [x, 0.29, 0.88], 0.018);
@@ -647,6 +652,9 @@ function household(g: THREE.Group, k: Kit, id: string): V3 | null {
         for (const x of [-0.24, 0.24]) put(cyl(0.022, 0.022, 0.016, 14), k.gold, x, y, 0.255).rotation.x = Math.PI / 2;
       }
       return [0.98, 0.95, 0.54];
+    case 'rug_cozy':
+      for (const [w, m, y] of [[1.86, k.cloth, 0.018], [1.52, k.fabric('#f3ead8'), 0.021], [1.06, k.cloth, 0.024]] as const) put(rb(w, 0.03, w, 0.01), m, 0, y, 0, false);
+      return [1.92, 0.25, 1.92];
     case 'rug_round': {
       for (const [r, c, y] of [[0.94, null, 0.016], [0.74, '#f3ead8', 0.019], [0.54, null, 0.022], [0.3, '#f3ead8', 0.025]] as const)
         put(cyl(r, r, 0.022, 56), c ? k.fabric(c) : k.cloth, 0, y, 0, false);
@@ -945,6 +953,11 @@ export function buildVariant(id: string, color: string, aniso: number, dyn?: Fur
   }
   const g = new THREE.Group();
   const k = kit(g, color, aniso, finish);
+  const own = buildEthno(id, g, k, dyn);
+  if (own) {
+    addHitBox(g, ...own);
+    return g;
+  }
   const hit = seats(g, k, id) ?? tables(g, k, id, dyn) ?? household(g, k, id) ?? machines(g, k, id, dyn);
   if (!hit) return null;
   addHitBox(g, hit[0], hit[1], hit[2]);

@@ -898,6 +898,8 @@ export interface FurnitureCatalogItem {
    * another ceiling item can share its cell.
    */
   isCeiling?: boolean;
+  /** 'wall': hangs on a wall over what stands there; 'rug': lies under other furniture (engine/layers.ts) */
+  layer?: 'wall' | 'rug';
   /** Fences, gates, mailbox, bins, yard trees: part of the lot, not counted as interior furniture. */
   isYardStructure?: boolean;
   isMailbox?: boolean;
@@ -1002,7 +1004,14 @@ export type FloorPattern =
   | 'carpet'
   | 'stone'
   | 'terracotta'
-  | 'deck';
+  | 'deck'
+  | 'parquet'
+  | 'plank'
+  | 'hexclay'
+  | 'terrazzo'
+  | 'cement'
+  | 'ethnotile'
+  | 'rush';
 
 export interface FloorStyle {
   id: string;
@@ -1022,7 +1031,14 @@ export type WallPattern =
   | 'stripes'
   | 'botanical'
   | 'subway'
-  | 'stonewall';
+  | 'stonewall'
+  | 'clay'
+  | 'slats'
+  | 'arches'
+  | 'flutes'
+  | 'relief'
+  | 'wainscot'
+  | 'claybrick';
 
 export interface WallStyle {
   id: string;

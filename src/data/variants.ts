@@ -20,6 +20,11 @@ const CLOTH = ['#94a3b8', '#d4a373', '#2f6f5e', '#5b8db8', '#7f2f39', '#f1ede3']
 const VELVET = ['#2f6f5e', '#7f2f39', '#3b4a7a', '#c08497', '#d4a94e', '#475569'];
 const LEATHER = ['#7a4a2b', '#3b2a20', '#1f2937', '#b5835a', '#f1ede3'];
 const STEEL = ['#cbd5e1', '#1f2937', '#f8fafc', '#94a3b8'];
+const OAKS = ['#b98549', '#8a5a34', '#d6b48a', '#5c3a21', '#ece2d0'];
+/** The main colour of the pattern */
+const ETHNO = ['#b5532f', '#7f2f39', '#2f6f5e', '#3b5a80', '#8a5a34'];
+const LINEN = ['#ece2d0', '#d9b99a', '#b5654d', '#8f9a86', '#7d94a8'];
+const CLAYS = ['#b3603c', '#d9a78f', '#ece2d0', '#8f9a86'];
 
 const v = (id: string, base: string, name: string, price: number, swatches: string[], about: string, ratings: Ratings): Variant => ({ id, base, name, price, swatches, about, ratings });
 
@@ -91,10 +96,45 @@ export const VARIANTS: Variant[] = [
   v('tv_cinema', 'tv_console', 'Домашній кінотеатр', 1690, ['#1f2937', '#b8844c', '#f1f5f9'], 'Величезний екран, колонки й підсвітка.', { fun: 10 }),
   v('pc_gamer', 'desk_computer', 'Ігровий комп’ютер', 1290, ['#1f2937', '#f1f5f9', '#5c3a21'], 'Потужний блок із підсвіткою і великі колонки.', { fun: 9, skill: 9 }),
   // ---- Rugs ----
-  v('rug_round', 'rug_woven', 'Круглий килим', 150, CLOTH, 'М’які кола навколо центру.', { decor: 3, comfort: 3 }),
-  v('rug_stripes', 'rug_woven', 'Смугастий килим', 130, ['#5b8db8', '#b5654d', '#2f6f5e', '#475569'], 'Прості смуги з китицями.', { decor: 2, comfort: 3 }),
-  v('rug_fluffy', 'rug_woven', 'Пухнастий килим', 290, ['#f1ede3', '#c08497', '#94a3b8', '#d4a373'], 'Ноги тонуть у ворсі.', { decor: 4, comfort: 6 }),
-  v('rug_persian', 'rug_woven', 'Візерунчастий килим', 460, ['#7f2f39', '#2f4f6f', '#2f6f5e'], 'Рамки, ромби й довга історія.', { decor: 6, comfort: 4 }),
+  v('rug_round', 'rug_cozy', 'Круглий килим', 150, CLOTH, 'М’які кола навколо центру.', { decor: 3, comfort: 3 }),
+  v('rug_stripes', 'rug_cozy', 'Смугастий килим', 130, ['#5b8db8', '#b5654d', '#2f6f5e', '#475569'], 'Прості смуги з китицями.', { decor: 2, comfort: 3 }),
+  v('rug_fluffy', 'rug_cozy', 'Пухнастий килим', 290, ['#f1ede3', '#c08497', '#94a3b8', '#d4a373'], 'Ноги тонуть у ворсі.', { decor: 4, comfort: 6 }),
+  v('rug_persian', 'rug_cozy', 'Візерунчастий килим', 460, ['#7f2f39', '#2f4f6f', '#2f6f5e'], 'Рамки, ромби й довга історія.', { decor: 6, comfort: 4 }),
+  // ---- Oak, clay and woven cloth (three/modelsEthno.ts) ----
+  v('bed_d_carved', 'bed_double', 'Дубове ліжко з різьбленням', 1240, ETHNO, 'Високе узголів’я з меандром і ткана ковдра з китицями.', { sleep: 9, comfort: 8, decor: 4 }),
+  v('bed_s_rattan', 'bed_single', 'Ліжко з ротанговим узголів’ям', 640, ETHNO, 'Плетені петлі над подушкою і смугастий плед.', { sleep: 7, comfort: 6, decor: 2 }),
+  v('bed_c_carved', 'bed_child', 'Дитяче ліжко з бильцями', 560, ETHNO, 'Різьблені бильця бережуть малюка від падіння.', { sleep: 7, comfort: 7, decor: 2 }),
+  v('sofa_oak', 'sofa_modern', 'Диван «Оселя»', 780, LINEN, 'Дубова рама, лляні подушки й вишиті думки.', { comfort: 8, sleep: 5, decor: 3 }),
+  v('arm_wicker', 'armchair_classic', 'Плетене крісло', 380, LINEN, 'Лоза обіймає з усіх боків.', { comfort: 6, decor: 3 }),
+  v('arm_slat', 'armchair_classic', 'Дубове крісло з рейками', 460, LINEN, 'Рейки з боків і товсті лляні подушки.', { comfort: 7, decor: 2 }),
+  v('chair_carved', 'dining_chair', 'Різьблений стілець', 190, OAKS, 'Різьблена спинка й солом’яне сидіння.', { comfort: 5, decor: 2 }),
+  v('chair_ladder', 'dining_chair', 'Сільський стілець', 90, OAKS, 'Три поперечки в спинці й солом’яне сидіння.', { comfort: 4 }),
+  v('chair_oak_round', 'dining_chair', 'Стілець з обіймами', 170, OAKS, 'Округла спинка й м’яке кремове сидіння.', { comfort: 6, decor: 1 }),
+  v('stool_oak', 'bar_stool', 'Барний стілець-сідло', 80, OAKS, 'Сидіння вигнуте, як сідло.', { comfort: 4 }),
+  v('bench_ethno', 'outdoor_bench', 'Лавка з тканою подушкою', 210, ETHNO, 'Для столу, передпокою чи тераси.', { comfort: 5, decor: 2 }),
+  v('table_trestle', 'table_rect', 'Дубовий стіл «Хутір»', 420, OAKS, 'Важка стільниця з дощок і міцні ноги з перекладиною.', { decor: 4 }),
+  v('coffee_mosaic', 'coffee_table', 'Столик із мозаїкою', 340, OAKS, 'Різнобарвна мозаїка в круглій дубовій рамі.', { decor: 6 }),
+  v('tv_carved', 'tv_console', 'Телевізор на різьбленій тумбі', 890, OAKS, 'Дверцята з ромбами, шухляда й великий екран.', { fun: 7, decor: 2 }),
+  v('night_carved', 'nightstand_simple', 'Тумбочка з меандром', 130, OAKS, 'Дві шухляди, нижня з різьбленням.', { decor: 3 }),
+  v('night_carved2', 'nightstand_simple', 'Тумбочка з ромбами', 140, OAKS, 'Дві шухляди, нижня висока, з ромбами.', { decor: 3 }),
+  v('wardrobe_carved', 'wardrobe_oak', 'Різьблена шафа', 620, OAKS, 'Різьблені вставки, карниз і велика шухляда внизу.', { comfort: 7, decor: 3 }),
+  v('counter_ethno', 'kitchen_counter', 'Кухонна шафка «Оселя»', 260, OAKS, 'Дуб і біла плитка на стільниці.', { cook: 4, decor: 2 }),
+  v('sink_ethno', 'kitchen_sink', 'Мийка «Оселя»', 290, OAKS, 'Сталева чаша в білій плитці й різьблена панель.', { hygiene: 5, decor: 2 }),
+  v('stove_ethno', 'kitchen_stove', 'Індукційна плита «Оселя»', 980, OAKS, 'Дубова шафка, духовка й скляна поверхня.', { cook: 8, decor: 2 }),
+  v('island_ethno', 'kitchen_island', 'Різьблений острів', 760, OAKS, 'Різьблені панелі та два стільці-сідла.', { cook: 6, decor: 4 }),
+  v('plant_ficus', 'plant_monstera', 'Фікус у глиняному горщику', 95, CLAYS, 'Високий, із блискучим листям.', { decor: 5 }),
+  v('plant_fern', 'plant_monstera', 'Папороть у глиняному горщику', 75, CLAYS, 'Пишна зелена хмара.', { decor: 4 }),
+  v('ceiling_rattan', 'ceiling_pendant', 'Плетена куля', 160, ['#c08f4e', '#8a5a34', '#ece2d0'], 'Ротанг кидає теплі тіні.', { decor: 5 }),
+  v('ceiling_clay_pink', 'ceiling_pendant', 'Глиняна крапля', 150, ['#d9a78f', '#ece2d0', '#8f9a86'], 'Широкий світильник із рожевої глини.', { decor: 4 }),
+  v('ceiling_clay_bell', 'ceiling_pendant', 'Теракотовий дзвоник', 130, ['#b3603c', '#d9a78f', '#ece2d0'], 'Маленький і теплий, гарний над столом.', { decor: 3 }),
+  v('ceiling_brass_globes', 'ceiling_chandelier', 'Латунна люстра з кулями', 480, ['#c9a14e', '#1f2937', '#cbd5e1'], 'Вісім матових куль на тонких променях.', { decor: 7 }),
+  v('ceiling_line', 'ceiling_globes', 'Світлова лінія', 240, ['#1f2937', '#c9a14e', '#f1f5f9'], 'Тонка планка з рівним світлом: до столу чи острова.', { decor: 4 }),
+  v('ceiling_spots', 'ceiling_globes', 'Три латунні споти', 210, ['#c9a14e', '#1f2937', '#f1f5f9'], 'Кожен світить у свій бік.', { decor: 4 }),
+  v('floor_lamp_linen', 'floor_lamp', 'Торшер із лляним абажуром', 190, ['#efe4cf', '#d9a78f', '#c9b28d'], 'Дубова ніжка й шнурок-вимикач.', { decor: 4 }),
+  v('lamp_linen', 'table_lamp', 'Керамічна лампа', 85, ['#ece2d0', '#b3603c', '#8f9a86'], 'Кремова кераміка й лляний абажур.', { decor: 3 }),
+  v('lamp_pleated', 'table_lamp', 'Лампа з плісе', 95, ['#b3603c', '#ece2d0', '#8f9a86'], 'Абажур у складочку на теракотовій ніжці.', { decor: 3 }),
+  v('sconce_hourglass', 'sconce_brass', 'Бра «Пісочний годинник»', 95, ['#1f2937', '#c9a14e', '#f1f5f9'], 'Світить і вгору, і вниз.', { decor: 3 }),
+  v('sconce_fluted', 'sconce_brass', 'Керамічне бра', 120, ['#ece2d0', '#d9a78f', '#b3603c'], 'Рифлена кераміка м’яко сяє.', { decor: 4 }),
 ];
 
 export const variantItem = (x: Variant, base: FurnitureCatalogItem): FurnitureCatalogItem => ({

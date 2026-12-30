@@ -87,6 +87,9 @@ function turnKidsBeds(house: HouseLayout): HouseLayout {
 /** Puts right what older versions let stand in a wall: turned on the spot, or moved to the nearest free place */
 export function mendHouse(from: HouseLayout): HouseLayout {
   let house = turnKidsBeds(from);
+  // The yoga mats used to be a rug, and the rugs that look different were kinds of it
+  if (house.furniture.some((f) => f.catalogId === 'rug_woven' && f.variant))
+    house = { ...house, furniture: house.furniture.map((f) => (f.catalogId === 'rug_woven' && f.variant ? { ...f, catalogId: 'rug_cozy' } : f)) };
   for (const f of house.furniture) {
     if (CATALOG_MAP[f.catalogId]?.isCeiling || !meetsWall(house, f)) continue;
     const turn = ([2, 1, 3] as const)

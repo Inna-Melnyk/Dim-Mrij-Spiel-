@@ -9,6 +9,7 @@ import { eatServedAction, foodStep, freePlates, leftoverActions, oldestLeftover,
 import { findsStep } from './finds';
 import { weatherStep } from './weather';
 import { lakeStep, offeredNow } from './lake';
+import { facesTaken, hasWall, isWallThing, shareCell } from './layers';
 import { meetsWall, mendHouse } from './placement';
 import { renewVilla } from './villa';
 import { bathroomTaken, privacyStep, undisturbed } from './privacy';
@@ -213,6 +214,7 @@ import {
   buildNavGrid,
   findPathWorld,
   findWalkableInteractionSpot,
+  yogaMats,
   getRoomCells,
   isCellWalkable,
   pickRandomWalkablePoint,
@@ -1034,13 +1036,20 @@ export function canPlaceFurniture(
   // Neither across a wall, nor with a chair or a crown in it
   if (!CATALOG_MAP[catalogId]?.isCeiling && meetsWall(house, { catalogId, gridX, gridZ, rotation })) return false;
 
+  const me = { catalogId, gridX, gridZ, rotation };
+  if (isWallThing(catalogId)) {
+    if (!hasWall(house, me)) return false;
+    if (house.pictures?.length) {
+      const mine = facesTaken([{ ...me, instanceId: '', color: '' }]);
+      if (house.pictures.some((p) => p.wallId && mine.has(`${p.wallId}|${p.side}`))) return false;
+    }
+  }
+
   const occupied = new Set<string>();
-  // Ceiling lights and floor furniture live on separate layers: they never block each other
-  const ceiling = Boolean(CATALOG_MAP[catalogId]?.isCeiling);
   for (const placed of house.furniture) {
     if (placed.instanceId === ignoreInstanceId) continue;
-    if (Boolean(CATALOG_MAP[placed.catalogId]?.isCeiling) !== ceiling) continue;
     if (placed.catalogId === POOL_ID && POOL_FLOAT_IDS.has(catalogId)) continue;
+    if (shareCell(me, placed)) continue;
     for (const c of cellsOf(placed)) {
       occupied.add(`${c.x},${c.z}`);
     }
@@ -1061,7 +1070,7 @@ export function canDig(
   const water = waterCells(house);
   const taken = new Set<string>();
   for (const f of house.furniture) {
-    if (f.instanceId === movingId || CATALOG_MAP[f.catalogId]?.isCeiling) continue;
+    if (f.instanceId === movingId || CATALOG_MAP[f.catalogId]?.isCeiling || isWallThing(f.catalogId)) continue;
     if (isPoolThing(f.catalogId)) {
       if (movingId ? poolAt(water, f.catalogId, f.gridX, f.gridZ, f.rotation)?.instanceId === movingId : POOL_FLOAT_IDS.has(f.catalogId)) continue;
     }
@@ -1142,9 +1151,7 @@ export function canPlaceDoorOnWall(
   for (const placed of house.furniture) {
     const item = CATALOG_MAP[placed.catalogId];
     if (
-      item?.isWalkable ||
-      placed.catalogId === 'rug_woven' ||
-      placed.catalogId === 'yoga_mat'
+      item?.isWalkable
     ) {
       continue;
     }
@@ -1491,7 +1498,13 @@ export function prepareActionStart(
         if (!bedFits(sim, furn.catalogId)) return refuse(getSimAgeGroup(sim) === 'toddler' ? 'Малюк спить у своєму ліжечку' : 'Це ліжко для малюків');
         if (bedFull(sim, furn, house, allSims)) return refuse('Тут уже зайнято');
       }
-      const spot = findWalkableInteractionSpot(house, furn, sim.x, sim.z);
+      let spot = findWalkableInteractionSpot(house, furn, sim.x, sim.z);
+      if (furn.catalogId === 'rug_woven') {
+        // Each on their own mat
+        const taken = (m: { x: number; z: number }) =>
+          allSims?.some((o) => o.id !== sim.id && o.currentAction?.furnitureId === furn.instanceId && Math.hypot(o.currentAction.targetX - m.x, o.currentAction.targetZ - m.z) < 0.4);
+        if (taken(spot)) spot = yogaMats(furn).find((m) => !taken(m)) ?? spot;
+      }
       tx = spot.x;
       tz = spot.z;
     }

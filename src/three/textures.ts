@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drawFloor, drawWall } from './coverings';
 import { drawPainting, PaintingLook, PaintingStage, paintingKey } from './paintings';
 import { FloorStyle, ProgrammingProjectTypeId, WallStyle } from '../types/game';
 
@@ -89,6 +90,15 @@ export function getFloorTextureSet(
       map: textureCache.get(keyMap)!,
       bumpMap: textureCache.get(keyBump)!,
     };
+  }
+
+  const own = drawFloor(style.pattern, { base: baseColor, accent: accentColor, rand: seededRand(style.id.length * 977 + 5) });
+  if (own) {
+    const map = finalizeColorTexture(own.map, maxAniso);
+    const bumpMap = textureCache.get(keyBump) ?? finalizeDataTexture(own.bump, maxAniso);
+    cacheSet(keyMap, map);
+    cacheSet(keyBump, bumpMap);
+    return { map, bumpMap };
   }
 
   const size = 512;
@@ -394,6 +404,15 @@ export function getWallTextureSet(
       map: textureCache.get(keyMap)!,
       bumpMap: textureCache.get(keyBump)!,
     };
+  }
+
+  const own = drawWall(style.pattern, { base: baseColor, accent: style.pattern === 'wainscot' ? style.trimColor : trimColor, rand: seededRand(style.id.length * 977 + 5) }, style.pattern === 'wainscot' ? style.trimColor : trimColor);
+  if (own) {
+    const map = finalizeColorTexture(own.map, maxAniso);
+    const bumpMap = textureCache.get(keyBump) ?? finalizeDataTexture(own.bump, maxAniso);
+    cacheSet(keyMap, map);
+    cacheSet(keyBump, bumpMap);
+    return { map, bumpMap };
   }
 
   const size = 512;

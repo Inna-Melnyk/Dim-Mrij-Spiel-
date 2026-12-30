@@ -489,6 +489,12 @@ export function findPathWorld(
   return simplified;
 }
 
+/** The middles of the two yoga mats that lie side by side */
+export function yogaMats(placed: PlacedFurniture): [GridPoint, GridPoint] {
+  const [x, z] = [placed.gridX + 1, placed.gridZ + 1];
+  return placed.rotation % 2 ? [{ x, z: z - 0.47 }, { x, z: z + 0.47 }] : [{ x: x - 0.47, z }, { x: x + 0.47, z }];
+}
+
 /**
  * Finds the best unblocked walkable cell right next to a furniture item (preferring its front side),
  * guaranteeing Sims never stand inside walls or neighboring furniture.
@@ -515,6 +521,10 @@ export function findWalkableInteractionSpot(
 
   // Walkable items (rugs, yoga mats) can be stood directly on top of!
   if (item?.isWalkable) {
+    if (placed.catalogId === 'rug_woven') {
+      const [a, b] = yogaMats(placed);
+      return Math.hypot(a.x - (fromX ?? a.x), a.z - (fromZ ?? a.z)) <= Math.hypot(b.x - (fromX ?? a.x), b.z - (fromZ ?? a.z)) ? a : b;
+    }
     return { x: placed.gridX + w / 2, z: placed.gridZ + d / 2 };
   }
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { FurnitureIcon } from '../../components/FurnitureIcon';
+import { coveringPicture } from '../../three/coverings';
 import { getCachedThumb, requestThumb } from '../../three/thumbnails';
 import { FloorPattern, WallPattern } from '../../types/game';
 
@@ -30,6 +31,8 @@ export const FurnitureThumb: React.FC<{ catalogId: string; color: string; size: 
 
 /** CSS impression of a floor or wall finish for the tiles. */
 export function surfaceBackground(pattern: FloorPattern | WallPattern, color: string, accent: string): string {
+  const drawn = coveringPicture(pattern, color, accent);
+  if (drawn) return drawn;
   switch (pattern) {
     case 'wood':
     case 'deck':

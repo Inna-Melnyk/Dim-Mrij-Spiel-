@@ -11,7 +11,7 @@ export const FURNITURE_TYPE_TAG: Record<string, string> = {
   sofa_lshape: 'Кутовий диван',
   tv_console: 'Телевізор',
   coffee_table: 'Столик',
-  rug_woven: 'Килим',
+  rug_woven: 'Йога',
   floor_lamp: 'Торшер',
   coffee_bar: 'Кавоварка',
   art_stand: 'Картина',
@@ -140,6 +140,9 @@ export const FurnitureIcon: React.FC<FurnitureIconProps> = ({
           </>
         );
       case 'rug_woven':
+      case 'rug_cozy':
+      case 'rug_ethno':
+      case 'rug_runner':
         return (
           <>
             <rect x="6" y="12" width="36" height="24" rx="2" fill={c} stroke="#fff" strokeOpacity="0.35" strokeWidth="1.2" />
