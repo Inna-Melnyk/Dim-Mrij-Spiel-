@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { isUp } from '../engine/levels';
 import { liftPoint } from './upperFloor';
-import { buildSnowman } from './season';
 import { GameState, HomeMess } from '../types/game';
 
 const FLAMES = 9;
@@ -54,15 +53,7 @@ export class HomeEffects {
       this.fire.add(m);
     }
     this.fire.visible = false;
-    this.snowman.visible = false;
-    this.group.add(this.mess, this.fire, this.snowman);
-  }
-
-  private snowman = buildSnowman();
-
-  setSnowman(at: { x: number; z: number } | undefined) {
-    this.snowman.visible = Boolean(at);
-    if (at) this.snowman.position.set(at.x, 0, at.z);
+    this.group.add(this.mess, this.fire);
   }
 
   update(mess: HomeMess[] | undefined, fire: GameState['fire'], elapsed: number, upstairs = true) {

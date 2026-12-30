@@ -76,7 +76,7 @@ const BY_KIND: Array<[RegExp, FaceId]> = [
   [/^(weights|pushups|belt_run|exercise)$/, 'effort'],
   [/^(eat|snack|cone|marshmallow)$/, 'chew'],
   [/^(bath|float|ringfloat|relax|relaxing|yoga|meditate|smell|warmhands|stretch)$/, 'blissful'],
-  [/^(cheers|toast|clap|dance|highfive|snowball|waterball|poolslide|ride)$/, 'delight'],
+  [/^(cheers|toast|clap|dance|highfive|snowball|snowangel|snowbuild|waterball|poolslide|ride)$/, 'delight'],
   [/^(petting|storytime|cheeron|vows)$/, 'love'],
   [/^extinguish$/, 'fear'],
   [/^(puzzled|stargaze|dream)$/, 'think'],

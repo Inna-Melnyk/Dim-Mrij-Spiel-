@@ -5,6 +5,8 @@ import { cotOf } from '../engine/babies';
 import { followSeason, setSeason, Snowfall, underRoof } from '../three/season';
 import { PetActors } from '../three/pets';
 import { HomeEffects } from '../three/homeEffects';
+import { SnowFun, type SnowWork } from '../three/snowFun';
+import { snowmenOf } from '../engine/snowmen';
 import { TwoFingers } from '../three/twoFingers';
 import { WeatherFx, type WeatherFrame } from '../three/weatherFx';
 import { hasUmbrella, isFrosty, isHot, puddlesLeft, puddleSpots } from '../engine/weather';
@@ -215,7 +217,7 @@ interface SceneViewportProps {
   onNotebookClick?: (simId: string, screenX: number, screenY: number) => void;
   /** Round signs over things that need the player */
   pins?: ScenePin[];
-  onFloorClick: (gridX: number, gridZ: number, worldX: number, worldZ: number, on?: PlacedFurniture['on']) => void;
+  onFloorClick: (gridX: number, gridZ: number, worldX: number, worldZ: number, on?: PlacedFurniture['on'], screen?: { x: number; y: number }) => void;
   onFloorPaintCells: (cells: Array<{ x: number; z: number }>, isStrokeStart: boolean) => void;
   /** Tap or swipe along walls, strictly bounded to the touched room or exterior faces. */
   onWallPaintFaces?: (targets: Array<{ wallId: string; side: 'A' | 'B' }>, isStrokeStart: boolean) => void;
@@ -488,6 +490,7 @@ function changeClothes(c: Clothes, wants: Clothes['on'], dt: number): Clothes {
 const NOBODY: Passer[] = [];
 const AGE_SCALE: Record<string, number> = { newborn: 0.28, infant: 0.34, toddler: 0.5, child: 0.72, teen: 0.9, elder: 0.97 };
 
+const NO_ANGELS: never[] = [];
 const _vec3A = new THREE.Vector3();
 const _skyDayTop = new THREE.Color('#4a90d9');
 const _skyDayBot = new THREE.Color('#d7ecfa');
@@ -1176,6 +1179,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     scene.add(walkRipple);
     const homeEffects = new HomeEffects();
     scene.add(homeEffects.group);
+    const snowFun = new SnowFun();
+    scene.add(snowFun.group);
     const weatherFx = new WeatherFx();
     scene.add(weatherFx.group);
     const fxFrame: WeatherFrame = { rain: false, puddles: 0, spots: [], throws: [], splashes: [], breaths: [], elapsed: 0 };
@@ -2963,6 +2968,15 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         }
       }
 
+      const snowman = p.mode === 'live' && snowFun.hit(raycaster);
+      if (snowman) {
+        const inFront = raycaster.intersectObjects([...shown(wallGroup, wallUp), ...shown(furnitureGroup, furnitureUp)], true).find((h) => isTouchable(h.object));
+        if (!inFront || inFront.distance > snowman.distance) {
+          p.onFloorClick(Math.floor(snowman.x), Math.floor(snowman.z), snowman.x, snowman.z, undefined, { x: ev.clientX, y: ev.clientY });
+          return;
+        }
+      }
+
       const notebook = p.mode === 'live' && findNotebookHit();
       if (notebook) {
         p.onNotebookClick?.(notebook, ev.clientX, ev.clientY);
@@ -2996,7 +3010,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             walkRipple.visible = true;
             sceneObjectsRef.current.walkRippleAge = 0;
           }
-          p.onFloorClick(gx, gz, _vec3A.x, _vec3A.z);
+          p.onFloorClick(gx, gz, _vec3A.x, _vec3A.z, undefined, { x: ev.clientX, y: ev.clientY });
         } else if (p.mode === 'build') {
           p.onFloorClick(-1, -1, _vec3A.x, _vec3A.z);
         }
@@ -3129,7 +3143,17 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       }
       garlands.update(Boolean(p.garlands), p.house.walls, p.house.floorTiles, tallWalls, so.wallSig);
       fireworks.update(Boolean(p.salute) && p.speed > 0, elapsed, camera, controls.target);
-      homeEffects.setSnowman(p.house.snowman);
+      {
+        const [building, drawing]: SnowWork[][] = [[], []];
+        for (const s of p.sims) {
+          const a = s.currentAction;
+          if (!a?.snow || s.path?.length || !a.elapsedSec) continue;
+          const u = Math.min(1, a.elapsedSec / a.durationSec);
+          if (a.id.startsWith('snowman_')) building.push({ ...a.snow, u });
+          else if (a.id.startsWith('snowangel_')) drawing.push({ ...a.snow, u: Math.min(1, u * 1.5), size: (AGE_SCALE[s.appearance.ageGroup ?? ''] ?? 1) * tallness(s.appearance) });
+        }
+        snowFun.update(snowmenOf(p.house), p.house.snowAngels ?? NO_ANGELS, building, drawing);
+      }
       findsLayer.update(p.finds ?? NO_FINDS, elapsed, camera);
       homeEffects.update(p.house.mess, p.fire, elapsed, upper.visible);
       // What the people did in the frame before
@@ -5111,6 +5135,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           const mate = p.sims.find((o) => o.id === sim.currentAction?.targetSimId);
           if (mate) rotY = Math.atan2(mate.x - sim.x, mate.z - sim.z);
         }
+        const snow = !isMoving && sim.currentAction?.snow;
+        if (snow && kind !== 'snowangel') rotY = Math.atan2(snow.x - sim.x, snow.z - sim.z);
         const partner = !isMoving && (/^(hug|kiss|backrub|slowdance|vows)$/.test(kind) || ((kind === 'talk' || kind === 'listen') && (manner === 'unload' || manner === 'console'))) ? p.sims.find((o) => o.id === partnerId) : undefined;
         if (partner) {
           const dx = partner.x - sim.x;
@@ -5230,6 +5256,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           posY = 0.19 * simHeightScale;
         }
 
+        // In the snow on the back, the middle of the body on the middle of the picture
+        if (!isMoving && kind === 'snowangel' && sim.currentAction?.snow) {
+          const { x, z, rot = 0 } = sim.currentAction.snow;
+          rotY = rot;
+          posX = x + Math.sin(rot) * 0.78 * simHeightScale;
+          posZ = z + Math.cos(rot) * 0.78 * simHeightScale;
+          posY = 0.13 * simHeightScale;
+          liePitch = -Math.PI / 2;
+        }
+
         // Over the head of the stairs: the same place, now counted on the other floor
         if (entry.inited && isUp(posX) !== isUp(entry.vx) && Math.abs(flat(posX) - flat(entry.vx)) < 2.4) {
           const by = isUp(posX) ? 1 : -1;
@@ -5245,7 +5281,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             ? undefined
             : {
                 id: sim.id, x: posX, z: posZ, r: (onFloor ? 0.4 : 0.29) * (simHeightScale < 0.8 ? 0.85 : 1),
-                fixed: Boolean(seat || water || partner || (activeFurn && !isMoving && Math.abs(liePitch) > 0.5) || (cidOnBelt && !isMoving) || posY > 0.2),
+                fixed: Boolean(seat || water || kind === 'snowangel' || partner || (activeFurn && !isMoving && Math.abs(liePitch) > 0.5) || (cidOnBelt && !isMoving) || posY > 0.2),
                 walks: isMoving, busy: Boolean(activeFurn) && !isMoving,
               };
           if (body && !body.fixed) {
@@ -5447,7 +5483,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             age: sim.appearance.ageGroup, gender: sim.appearance.gender,
             emotion: getSimEmotion(sim, simHoursNow).id,
             walk: entry.walkPhase, walking: entry.walkBlend > 0.3,
-            floor: style ? floorSound(style) : weather === 'snow' ? 'snow' : 'grass',
+            floor: style ? floorSound(style) : weather === 'snow' || seasonOf(p.day ?? 1) === 'winter' ? 'snow' : 'grass',
             wet: Boolean(entry.wet), furnitureId: activeFurn?.instanceId, catalogId: activeFurn?.catalogId,
             ail: !ail || ail.kind === 'shiver' || ail.kind === 'hot' ? undefined : (ail.kind === 'belly' ? 'belly' : sim.ill!.id === 'cold' ? 'sneeze' : 'cough'),
             partner: speaksTo?.targetSimId, tone: speaksTo?.tone, skill: sim.skills.music?.level ?? 1,
@@ -5478,7 +5514,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
           burst: entry.burst && entry.burst.since > 0 ? { kind: entry.burst.kind, u: entry.burst.since / BURST_S } : undefined,
           ail,
           t: water && poolT ? poolT : elapsed,
-          phase: throwPhase ?? water?.phase,
+          phase: throwPhase ?? water?.phase ?? (sim.currentAction?.snow ? Math.min(1, sim.currentAction.elapsedSec / sim.currentAction.durationSec) : undefined),
           umbrella,
           seed: simIdx * 1.37,
           scale: simHeightScale,

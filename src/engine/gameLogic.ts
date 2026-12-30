@@ -8,6 +8,7 @@ import { dishCost, ownFor } from './pantry';
 import { eatServedAction, foodStep, freePlates, leftoverActions, oldestLeftover, pickDish, storeMeal } from './food';
 import { findsStep } from './finds';
 import { weatherStep } from './weather';
+import { snowStep } from './snow';
 import { lakeStep, offeredNow } from './lake';
 import { outOfWater } from './swimming';
 import { crowdStep, sameRoom, talkSpot, together } from './company';
@@ -1966,7 +1967,7 @@ function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   const res = toddlersSpeak(prev, stepWorld(prev, realDtSec));
   if (res.state === prev) return res;
   const dt = gameMinutesFor(realDtSec, prev.speed);
-  const out = privacyStep(prev, businessStep(prev, bedStep(prev, weatherStep(prev, lakeStep(prev, findsStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, habitsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt), dt), dt), dt)), dt));
+  const out = privacyStep(prev, businessStep(prev, bedStep(prev, weatherStep(prev, snowStep(prev, lakeStep(prev, findsStep(prev, foodStep(prev, healthStep(prev, adoptionStep(prev, petsStep(prev, partyStep(prev, teenStep(prev, townLifeStep(prev, dailyLifeStep(prev, skillsStep(prev, habitsStep(prev, characterStep(prev, homeCareStep(prev, res, dt), dt), dt), dt), dt), dt), dt), dt), dt)), dt), dt), dt), dt), dt), dt)), dt));
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   // What burnt down or was stolen takes along what stood on it
   const house = out.state.house.furniture === prev.house.furniture ? out.state.house : withDecor(out.state.house);

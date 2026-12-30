@@ -235,6 +235,8 @@ export type Kind = string;
 const BY_ID: Array<[RegExp, Kind]> = [
   [/^snowball/, 'snowball'],
   [/^waterball/, 'waterball'],
+  [/^snowman/, 'snowbuild'],
+  [/^snowangel/, 'snowangel'],
   [/^puddle/, 'jump'],
   [/^party_dance/, 'dance'],
   [/^party_waltz/, 'slowdance'],
@@ -1066,6 +1068,34 @@ const MOVES: Record<Kind, Move> = {
     hand(p, 1, 0.08, y + 0.1 + 0.05 * dig, 0.42 + 0.04 * cos(m.t * 3.6));
     hand(p, 0, -0.14, y + 0.05, 0.4 + 0.02 * dig);
     p.headPitch = 0.22;
+  },
+  snowbuild(p, m) {
+    // First on the knee by the big ball, then on the feet for the rest; `phase` says how far it has got
+    const u = m.phase ?? 0;
+    const beat = m.t * 5;
+    if (u < 0.32) kneeling(p, m, 0.45);
+    else {
+      stand(p, m, true);
+      p.lean = u < 0.6 ? 0.34 : 0.16;
+    }
+    const low = u < 0.32 ? floorY(p, m) : 0;
+    const y = (u < 0.32 ? 0.16 + 0.26 * (u / 0.32) : u < 0.6 ? 0.72 : 0.98) / m.scale + low;
+    const z = min(0.5, (u < 0.32 ? 0.42 : 0.5) / m.scale);
+    // Pats it from both sides in turn
+    sides.forEach((s, i) => hand(p, i as 0 | 1, s * (0.13 + 0.05 * max(0, sin(beat + i * PI))), min(y, 1.45) + 0.05 * sin(beat * 0.5 + i), z));
+    p.headPitch = 0.16;
+    p.rate = 14;
+  },
+  snowangel(p, m) {
+    // On the back (the viewport tips it over): arms and legs sweep the snow aside
+    const u = 0.5 - 0.5 * cos(m.t * 3);
+    sides.forEach((s, i) => {
+      setArm(p, i as 0 | 1, 0, 0.35 + 1.9 * u, 0.04);
+      p.legs[i].z = s * (0.03 + 0.36 * u);
+      p.legs[i].foot = 0.35;
+    });
+    p.headRoll = 0.06 * sin(m.t * 0.9);
+    p.rate = 14;
   },
   petting(p, m) {
     kneeling(p, m, 0.42);

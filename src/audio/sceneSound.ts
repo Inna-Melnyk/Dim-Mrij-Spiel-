@@ -104,6 +104,8 @@ const BEATS: Record<string, [name: string, every: number, vary: number, gain: nu
   wipe: ['scrub', 0.55, 0.1, 0.55],
   repair: ['hammer', 0.62, 0.7, 0.75],
   garden: ['dig', 1.5, 0.6, 0.8],
+  snowbuild: ['brush', 0.62, 0.3, 0.7],
+  snowangel: ['brush', 1.05, 0.1, 0.8],
   trim: ['chop', 0.7, 0.4, 0.3],
   eat: ['munch', 0.95, 1.2, 0.7],
   snack: ['munch', 0.7, 0.8, 0.7],
