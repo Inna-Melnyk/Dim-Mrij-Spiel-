@@ -9,6 +9,7 @@ import { eatServedAction, foodStep, freePlates, leftoverActions, oldestLeftover,
 import { findsStep } from './finds';
 import { weatherStep } from './weather';
 import { lakeStep, offeredNow } from './lake';
+import { crowdStep, sameRoom, talkSpot, together } from './company';
 import { facesTaken, hasWall, isTv, isWallThing, shareCell } from './layers';
 import { meetsWall, mendHouse } from './placement';
 import { renewVilla } from './villa';
@@ -1504,14 +1505,13 @@ export function prepareActionStart(
       tx = spot.x;
       tz = spot.z;
     }
-  } else if (action.socialPayload && allSims) {
-    const partner = allSims.find((o) => o.id === action.socialPayload!.targetSimId);
+  } else if ((action.socialPayload || action.hobbyKind === 'help_homework') && allSims) {
+    const partner = allSims.find((o) => o.id === (action.socialPayload?.targetSimId ?? action.targetSimId));
     if (partner) {
-      const pdx = sim.x - partner.x;
-      const pdz = sim.z - partner.z;
-      const pdist = Math.hypot(pdx, pdz) || 1;
-      tx = clampLotX(partner.x + (pdx / pdist) * 0.85, 0.7);
-      tz = clampLotZ(partner.z + (pdz / pdist) * 0.85, 0.7);
+      const at = talkSpot(house, sim, partner, allSims);
+      if (!at) return refuse(`${partner.name.split(' ')[0]}: не підійти`);
+      tx = at.x;
+      tz = at.z;
     }
   }
 
@@ -1958,7 +1958,8 @@ function stepPlace(input: GameState, realDtSec: number): SimulationStepResult {
   const old = new Map(prev.sims.map((x) => [x.id, x]));
   // What burnt down or was stolen takes along what stood on it
   const house = out.state.house.furniture === prev.house.furniture ? out.state.house : withDecor(out.state.house);
-  return { ...out, state: { ...out.state, house, sims: out.state.sims.map((x) => genderSim(x, old.get(x.id))) } };
+  const spread = crowdStep(getActiveHouse(out.state), out.state);
+  return { ...out, state: { ...spread, house, sims: spread.sims.map((x) => genderSim(x, old.get(x.id))) } };
 }
 
 function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
@@ -2173,19 +2174,17 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       if (!partner) {
         advanceToNextQueued();
       } else {
-        const pdx = x - partner.x;
-        const pdz = z - partner.z;
-        const pdist = Math.hypot(pdx, pdz);
-        if (pdist > 1.15) {
-          const nx = pdx / (pdist || 1);
-          const nz = pdz / (pdist || 1);
-          const nextTx = clampLotX(partner.x + nx * 0.85, 0.7);
-          const nextTz = clampLotZ(partner.z + nz * 0.85, 0.7);
-          if (Math.hypot(nextTx - targetX, nextTz - targetZ) > 0.6) {
-            targetX = nextTx;
-            targetZ = nextTz;
+        // Somebody on the way is met where they are going
+        const goal = partner.path?.length ? { x: partner.targetX, z: partner.targetZ } : partner;
+        if (!together(navHouse, path.length ? { x: targetX, z: targetZ } : { x, z }, goal)) {
+          // Left the room in the middle of it: the conversation is over. Before it began one goes after them
+          const over = currentAction.elapsedSec > 0 && !sameRoom(navHouse, { x, z }, partner);
+          const at = over ? null : talkSpot(navHouse, { ...sim, x, z, path }, partner, prev.sims);
+          if (at) {
+            targetX = at.x;
+            targetZ = at.z;
             path = findPathWorld(navHouse, x, z, targetX, targetZ);
-          }
+          } else advanceToNextQueued();
         }
       }
     }
@@ -2264,6 +2263,8 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
         // engine/privacy.ts lets them go on
       } else if (currentAction.isWalkOnly) {
         advanceToNextQueued();
+      } else if (currentAction.elapsedSec === 0 && currentAction.socialPayload && prev.sims.some((o) => o.id === currentAction!.socialPayload!.targetSimId && o.path?.length)) {
+        // They are just coming: nobody talks to somebody who walks past
       } else if (waitsForOther(sim, currentAction, prev.sims)) {
         if (currentAction.lookAt) rotationY = Math.atan2(currentAction.lookAt.x - x, currentAction.lookAt.z - z);
       } else {
@@ -3485,7 +3486,8 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
       }
     } else if (!isWalkingNow && !currentAction && actionQueue.length > 0) {
       advanceToNextQueued();
-    } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny && !sim.isDaycareTeacher && !sim.isDoctor && !sim.isBurglar && !sim.customer && sim.venueRole !== 'staff') {
+    } else if (!isWalkingNow && !currentAction && canWalkFreely && !sim.isNanny && !sim.isDaycareTeacher && !sim.isDoctor && !sim.isBurglar && !sim.customer && sim.venueRole !== 'staff' && !prev.sims.some((o) => o.currentAction?.elapsedSec && o.currentAction.socialPayload?.targetSimId === sim.id)) {
+      // (Whoever is being talked to stays and listens)
       const inOrder = isVisiting ? navHouse : usableHouse(prev, navHouse);
       // Without stairs the other floor might as well not exist
       let within: HouseLayout | undefined;
@@ -3539,6 +3541,7 @@ function stepWorld(prev: GameState, realDtSec: number): SimulationStepResult {
           },
         };
         const prep = prepareActionStart({ ...sim, x, z }, chatAct, navHouse, prev.sims);
+        if (prep.action.id.startsWith('unreachable_')) return;
         currentAction = prep.action;
         targetX = prep.targetX;
         targetZ = prep.targetZ;

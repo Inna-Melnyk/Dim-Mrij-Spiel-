@@ -2,21 +2,67 @@ import React, { useState } from 'react';
 import { COLLECTIONS, FIND_MAP, FINDS, RARITY } from '../data/finds';
 import { PRODUCE } from '../data/produce';
 import { MEAL_RECIPES } from '../data/recipes';
+import { canLearn } from '../engine/ageRules';
+import { ensureSchoolProgress, SCHOOL_PROJECTS } from '../engine/lifecycle';
+import { isPupil } from '../engine/school';
 import { bagItems, findsHere, inBag, sparesWorth } from '../engine/finds';
 import { kgText } from '../engine/lake';
 import { cropPrice, produceIn } from '../engine/pantry';
-import type { CropTypeId, GameState } from '../types/game';
+import type { CropTypeId, GameState, SchoolProjectKind, SimCharacter } from '../types/game';
 import { FurnitureThumb } from '../ui/build/CatalogTile';
 
 interface Props {
   state: GameState;
+  onHomework: (simId: string) => void;
+  onProject: (simId: string, kind: SchoolProjectKind) => void;
   onSell: (item: string) => void;
   onSellSpares: () => void;
   onSellCrop: (crop: CropTypeId) => void;
 }
 
+/** A pupil's notebook and project: tapped here, they sit down at their desk with it */
+const Schoolbag: React.FC<{ sim: SimCharacter; onHomework: () => void; onProject: (kind: SchoolProjectKind) => void }> = ({ sim, onHomework, onProject }) => {
+  const [choosing, setChoosing] = useState(false);
+  const sc = ensureSchoolProgress(sim);
+  const done = Boolean(sc.homeworkReady);
+  const project = SCHOOL_PROJECTS.find((p) => p.id === sc.projectKind);
+  const ready = Boolean(project) && sc.projectProgress >= 100;
+  const row = 'hud-press w-full min-h-[52px] px-2.5 rounded-xl bg-white/8 flex items-center gap-2.5 text-left cursor-pointer disabled:opacity-60 disabled:cursor-default';
+  return (
+    <section>
+      <h3 className="mb-1.5 px-0.5 text-[14px] font-extrabold">🎒 Шкільне: {sim.name.split(' ')[0]}</h3>
+      <div className="space-y-1.5">
+        <button type="button" disabled={done} onClick={onHomework} className={row}>
+          <span className="w-8 text-center text-[22px]" aria-hidden>📘</span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px] font-extrabold">Зошит</span>
+            <span className="block text-[12px] text-slate-300">{done ? 'Уроки зроблено, здасть у школі' : 'Зробити домашнє завдання'}</span>
+          </span>
+          {done && <span className="text-emerald-300 font-extrabold" aria-hidden>✓</span>}
+        </button>
+        <button type="button" disabled={ready} aria-expanded={project ? undefined : choosing} onClick={() => (project ? onProject(project.id) : setChoosing(!choosing))} className={row}>
+          <span className="w-8 text-center text-[22px]" aria-hidden>{project?.icon ?? '🧪'}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px] font-extrabold">Проєкт{project ? `: ${project.label}` : ''}</span>
+            <span className="block text-[12px] text-slate-300">{ready ? 'Готовий, здасть у школі' : project ? `Зроблено ${sc.projectProgress}% · продовжити` : 'Обрати тему й почати'}</span>
+          </span>
+        </button>
+        {choosing && !project && (
+          <div className="grid grid-cols-2 gap-1.5">
+            {SCHOOL_PROJECTS.filter((p) => canLearn(sim, p.skill)).map((p) => (
+              <button key={p.id} type="button" onClick={() => onProject(p.id)} className="hud-press min-h-[44px] px-2.5 rounded-xl bg-sky-400/20 text-[12px] font-bold text-left cursor-pointer">
+                {p.icon} {p.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+};
+
 /** The family's bag and the album of everything it has ever found */
-export const CollectionsPage: React.FC<Props> = ({ state, onSell, onSellSpares, onSellCrop }) => {
+export const CollectionsPage: React.FC<Props> = ({ state, onHomework, onProject, onSell, onSellSpares, onSellCrop }) => {
   const [open, setOpen] = useState<string | null>(null);
   const album = state.album ?? [];
   const spares = sparesWorth(state);
@@ -26,6 +72,9 @@ export const CollectionsPage: React.FC<Props> = ({ state, onSell, onSellSpares, 
 
   return (
     <div className="space-y-4">
+      {state.sims.filter(isPupil).map((s) => (
+        <Schoolbag key={s.id} sim={s} onHomework={() => onHomework(s.id)} onProject={(kind) => onProject(s.id, kind)} />
+      ))}
       <div className="rounded-xl bg-white/5 p-3">
         <div className="text-[14px] font-extrabold">{count ? `Знахідок у сумці: ${count}` : 'Знахідок у сумці немає'}</div>
         <p className="mt-0.5 text-[12px] leading-snug text-slate-300">

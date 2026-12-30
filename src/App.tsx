@@ -113,6 +113,7 @@ import { edgesTaken } from './engine/placement';
 import { bites, fishToFry, fryAction, offeredNow } from './engine/lake';
 import { teenFamilyNodes, teenNodes, type TeenMenuActions } from './ui/teenMenu';
 import { decideAsk, pendingAsk, startTrip, unground } from './engine/teen';
+import { desksOf, STUDY_DESK_IDS } from './engine/notebooks';
 import { ageAllows, canCode, canLearn } from './engine/ageRules';
 import { LEVEL_NOW, openSpot, TODDLER_TOPICS, toddlerMay, type ToddlerTopic } from './engine/toddler';
 import { answerInvitation, atFeast, greetHost, invitationNow, leaveFriend, visitFriend, visitProblem } from './engine/neighbours';
@@ -315,7 +316,9 @@ import {
 } from './types/game';
 
 interface ContextMenuState {
-  kind: 'furniture' | 'sim' | 'self' | 'pet' | 'picture' | 'passer';
+  kind: 'furniture' | 'sim' | 'self' | 'pet' | 'picture' | 'passer' | 'notebook';
+  /** The dish on the table was tapped, not the table */
+  onMeal?: boolean;
   passerId?: string;
   passerZ?: number;
   pictureId?: string;
@@ -1561,6 +1564,13 @@ export default function App() {
     if (!art) return;
     soundEngine.playTap();
     setContextMenu({ kind: 'picture', pictureId: id, title: `«${art.title}»`, subtitle: '', screenX, screenY });
+  };
+
+  const handleNotebookClick = (simId: string, screenX: number, screenY: number) => {
+    const owner = state.sims.find((s) => s.id === simId);
+    if (!owner) return;
+    soundEngine.playTap();
+    setContextMenu({ kind: 'notebook', targetSimId: simId, title: `Зошит: ${owner.name.split(' ')[0]}`, subtitle: '', screenX, screenY });
   };
 
   const handleClearEasel = (furnitureId: string) => {
@@ -3137,7 +3147,7 @@ export default function App() {
 
   // Click furniture in scene
   const handleFurnitureClick = useCallback(
-    (instanceId: string, screenX: number, screenY: number) => {
+    (instanceId: string, screenX: number, screenY: number, onMeal = false) => {
       const curHouse = getActiveHouse(stateRef.current);
       const placed = curHouse.furniture.find((f) => f.instanceId === instanceId);
       if (!placed) return;
@@ -3157,7 +3167,8 @@ export default function App() {
         if (blockedWhileAway(stateRef.current.selectedSimId)) return;
         setContextMenu({
           kind: 'furniture',
-          title: item.name,
+          onMeal,
+          title: onMeal && placed.servedMeal ? placed.servedMeal.dishName : item.name,
           subtitle: item.description,
           screenX,
           screenY,
@@ -3979,12 +3990,13 @@ export default function App() {
       return;
     }
     const house = getActiveHouse(cur);
-    const studyIds = ['school_desk', 'desk_double', 'desk_corner', 'desk_simple', 'desk_computer', 'dining_table', 'dining_table_long', 'cafe_table'];
     const desk =
-      (preferredFurnId ? house.furniture.find((f) => f.instanceId === preferredFurnId) : undefined) ??
-      house.furniture.find((f) => f.catalogId === 'school_desk') ??
-      house.furniture.find((f) => studyIds.includes(f.catalogId) && (canCode(sim) || f.catalogId !== 'desk_computer'));
-    const spot = desk ? getInteractionSpot(desk, house, sim.x, sim.z) : { x: sim.x, z: sim.z };
+      (preferredFurnId ? house.furniture.find((f) => f.instanceId === preferredFurnId) : undefined) ?? desksOf(house, cur.sims).get(sim.id)?.desk;
+    if (!desk) {
+      pushToast('Потрібен письмовий стіл', 'Уроки роблять за письмовим столом або партою: поставте його в режимі будівництва', 'warning');
+      return;
+    }
+    const spot = getInteractionSpot(desk, house, sim.x, sim.z);
     soundEngine.playTap();
     enqueueForSim(
       simId,
@@ -3992,7 +4004,7 @@ export default function App() {
         {
           id: `do_homework_${Date.now()}`,
           label: 'Домашнє завдання',
-          furnitureId: desk?.instanceId,
+          furnitureId: desk.instanceId,
           targetX: spot.x,
           targetZ: spot.z,
           durationSec: 45,
@@ -4024,12 +4036,13 @@ export default function App() {
       return;
     }
     const house = getActiveHouse(cur);
-    const studyIds = ['school_desk', 'desk_double', 'desk_corner', 'desk_simple', 'desk_computer', 'dining_table', 'dining_table_long', 'cafe_table'];
     const desk =
-      (preferredFurnId ? house.furniture.find((f) => f.instanceId === preferredFurnId) : undefined) ??
-      house.furniture.find((f) => f.catalogId === 'school_desk') ??
-      house.furniture.find((f) => studyIds.includes(f.catalogId) && (canCode(sim) || f.catalogId !== 'desk_computer'));
-    const spot = desk ? getInteractionSpot(desk, house, sim.x, sim.z) : { x: sim.x, z: sim.z };
+      (preferredFurnId ? house.furniture.find((f) => f.instanceId === preferredFurnId) : undefined) ?? desksOf(house, cur.sims).get(sim.id)?.desk;
+    if (!desk) {
+      pushToast('Потрібен письмовий стіл', 'Уроки роблять за письмовим столом або партою: поставте його в режимі будівництва', 'warning');
+      return;
+    }
+    const spot = getInteractionSpot(desk, house, sim.x, sim.z);
     soundEngine.playTap();
     const label = `Проєкт: ${proj.label}`;
     enqueueForSim(
@@ -4038,7 +4051,7 @@ export default function App() {
         {
           id: `school_project_${Date.now()}`,
           label,
-          furnitureId: desk?.instanceId,
+          furnitureId: desk.instanceId,
           targetX: spot.x,
           targetZ: spot.z,
           durationSec: 65,
@@ -5164,6 +5177,7 @@ export default function App() {
         hanging={state.visitingFriendId ? null : hanging}
         onHangAt={handleHangAt}
         onPictureClick={handlePictureClick}
+        onNotebookClick={state.visitingFriendId ? undefined : handleNotebookClick}
         sims={state.sims}
         selectedSimId={state.selectedSimId}
         day={state.day}
@@ -5333,6 +5347,7 @@ export default function App() {
           contextMenu.kind === 'sim' && contextMenu.targetSimId
             ? state.sims.find((s) => s.id === contextMenu.targetSimId)
             : undefined;
+        const liveNotebookOwner = contextMenu.kind === 'notebook' ? state.sims.find((s) => s.id === contextMenu.targetSimId) : undefined;
         const liveRel =
           liveTargetSim && activeSim
             ? getRelationship(state.relationships, activeSim.id, liveTargetSim.id)
@@ -5433,6 +5448,36 @@ export default function App() {
         };
         const sortedInteractions = (list: FurnitureInteraction[]) =>
           list.filter((ia) => !activeSim || !liveFurn || (ageAllows(activeSim, liveFurn.catalogId, ia.id) && offeredNow(liveFurn.catalogId, ia.id, state.day))).sort((a, b) => interactionGroup(a) - interactionGroup(b));
+
+        /** What is in a pupil's notebook: today's homework and the project */
+        const schoolworkNodes = (pupil: SimCharacter, deskId?: string): PieNode[] => {
+          const sc = ensureSchoolProgress(pupil);
+          return [
+            {
+              id: 'furn_do_homework',
+              label: 'Домашнє завдання',
+              hint: sc.homeworkReady ? 'Готове ✓' : `Оцінка ${sc.grade}`,
+              icon: '📘',
+              tone: 'skill',
+              onSelect: () => handleDoHomework(pupil.id, deskId),
+            },
+            {
+              id: 'furn_school_project',
+              label: 'Шкільний проєкт…',
+              hint: sc.projectKind ? `${sc.projectProgress}%` : '+Оцінка',
+              icon: '🧪',
+              tone: 'skill',
+              children: SCHOOL_PROJECTS.map((p) => ({
+                id: `proj_${p.id}`,
+                label: `${p.icon} ${p.label}`,
+                hint: sc.projectKind === p.id ? `${sc.projectProgress}%` : '+50%',
+                tone: 'skill' as PieTone,
+                locked: canLearn(pupil, p.skill) ? undefined : 'Старша школа',
+                onSelect: () => handleWorkSchoolProject(pupil.id, p.id, deskId),
+              })),
+            },
+          ];
+        };
 
         const trouble = contextMenu.kind === 'furniture' && liveFurn ? outOfOrder(state, liveFurn) : null;
         const due = visiting ? 0 : billDue(state);
@@ -5535,6 +5580,49 @@ export default function App() {
                 onSelect: () => order(orderActions(venueId, o, activeSim, activeHouse, state.sims)),
               });
           }
+        } else if (contextMenu.onMeal && activeSim && liveFurn?.servedMeal && liveFurn.servedMeal.servingsLeft > 0) {
+          // The food has its own menu: tapped on the dish, not on the table
+          if (liveFurn.servedMeal.isBirthdayCake) {
+            const curStage = getSimAgeGroup(activeSim);
+            const nextSt = getNextAgeStage(curStage);
+            info = liveFurn.servedMeal.candlesLit
+              ? `Святковий торт · свічки горять`
+              : `Святковий торт · ${liveFurn.servedMeal.servingsLeft} порц.`;
+            infoColor = '#fcd34d';
+            if (liveFurn.servedMeal.candlesLit) {
+              nodes.push({
+                id: 'blow_candles',
+                label: 'Задути свічки',
+                hint: nextSt ? `→ ${AGE_STAGE_META[nextSt].label}` : 'Ювілей',
+                icon: '🎂',
+                tone: 'skill',
+                title: nextSt
+                  ? `Святкувати день народження та перейти на етап «${AGE_STAGE_META[nextSt].label}»`
+                  : 'Загадати бажання та задути свічки',
+                onSelect: () => handleBlowCandlesOnTable(liveFurn.instanceId),
+              });
+            } else {
+              nodes.push({
+                id: 'relight_candles',
+                label: 'Запалити свічки',
+                hint: 'День народження',
+                icon: '🎂',
+                onSelect: () => handleRelightCandlesOnTable(liveFurn.instanceId),
+              });
+            }
+          } else if (liveFurn.servedMeal.spoiled) {
+            info = `Зіпсувалося: ${liveFurn.servedMeal.dishName}`;
+            infoColor = '#a3b18a';
+          }
+          const small = getSimAgeGroup(activeSim) === 'toddler';
+          if (!liveFurn.servedMeal.candlesLit || !liveFurn.servedMeal.isBirthdayCake)
+            nodes.push(
+              ...servedNodes(state, liveFurn, {
+                eat: () => handleEatServedMeal(liveFurn.instanceId),
+                call: (who) => handleCallToTable(liveFurn.instanceId, who),
+                clear: () => handleClearServedMeal(liveFurn.instanceId),
+              }).filter((n) => !small || n.id === 'eat_served')
+            );
         } else if (
           contextMenu.kind === 'furniture' &&
           liveFurn &&
@@ -5585,51 +5673,6 @@ export default function App() {
                 handleOpenDrawer('bag');
               },
             });
-
-          // A served plate or birthday cake goes first
-          if (liveFurn.servedMeal && liveFurn.servedMeal.servingsLeft > 0) {
-            if (liveFurn.servedMeal.isBirthdayCake) {
-              const curStage = getSimAgeGroup(activeSim);
-              const nextSt = getNextAgeStage(curStage);
-              info = liveFurn.servedMeal.candlesLit
-                ? `Святковий торт · свічки горять`
-                : `Святковий торт · ${liveFurn.servedMeal.servingsLeft} порц.`;
-              infoColor = '#fcd34d';
-              if (liveFurn.servedMeal.candlesLit) {
-                nodes.push({
-                  id: 'blow_candles',
-                  label: 'Задути свічки',
-                  hint: nextSt ? `→ ${AGE_STAGE_META[nextSt].label}` : 'Ювілей',
-                  icon: '🎂',
-                  tone: 'skill',
-                  title: nextSt
-                    ? `Святкувати день народження та перейти на етап «${AGE_STAGE_META[nextSt].label}»`
-                    : 'Загадати бажання та задути свічки',
-                  onSelect: () => handleBlowCandlesOnTable(fid),
-                });
-              } else {
-                nodes.push({
-                  id: 'relight_candles',
-                  label: 'Запалити свічки',
-                  hint: 'День народження',
-                  icon: '🎂',
-                  onSelect: () => handleRelightCandlesOnTable(fid),
-                });
-              }
-            } else if (liveFurn.servedMeal.spoiled) {
-              info = `Зіпсувалося: ${liveFurn.servedMeal.dishName}`;
-              infoColor = '#a3b18a';
-            }
-            const small = getSimAgeGroup(activeSim) === 'toddler';
-            if (!liveFurn.servedMeal.candlesLit || !liveFurn.servedMeal.isBirthdayCake)
-              nodes.push(
-                ...servedNodes(state, liveFurn, {
-                  eat: () => handleEatServedMeal(fid),
-                  call: (who) => handleCallToTable(fid, who),
-                  clear: () => handleClearServedMeal(fid),
-                }).filter((n) => !small || n.id === 'eat_served')
-              );
-          }
 
           if (liveItem.isEasel) {
             const es = liveFurn.easelState;
@@ -6082,51 +6125,11 @@ export default function App() {
             }
           }
 
-          // School study desk & dining/office tables: Homework & School Projects for Children & Teens!
-          const STUDY_FURN_IDS = [
-            'school_desk',
-            'desk_simple',
-            'desk_double',
-            'desk_corner',
-            'desk_computer',
-            'dining_table',
-            'dining_table_long',
-            'cafe_table',
-            'bookshelf_tall',
-          ];
-          if (STUDY_FURN_IDS.includes(liveFurn.catalogId) && !visiting && activeSim && (!liveItem.isComputer || canCode(activeSim))) {
+          // Homework and projects are done at a writing desk
+          if (STUDY_DESK_IDS.includes(liveFurn.catalogId) && !visiting && activeSim && (!liveItem.isComputer || canCode(activeSim))) {
             const activeSt = getSimAgeGroup(activeSim);
             if (activeSt === 'child' || activeSt === 'teen') {
-              const sc = ensureSchoolProgress(activeSim);
-              const hwDone = Boolean(sc.homeworkReady);
-              nodes.unshift(
-                {
-                  id: 'furn_do_homework',
-                  label: hwDone ? 'Повторити домашнє завдання' : 'Виконати домашнє завдання',
-                  hint: hwDone ? 'ДЗ готове ✓' : `Оцінка ${sc.grade}`,
-                  icon: '📘',
-                  tone: 'skill',
-                  onSelect: () => handleDoHomework(activeSim.id, fid),
-                },
-                {
-                  id: 'furn_school_project',
-                  label: 'Шкільний проєкт…',
-                  hint: sc.projectKind ? `${sc.projectProgress}%` : '+Оцінка',
-                  icon: '🧪',
-                  tone: 'skill',
-                  children: SCHOOL_PROJECTS.map((p) => {
-                    const isCur = sc.projectKind === p.id;
-                    return {
-                      id: `proj_${p.id}`,
-                      label: `${p.icon} ${p.label}`,
-                      hint: isCur ? `${sc.projectProgress}%` : '+50%',
-                      tone: 'skill' as PieTone,
-                      locked: canLearn(activeSim, p.skill) ? undefined : 'Старша школа',
-                      onSelect: () => handleWorkSchoolProject(activeSim.id, p.id, fid),
-                    };
-                  }),
-                }
-              );
+              nodes.unshift(...schoolworkNodes(activeSim, fid));
             } else if (
               ['school_desk', 'desk_double'].includes(liveFurn.catalogId) &&
               (activeSt === 'young_adult' || activeSt === 'adult' || activeSt === 'elder')
@@ -6260,9 +6263,7 @@ export default function App() {
                 : 'Дії для себе';
 
             if ((selfStage === 'child' || selfStage === 'teen') && !activeSim.isVisitor) {
-              const sc = ensureSchoolProgress(activeSim);
               const sched = selfStage === 'teen' ? SCHOOL_SCHEDULES.teen : SCHOOL_SCHEDULES.child;
-              const hwDone = Boolean(sc.homeworkReady);
               nodes.push(
                 {
                   id: 'self_go_school',
@@ -6272,29 +6273,7 @@ export default function App() {
                   tone: 'skill',
                   onSelect: () => handleGoToSchool(activeSim.id),
                 },
-                {
-                  id: 'self_do_homework',
-                  label: 'Домашнє завдання',
-                  hint: hwDone ? 'Готово ✓' : `Оцінка ${sc.grade}`,
-                  icon: '📘',
-                  tone: 'skill',
-                  onSelect: () => handleDoHomework(activeSim.id),
-                },
-                {
-                  id: 'self_school_project',
-                  label: 'Шкільний проєкт…',
-                  hint: sc.projectKind ? `${sc.projectProgress}%` : '+50%',
-                  icon: '🧪',
-                  tone: 'skill',
-                  children: SCHOOL_PROJECTS.map((p) => ({
-                    id: `self_proj_${p.id}`,
-                    label: `${p.icon} ${p.label}`,
-                    hint: sc.projectKind === p.id ? `${sc.projectProgress}%` : '+50%',
-                    tone: 'skill' as PieTone,
-                    locked: canLearn(activeSim, p.skill) ? undefined : 'Старша школа',
-                    onSelect: () => handleWorkSchoolProject(activeSim.id, p.id),
-                  })),
-                }
+                ...schoolworkNodes(activeSim)
               );
               if (selfStage === 'teen') {
                 if (!visiting) nodes.push(...teenNodes(state, activeSim, teenActions));
@@ -6358,6 +6337,15 @@ export default function App() {
           }
         }
 
+        const pupil = contextMenu.kind === 'notebook' ? liveNotebookOwner : undefined;
+        if (pupil && activeSim) {
+          const sc = ensureSchoolProgress(pupil);
+          const grown = ['young_adult', 'adult', 'elder'].includes(getSimAgeGroup(activeSim));
+          info = sc.homeworkReady ? 'Уроки зроблено' : 'Уроки ще не зроблено';
+          nodes.push(...schoolworkNodes(pupil));
+          if (grown && !sc.homeworkReady)
+            nodes.push({ id: 'note_help', label: 'Допомогти з уроками', icon: '📚', tone: 'skill', onSelect: () => handleHelpWithHomework(pupil.id) });
+        }
         const picture = contextMenu.kind === 'picture' ? state.house.pictures?.find((p) => p.id === contextMenu.pictureId) : undefined;
         if (picture) {
           const from = { pictureId: picture.id };
@@ -7016,6 +7004,8 @@ export default function App() {
           onPlanEvent={handlePlanEvent}
           onCancelEvent={handleCancelEvent}
           onPayBill={handlePayBill}
+          onHomework={(id) => handleDoHomework(id)}
+          onProject={(id, kind) => handleWorkSchoolProject(id, kind)}
           onSellFind={(item) => {
             soundEngine.playSell();
             setState((prev) => sellFind(prev, item));
