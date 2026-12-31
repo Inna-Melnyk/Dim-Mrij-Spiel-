@@ -708,8 +708,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     ghostSig: string;
     /** Where the decor in hand would stand on a table */
     hoveredOn?: PlacedFurniture['on'];
-    camSignX: 1 | -1;
-    camSignZ: 1 | -1;
+    /** Outer walls out of the way of the view, by the side of the house they stand on */
+    wallsDown: Record<'n' | 's' | 'w' | 'e', boolean>;
     camTargetPos: THREE.Vector3 | null;
     camTargetLook: THREE.Vector3 | null;
     hoveredCell: { x: number; z: number; wx?: number; wz?: number; face?: string; over?: string } | null;
@@ -732,8 +732,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     wallSig: '',
     wallSigInputs: null,
     ghostSig: '',
-    camSignX: 1,
-    camSignZ: 1,
+    wallsDown: { n: false, s: true, w: false, e: false },
     camTargetPos: null,
     camTargetLook: null,
     hoveredCell: null,
@@ -1892,7 +1891,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       for (const hit of raycaster.intersectObjects([...shown(wallGroup, wallUp), ...(upper.visible ? floorUp.children : [])], true)) {
         // Roof meshes are skipped by wall painting, but they do hide what is inside
         if (hit.object.userData.ignoreWallHit && !hit.object.userData.roofSectionId) continue;
-        if (isShownSolid(hit.object)) return hit.distance;
+        // While building, a pane is a thing of its own: from outside the finger takes the window, not the room behind it
+        if (isShownSolid(hit.object) || (hit.object.userData.openingWallId && propsRef.current.mode === 'build')) return hit.distance;
       }
       return Infinity;
     };
@@ -1914,14 +1914,16 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       return isShownSolid(o) && !(mat && !Array.isArray(mat) && mat.transparent && !mat.depthWrite);
     };
     const _near = new THREE.Vector2();
+    const _onGround = new THREE.Vector3();
     /** Does the finger, as wide as it is, touch the thing itself? */
-    const touches = (thing: THREE.Object3D, px: number): boolean => {
+    const touches = (thing: THREE.Object3D, px: number, throughWalls = false): boolean => {
       const { clientWidth: w, clientHeight: h } = renderer.domElement;
       let found = false;
       for (let i = 0; i < 8 && !found; i++) {
         const a = (i * Math.PI) / 4;
         raycaster.setFromCamera(_near.set(pointer.x + (Math.cos(a) * px * 2) / w, pointer.y + (Math.sin(a) * px * 2) / h), camera);
-        found = raycaster.intersectObject(thing, true).some((hit) => isTouchable(hit.object));
+        const hit = raycaster.intersectObject(thing, true).find((h) => isTouchable(h.object));
+        found = Boolean(hit) && (throughWalls || hit!.distance <= nearestHouseBlocker() + 0.02);
       }
       raycaster.setFromCamera(pointer, camera);
       return found;
@@ -1958,7 +1960,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       let ground: string | null = null;
       const onItsGround = (f?: PlacedFurniture) => {
         if (!f) return true;
-        ground ??= pick(groundPlane) ? `${Math.floor(_vec3A.x)},${Math.floor(_vec3A.z)}` : '-';
+        ground ??= pick(groundPlane) && blockAt > raycaster.ray.origin.distanceTo(_onGround.set(flat(_vec3A.x), _vec3A.y, _vec3A.z)) - 0.1 ? `${Math.floor(_vec3A.x)},${Math.floor(_vec3A.z)}` : '-';
         return cellsOf(f).some((c) => `${c.x},${c.z}` === ground);
       };
       const found =
@@ -2063,11 +2065,14 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     const findWallOpeningHit = (): string | null => {
       const hits = raycaster.intersectObjects(shown(wallGroup, wallUp), true);
       for (const hit of hits) {
+        if (hit.object.userData.ignoreWallHit) continue;
         let cur: THREE.Object3D | null = hit.object;
         while (cur && !cur.userData.openingWallId) cur = cur.parent;
         if (cur?.userData.openingWallId) {
           return cur.userData.openingWallId as string;
         }
+        // A wall in front: the door on the far side of the house is not meant
+        if (isShownSolid(hit.object)) return null;
       }
       return null;
     };
@@ -2272,7 +2277,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
 
         // The picked thing goes along with the first pull
         const holds = p.buildTool.kind === 'furniture' && p.buildTool.catalogId !== 'fence_wood';
-        const onFinger = (o?: THREE.Object3D) => Boolean(o?.visible) && (raycaster.intersectObject(o!, true).length > 0 || touches(o!, 14));
+        const onFinger = (o?: THREE.Object3D) => Boolean(o?.visible) && (raycaster.intersectObject(o!, true).length > 0 || touches(o!, 14, true));
         if (holds && ev.button === 0 && onFinger(ghostGroup)) {
           grab = { pointerId: ev.pointerId, instanceId: '', x: ev.clientX, y: ev.clientY };
           controls.enabled = false;
@@ -3659,16 +3664,20 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
       const houseCz = (houseMinZ + houseMaxZ) / 2;
 
       if (p.wallMode === 'cutaway') {
-        const camDx = camera.position.x - houseCx;
-        const camDz = camera.position.z - houseCz;
-        const hysteresis = 1.15;
-        if (camDx > hysteresis && so.camSignX !== 1) so.camSignX = 1;
-        else if (camDx < -hysteresis && so.camSignX !== -1) so.camSignX = -1;
-        if (camDz > hysteresis && so.camSignZ !== 1) so.camSignZ = 1;
-        else if (camDz < -hysteresis && so.camSignZ !== -1) so.camSignZ = -1;
+        // Only the direction of the view counts, not the place of the camera: moving about and zooming never change
+        // the walls. A wall goes down when it is looked at from outside, and not yet when it is seen along its side
+        const [dx, dz] = [controls.target.x - camera.position.x, controls.target.z - camera.position.z];
+        const len = Math.hypot(dx, dz);
+        if (len > 0.01) {
+          const facing = { n: -dz / len, s: dz / len, w: -dx / len, e: dx / len };
+          for (const side of ['n', 's', 'w', 'e'] as const) {
+            if (facing[side] < -0.42) so.wallsDown[side] = true;
+            else if (facing[side] > -0.34) so.wallsDown[side] = false;
+          }
+        }
       }
 
-      const cutawayQuadKey = p.wallMode === 'cutaway' ? `${so.camSignX},${so.camSignZ}` : 'fixed';
+      const cutawayQuadKey = p.wallMode === 'cutaway' ? JSON.stringify(so.wallsDown) : 'fixed';
       const wallInputsKey = `${up2 ? 2 : 1}|${p.wallMode}|${cutawayQuadKey}|${poolSig}`;
       const wallInputsSame =
         so.wallSigInputs !== null &&
@@ -3868,9 +3877,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
             }
           }
 
-          // Back wall = exterior wall whose outward normal points AWAY from the camera quadrant
           const isBackWall =
-            (outNx !== 0 || outNz !== 0) && outNx * so.camSignX + outNz * so.camSignZ < 0;
+            (outNx !== 0 || outNz !== 0) && !so.wallsDown[outNz ? (outNz < 0 ? 'n' : 's') : outNx < 0 ? 'w' : 'e'];
 
           const height =
             up2 && !segUp
