@@ -375,6 +375,15 @@ export class StaticBatcher {
 
   private look(mesh: THREE.Mesh, vis: boolean) {
     let rec = this.recs.get(mesh);
+    // On no layer at all: a joint of a realistic person (human.ts), never drawn
+    if (mesh.layers.mask === 0) {
+      if (rec) {
+        this.unbake(mesh, rec);
+        this.recs.delete(mesh);
+        mesh.layers.disableAll();
+      }
+      return;
+    }
     const material = mesh.material;
     let changed = 0;
     if (Array.isArray(material)) {

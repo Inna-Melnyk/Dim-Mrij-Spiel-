@@ -2310,6 +2310,7 @@ export function applyPose(rig: SimRig, p: Pose, dt: number, m: { scale: number; 
     [rig.leftArm, rig.leftElbow],
     [rig.rightArm, rig.rightElbow],
   ] as const;
+  rig.reach = [p.hands[0], p.hands[1]].map((h) => (!h ? 0 : h.chest ? 2 : 1)) as SimRig['reach'];
   arms.forEach(([shoulder, elbow], i) => {
     const a = p.arms[i];
     const h = p.hands[i];

@@ -129,6 +129,8 @@ export interface FaceState {
   extras?: Extras;
   jaw: number;
   pink: number;
+  /** How far the lips are open while talking */
+  say: number;
   /** Where the eyes look and when they go somewhere else */
   eye: { x: number; y: number; toX: number; toY: number; next: number };
   clock: number;
@@ -148,6 +150,7 @@ export function applyFace(
     now: { ...LOOKS.happy },
     jaw: 0,
     pink: 0,
+    say: 0,
     eye: { x: 0, y: 0, toX: 0, toY: 0, next: 0 },
     clock: Math.random() * 9,
     browY: rig.leftBrow.position.y,
@@ -182,6 +185,8 @@ export function applyFace(
   n.lids += ((o.tired && !o.asleep ? Math.min(want.lids, 0.7) : want.lids) - n.lids) * k;
 
   const say = o.speaking ?? 0;
+  st.say = say;
+  rig.feels = st;
   const calm = o.speaking === null;
   const jaw = o.asleep ? 0 : Math.max(calm ? ((face && JAW[face]) ?? (o.kind === 'sing' ? 0.45 + 0.4 * Math.sin(t * 5) : 0)) * (face === 'laugh' ? 0.8 + 0.2 * Math.sin(t * 18) : 1) : 0, face === 'chew' ? Math.max(0, Math.sin(t * 7)) * 0.05 : 0);
   st.jaw += (jaw - st.jaw) * (1 - Math.exp(-o.dt * 10));

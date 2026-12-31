@@ -3,6 +3,7 @@ import { isUp } from '../engine/levels';
 import { liftPoint } from './upperFloor';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Pet } from '../types/game';
+import { loadPets, petsReady, PetBody, type PetActId } from './petModel';
 
 interface Rig {
   root: THREE.Group;
@@ -16,9 +17,31 @@ interface Rig {
   z: number;
   rot: number;
   stride: number;
+  /** The animal with fur; until its file is here the simple one is shown */
+  real: PetBody | null;
 }
 
+const lookOf = (pet: Pet) => `${pet.kind}${pet.coat}${pet.mark}${petsReady()}`;
+
 function buildPet(pet: Pet): Rig {
+  const rig = petsReady() ? furryPet(pet) : simplePet(pet);
+  // A generous box to tap on
+  const tap = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.8), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+  tap.position.y = 0.32;
+  rig.root.add(tap);
+  rig.root.userData.petId = pet.id;
+  return rig;
+}
+
+function furryPet(pet: Pet): Rig {
+  const real = new PetBody(pet);
+  const root = new THREE.Group();
+  root.add(real.group);
+  const none = new THREE.Group();
+  return { root, body: none, head: none, legs: [], tail: none, look: lookOf(pet), x: pet.x, z: pet.z, rot: pet.rot, stride: 0, real };
+}
+
+function simplePet(pet: Pet): Rig {
   const dog = pet.kind === 'dog';
   const coat = new THREE.MeshStandardMaterial({ color: pet.coat, roughness: 0.85 });
   const mark = new THREE.MeshStandardMaterial({ color: pet.mark, roughness: 0.85 });
@@ -86,12 +109,7 @@ function buildPet(pet: Pet): Rig {
   put(tail, new THREE.CapsuleGeometry(0.02 * s, len * s, 5, 10).translate(0, (len * s) / 2, 0), coat, 0, 0, 0);
   put(tail, ball(0.024 * s), mark, 0, (len + 0.02) * s, 0);
   body.add(tail);
-  // A generous box to tap on
-  const tap = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.8), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
-  tap.position.y = 0.32;
-  root.add(tap);
-  root.userData.petId = pet.id;
-  return { root, body, head, legs, tail, look: `${pet.kind}${pet.coat}${pet.mark}`, x: pet.x, z: pet.z, rot: pet.rot, stride: 0 };
+  return { root, body, head, legs, tail, look: lookOf(pet), x: pet.x, z: pet.z, rot: pet.rot, stride: 0, real: null };
 }
 
 /** Draws the household's animals and keeps them moving */
@@ -104,11 +122,12 @@ export class PetActors {
   climb: (x: number, z: number) => number = () => 0;
 
   update(pets: Pet[] | undefined, dt: number, elapsed: number) {
+    if (pets?.length) void loadPets();
     const live = new Set<string>();
     for (const [i, pet] of (pets ?? []).entries()) {
       live.add(pet.id);
       let rig = this.rigs.get(pet.id);
-      if (rig && rig.look !== `${pet.kind}${pet.coat}${pet.mark}`) {
+      if (rig && rig.look !== lookOf(pet)) {
         this.drop(pet.id);
         rig = undefined;
       }
@@ -127,6 +146,7 @@ export class PetActors {
     const s = pet.kind === 'dog' ? 1 : 0.78;
     const jump = Math.hypot(pet.x - r.x, pet.z - r.z);
     const k = jump > 3 ? 1 : 1 - Math.exp(-dt * 9);
+    const [oldX, oldZ] = [r.x, r.z];
     r.x += (pet.x - r.x) * k;
     r.z += (pet.z - r.z) * k;
     const turn = Math.atan2(Math.sin(pet.rot - r.rot), Math.cos(pet.rot - r.rot));
@@ -135,7 +155,14 @@ export class PetActors {
     if (isUp(r.x) && !this.upstairs) r.root.visible = false;
     r.root.rotation.y = r.rot;
     const walking = pet.path.length > 0;
-    const act = walking ? 'walk' : (pet.act?.id ?? 'stand');
+    const act: PetActId = walking ? 'walk' : (pet.act?.id ?? 'stand');
+    if (r.real) {
+      if (act === 'trick' && Math.floor(t / 2.2) % Math.max(1, Math.floor(pet.tricks)) === 2) r.root.rotation.y = r.rot + t * 5;
+      // On the cushion, not in it
+      if (act === 'sleep' && pet.act?.furnitureId) r.root.position.y += 0.05;
+      r.real.update(act, dt, t, jump > 3 ? 0 : Math.hypot(r.x - oldX, r.z - oldZ), pet.tricks);
+      return;
+    }
     r.stride += dt * (walking ? 13 : 0);
 
     let y = 0.27 * s;
@@ -213,6 +240,8 @@ export class PetActors {
     const rig = this.rigs.get(id);
     if (!rig) return;
     this.group.remove(rig.root);
+    rig.real?.dispose();
+    if (rig.real) rig.root.remove(rig.real.group);
     rig.root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       o.geometry.dispose();

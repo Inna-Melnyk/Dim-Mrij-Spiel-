@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { SimCharacter } from '../types/game';
 import { buildSimCharacterModel } from './simModel';
+import { isRealistic, whenHumansReady } from './humanData';
 
 /** The members of a family standing side by side; tap one to choose, drag to turn them */
 export class FamilyStage {
@@ -9,6 +10,8 @@ export class FamilyStage {
   private readonly camera = new THREE.PerspectiveCamera(26, 1, 0.1, 60);
   private readonly people = new Map<string, { key: string; root: THREE.Group; feet: number; head: number; size: number }>();
   private focus: 'body' | 'face' = 'body';
+  private shown: SimCharacter[] = [];
+  private readonly forget: () => void;
   private readonly ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly floor: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>;
   private order: string[] = [];
@@ -62,15 +65,19 @@ export class FamilyStage {
     el.addEventListener('pointercancel', this.onCancel);
     this.observer = new ResizeObserver(() => this.draw());
     this.observer.observe(host);
+    this.forget = whenHumansReady(() => {
+      if (this.shown.length) this.setPeople(this.shown, this.selected);
+    });
   }
   private readonly observer: ResizeObserver;
 
   setPeople(sims: SimCharacter[], selected: string): void {
+    this.shown = sims;
     this.order = sims.map((s) => s.id);
     this.selected = selected;
     for (const [id, p] of this.people) if (!this.order.includes(id)) this.drop(id, p.root);
     for (const sim of sims) {
-      const key = JSON.stringify(sim.appearance);
+      const key = JSON.stringify(sim.appearance) + isRealistic(sim.appearance);
       const old = this.people.get(sim.id);
       if (old?.key === key) continue;
       if (old) this.drop(sim.id, old.root);
@@ -84,8 +91,10 @@ export class FamilyStage {
       this.scene.add(root);
       root.updateMatrixWorld(true);
       const feet = new THREE.Box3().setFromObject(rig.root).min.y;
-      const head = rig.headGroup.getWorldPosition(new THREE.Vector3()).y - feet;
-      this.people.set(sim.id, { key, root, feet, head, size: rig.headGroup.getWorldScale(new THREE.Vector3()).y });
+      const tall = rig.bodyGroup.scale.y;
+      const head = (rig.portrait ? rig.portrait.y * tall : rig.headGroup.getWorldPosition(new THREE.Vector3()).y) - feet;
+      const size = rig.portrait ? rig.portrait.size * tall : rig.headGroup.getWorldScale(new THREE.Vector3()).y;
+      this.people.set(sim.id, { key, root, feet, head, size });
     }
     this.draw();
   }
@@ -99,6 +108,7 @@ export class FamilyStage {
 
   dispose(): void {
     cancelAnimationFrame(this.frame);
+    this.forget();
     this.observer.disconnect();
     for (const [id, p] of this.people) this.drop(id, p.root);
     this.floor.geometry.dispose();
