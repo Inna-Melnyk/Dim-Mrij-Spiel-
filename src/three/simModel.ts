@@ -3,8 +3,10 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import type { ShapeKey, SimAppearance } from '../types/game';
 import { addContactShadow, addHitBox, addPart, makeCeramicMat, makeFabricMat, makeMetalMat, makeStandard } from './models';
 import { addHat, addTrimmings, CLOTHES, girdle, patternTexture, Surface } from './simClothes';
-import { mouthGeometry } from './simFace';
+import { mouthGeometry, type FaceState } from './simFace';
 import { addHair, beardGeometry } from './simHair';
+import { addHuman } from './human';
+import { isRealistic } from './humanData';
 
 export interface SimRig {
   root: THREE.Group;
@@ -45,6 +47,14 @@ export interface SimRig {
   heldPlate: THREE.Group;
   heldPlateFood: THREE.Mesh;
   babyBottle: THREE.Group;
+  /** The realistic body that follows these joints (see human.ts) */
+  human?: THREE.Group;
+  /** Which hands have a place to be at right now: 1 in the room, 2 at the own body */
+  reach?: [0 | 1 | 2, 0 | 1 | 2];
+  /** What the face shows right now */
+  feels?: FaceState;
+  /** Middle and size of the face, if it is not that of the older figure */
+  portrait?: { y: number; size: number };
 }
 
 /** What the height slider does to the size */
@@ -758,6 +768,9 @@ export function buildSimCharacterModel(
   addHat(headGroup, hat, hat === 'hat' ? '#0f766e' : appearance.topColor, cloth);
 
   if (glasses !== 'none') {
+    const specs = new THREE.Group();
+    specs.name = 'glasses';
+    headGroup.add(specs);
     const frameMat = makeMetalMat(glasses === 'round' ? '#b98a3e' : '#1e293b', 0.25);
     const lens = new THREE.MeshPhysicalMaterial({ color: '#0b1120', roughness: 0.08, clearcoat: 1, transparent: true, opacity: 0.86 });
     const wide = 0.048 + by('eyeGap', 0.008);
@@ -765,12 +778,12 @@ export function buildSimCharacterModel(
       const rim = new THREE.Mesh(new THREE.TorusGeometry(0.036, glasses === 'round' ? 0.0036 : 0.006, 8, glasses === 'round' ? 28 : 18), frameMat);
       rim.position.set(s * wide, 0.018, 0.15);
       if (glasses !== 'round') rim.scale.set(1.08, 0.82, 1);
-      headGroup.add(rim);
+      specs.add(rim);
       if (glasses === 'sun') {
         const g = new THREE.Mesh(new THREE.CircleGeometry(0.036, 24), lens);
         g.scale.set(1.08, 0.82, 1);
         g.position.copy(rim.position);
-        headGroup.add(g);
+        specs.add(g);
       }
       // From the rim back to the ear
       const from = new THREE.Vector3(s * (wide + 0.036), 0.024, 0.146);
@@ -778,11 +791,11 @@ export function buildSimCharacterModel(
       const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, from.distanceTo(to), 6), frameMat);
       arm.position.copy(from).lerp(to, 0.5);
       arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.sub(from).normalize());
-      headGroup.add(arm);
+      specs.add(arm);
     }
     const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.006, 0.006), frameMat);
     bridge.position.set(0, 0.024, 0.151);
-    headGroup.add(bridge);
+    specs.add(bridge);
   }
 
   const gold = makeMetalMat('#e7b84b', 0.22);
@@ -810,6 +823,7 @@ export function buildSimCharacterModel(
   if (details.includes('flower') && hat === 'none') {
     const petals = cloth('#fb7185');
     const bloom = new THREE.Group();
+    bloom.name = 'flower';
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
       const p = new THREE.Mesh(new THREE.SphereGeometry(0.017, 10, 8), petals);
@@ -890,7 +904,7 @@ export function buildSimCharacterModel(
   addHitBox(root, 0.72, 1.8 * heightScale, 0.72);
   addContactShadow(root, 0.68 * heightScale, 0.68 * heightScale);
 
-  return {
+  const rig: SimRig = {
     root,
     bodyGroup,
     spine,
@@ -934,4 +948,6 @@ export function buildSimCharacterModel(
     heldPlateFood,
     babyBottle,
   };
+  if (isRealistic(appearance)) addHuman(rig, appearance, pregnancyTrimester, { top: topMat, bottom: bottomMat });
+  return rig;
 }

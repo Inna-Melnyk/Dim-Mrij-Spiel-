@@ -106,6 +106,7 @@ import {
 import { CLOTHES } from '../three/simClothes';
 import { dressed, wornSlot } from '../engine/wardrobe';
 import { buildSimCharacterModel, SimRig, tallness } from '../three/simModel';
+import { isRealistic, whenHumansReady } from '../three/humanData';
 import {
   getFloorTextureSet,
   getGrassTextureSet,
@@ -1044,6 +1045,7 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
     scene.add(farWalk);
     const gateVehicles = new GateVehicles(scene);
     const street = new StreetLife(scene, maxAniso);
+    whenHumansReady(() => {});
 
     // The lot fence, gate, mailbox, trash container, trees and lamps are placeable furniture now
     // (see buildLotYard in data/content.ts), so the player can rebuild the yard freely.
@@ -4830,7 +4832,8 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
         const clothes = entry ? changeClothes(entry.clothes, wants, dt) : { on: wants, next: wants, wait: 0 };
         const dress = dressed(sim.appearance, clothes.on);
         const worn = sim.ill ? { ...dress, details: [...(dress.details ?? []), 'sick' as const] } : dress;
-        const sig = `${appearanceSig(worn)}|preg:${pregTrimester}`;
+        // Built anew once the realistic people have arrived
+        const sig = `${appearanceSig(worn)}|preg:${pregTrimester}|${isRealistic(worn)}`;
         if (!entry || entry.sig !== sig) {
           const prevEntry = entry;
           if (entry) {

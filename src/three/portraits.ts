@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SimAppearance } from '../types/game';
 import { buildSimCharacterModel } from './simModel';
+import { isRealistic } from './humanData';
 
 /**
  * Renders head-and-shoulders portraits of the real 3D Sim models into small PNG images.
@@ -44,7 +45,7 @@ function disposeTree(obj: THREE.Object3D) {
 export type PortraitView = 'face' | 'hair' | 'body';
 
 export function portraitKey(appearance: SimAppearance, view: PortraitView = 'face'): string {
-  return view + JSON.stringify({ ...appearance, outfits: undefined });
+  return view + isRealistic(appearance) + JSON.stringify({ ...appearance, outfits: undefined });
 }
 
 function renderPortrait(appearance: SimAppearance, view: PortraitView): string | null {
@@ -66,7 +67,11 @@ function renderPortrait(appearance: SimAppearance, view: PortraitView): string |
 
   const head = new THREE.Vector3();
   rig.headGroup.getWorldPosition(head);
-  const scale = rig.headGroup.getWorldScale(new THREE.Vector3()).y;
+  let scale = rig.headGroup.getWorldScale(new THREE.Vector3()).y;
+  if (rig.portrait) {
+    head.set(0, rig.portrait.y * rig.bodyGroup.scale.y, 0.02);
+    scale = rig.portrait.size * rig.bodyGroup.scale.y;
+  }
   const camera = new THREE.PerspectiveCamera(24, 1, 0.05, 20);
   if (view !== 'face') rig.root.rotation.y = view === 'hair' ? 0.5 : 0.3;
   const target = head.clone().add(new THREE.Vector3(0, -0.06 * scale, 0));

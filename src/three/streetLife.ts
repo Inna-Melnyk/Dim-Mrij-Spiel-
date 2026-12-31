@@ -6,6 +6,7 @@ import type { Pet, SimAppearance, WeatherType } from '../types/game';
 import { buildCar } from './gateVehicles';
 import { PetActors } from './pets';
 import { buildSimCharacterModel, SimRig, tallness } from './simModel';
+import { isRealistic } from './humanData';
 import { applyPose, poseFor, strideOf } from './simMotion';
 import { holdProp } from './simProps';
 
@@ -251,7 +252,7 @@ export class StreetLife {
 
   private person(p: Passer, dir: 1 | -1, x: number, z: number): Walker {
     const appearance = this.frost ? dressed(p.appearance, 'winter') : this.holiday ? dressed(p.appearance, 'party') : p.appearance;
-    const key = JSON.stringify(appearance);
+    const key = JSON.stringify(appearance) + isRealistic(appearance);
     let kept = this.rigs.get(p.id);
     if (kept?.key !== key) {
       if (kept) free(kept.rig.root);

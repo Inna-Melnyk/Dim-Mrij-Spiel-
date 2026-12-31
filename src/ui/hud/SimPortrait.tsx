@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AwayPlace } from '../../engine/gameTime';
 import { Angry, Frown, Heart, LucideIcon, Meh, Smile, Sparkles, Star, UserX, Zap, Briefcase, GraduationCap, MapPin, Baby, Thermometer } from 'lucide-react';
 import { SimAppearance, SimEmotionId } from '../../types/game';
+import { isRealistic, whenHumansReady } from '../../three/humanData';
 import { getCachedPortrait, PortraitView, requestPortrait } from '../../three/portraits';
 
 export const EMOTION_ICON: Record<SimEmotionId, LucideIcon> = {
@@ -19,6 +20,10 @@ export const EMOTION_ICON: Record<SimEmotionId, LucideIcon> = {
 /** Face of the real 3D Sim, rendered once and cached. Falls back to an initial if WebGL is unavailable. */
 export function usePortrait(appearance: SimAppearance, view: PortraitView = 'face'): string | null | undefined {
   const [url, setUrl] = useState<string | null | undefined>(() => getCachedPortrait(appearance, view));
+  // A new picture once the realistic people have arrived
+  const [, arrived] = useState(false);
+  const real = isRealistic(appearance);
+  useEffect(() => whenHumansReady(() => arrived(true)), []);
   useEffect(() => {
     let alive = true;
     const cached = getCachedPortrait(appearance, view);
@@ -38,7 +43,7 @@ export function usePortrait(appearance: SimAppearance, view: PortraitView = 'fac
       alive = false;
       forget();
     };
-  }, [appearance, view]);
+  }, [appearance, view, real]);
   return url;
 }
 
