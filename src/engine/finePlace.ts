@@ -222,6 +222,7 @@ function bulk(house: HouseLayout, id: string, r: Turn, movedId?: string): [numbe
 /** Belongs with its back to a wall */
 const HAS_BACK = /^(sofa_|loveseat|armchair|bed_|baby_crib|wardrobe|kids_wardrobe|dresser|bookshelf|office_shelf|kitchen_(counter|sink|stove|tall|dishwasher)|fridge|microwave_cabinet|coffee_bar|toilet|vanity|double_sink|bath_mirror|tv_console|console_|sideboard|trunk_|living_fireplace|fireplace_hygge|nightstand|desk_|piano_grand|mirror_floor|toy_box|outdoor_bench)/;
 const NO_BACK = /corner|lshape/;
+export const hasBack = (id: string): boolean => HAS_BACK.test(id);
 
 /** Is there a wall (or a window, but no door) all along the back? */
 export function backAtWall(house: HouseLayout, id: string, a: Aim): boolean {

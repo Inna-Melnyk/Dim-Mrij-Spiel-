@@ -1,4 +1,7 @@
 import { isTv } from './layers';
+import { workSpot } from '../data/workSpots';
+import { hasBack } from './finePlace';
+import { workPlace } from './standing';
 import { snowmenOf } from './snowmen';
 import { chairsAt, isTable, underDesk } from './tables';
 import { CATALOG_MAP } from '../data/catalog';
@@ -554,6 +557,8 @@ export function findWalkableInteractionSpot(
     fx: number; // adjacent furniture cell x
     fz: number; // adjacent furniture cell z
     isFront: boolean;
+    /** Something beside it reaches into the place where one would stand */
+    crowded: boolean;
     /** Behind a doorway: outside the room the furniture stands in */
     away: boolean;
     dist: number;
@@ -562,6 +567,8 @@ export function findWalkableInteractionSpot(
   const candidates: Candidate[] = [];
   const seen = new Set<string>();
   // At a corner unit one stands in its corner
+  const { gap } = workSpot(placed.catalogId);
+  const backed = hasBack(placed.catalogId);
   const inside = gapsOf(placed.catalogId, placed.gridX, placed.gridZ, placed.rotation);
 
   {
@@ -585,7 +592,8 @@ export function findWalkableInteractionSpot(
         const refX = fromX ?? placed.gridX + w / 2;
         const refZ = fromZ ?? placed.gridZ + d / 2;
         const dist = Math.hypot(cx + 0.5 - refX, cz + 0.5 - refZ);
-        candidates.push({ cx, cz, fx, fz, isFront, away: crossesDoor(nav, fx, fz, cx, cz), dist });
+        const crowded = !isPool && !inside.length && !workPlace(house, placed, { w, d }, { x: cx + 0.5 - nx * 0.14, z: cz + 0.5 - nz * 0.14 }, gap);
+        candidates.push({ cx, cz, fx, fz, isFront, crowded, away: crossesDoor(nav, fx, fz, cx, cz), dist });
       }
     }
   }
@@ -594,7 +602,10 @@ export function findWalkableInteractionSpot(
     // Stay in the room first, then prefer front-facing walkable cells, then the nearest to the Sim
     candidates.sort((a, b) => {
       if (a.away !== b.away) return a.away ? 1 : -1;
+      // What has a front is used from there; a flower pot from wherever there is room
+      if (!backed && a.crowded !== b.crowded) return a.crowded ? 1 : -1;
       if (a.isFront !== b.isFront) return a.isFront ? -1 : 1;
+      if (a.crowded !== b.crowded) return a.crowded ? 1 : -1;
       const [na, nb] = [a, b].map((c) => !!by && c.fx === by.x && c.fz === by.z);
       if (na !== nb) return na ? -1 : 1;
       return a.dist - b.dist;
