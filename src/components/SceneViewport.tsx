@@ -68,10 +68,11 @@ import {
   sitsDown,
   strideOf,
   THROW,
-  workSpot,
   type Kind,
   type Seat,
 } from '../three/simMotion';
+import { workSpot } from '../data/workSpots';
+import { workPlace } from '../engine/standing';
 import { SWING_PIVOT_Y } from '../three/modelsExtra';
 import { holdProp, layItem } from '../three/simProps';
 import { buildFramedPicture, buildFreeSpot, PICTURE_Y } from '../three/gallery';
@@ -5282,26 +5283,22 @@ export const SceneViewport: React.FC<SceneViewportProps> = (props) => {
               }
             }
             if (!seat) {
+              let atFront = false;
               // Standing (or down on the floor) in front of it, close enough to reach
-              const sideOn = Math.abs(ax) > hw && Math.abs(az) <= hd + 0.02;
-              const face = sideOn ? (ax > 0 ? -Math.PI / 2 : Math.PI / 2) : az >= 0 ? Math.PI : 0;
               const near = Math.max(Math.abs(ax) - hw, Math.abs(az) - hd) < 1.1;
-              if (near && !keepsPlace(kind) && !isTv(cid)) {
-                const gap = work.gap + (kind === 'blocks' ? 0.12 : 0);
-                const along = (v: number, h: number) => (h <= 0.5 ? 0 : Math.max(-h + 0.4, Math.min(h - 0.4, v)));
-                if (CATALOG_MAP[cid]?.gaps && ax > 0 && az > 0) mountLocal(0.24, 0, 0.24, (-3 * Math.PI) / 4);
-                else if (sideOn) mountLocal(Math.sign(ax) * (hw + gap), 0, along(az, hd), face);
-                else mountLocal(along(ax, hw), 0, (az >= 0 ? 1 : -1) * (hd + gap), face);
-                workAhead = { y: work.y / simHeightScale, z: work.reach / simHeightScale };
-              } else {
-                rotY = Math.atan2(-offX, -offZ);
-              }
+              const stands = near && !keepsPlace(kind) && !isTv(cid);
+              const place = stands ? workPlace(p.house, activeFurn, fp, sim, work.gap + (kind === 'blocks' ? 0.12 : 0)) : null;
+              atFront = place ? !place.side && place.lz > 0 : az > 0;
+              if (stands && CATALOG_MAP[cid]?.gaps && ax > 0 && az > 0) mountLocal(0.24, 0, 0.24, (-3 * Math.PI) / 4);
+              else if (place) mountLocal(place.lx, 0, place.lz, place.face);
+              else rotY = Math.atan2(-offX, -offZ);
+              if (stands) workAhead = { y: work.y / simHeightScale, z: work.reach / simHeightScale };
               if (cid === 'easel_art') {
                 easelTurn.set(activeFurn.instanceId, rotY + Math.PI);
                 const size = activeFurn.easelState?.size;
                 canvasY = 0.8 + 0.41 * (size === 'large' ? 1.36 : size === 'small' ? 0.62 : 1);
               }
-              if (cid === 'kitchen_stove' && !sideOn && az > 0) {
+              if (cid === 'kitchen_stove' && atFront) {
                 panAhead = { x: 0.22 / simHeightScale, y: 1.0 / simHeightScale, z: (hd + work.gap - 0.18) / simHeightScale };
               }
             }

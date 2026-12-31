@@ -2,6 +2,7 @@ import React from 'react';
 import { Languages, Maximize, Minimize, RotateCcw, ScanFace, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { setUiPrefs, UiLang, useUiPrefs } from '../uiPrefs';
 import { useFullscreen } from '../../hooks/useFullscreen';
+import { BUILT_AT } from '../../newVersion';
 import { useT } from '../i18n';
 
 const Slider: React.FC<{
@@ -129,6 +130,9 @@ export const InterfaceSettings: React.FC = () => {
           ))}
         </div>
       </div>
+      <p className="text-[11px] text-slate-500">
+        {t('version')} {BUILT_AT.toLocaleString(prefs.lang === 'uk' ? 'uk-UA' : 'en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}
+      </p>
     </div>
   );
 };
